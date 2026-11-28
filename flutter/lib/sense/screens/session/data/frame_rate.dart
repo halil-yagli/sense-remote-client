@@ -133,4 +133,7 @@ class SenseFrameCap {
       _byId.putIfAbsent(id, () => ValueNotifier(const SenseFrameInfo()));
 
   static void remove(String id) => _byId.remove(id)?.dispose();
+
+  /// Sürüm 13 (B-8): the session ended: the next one does not show its frame limit.
+  static void reset(String id) => _byId[id]?.value = const SenseFrameInfo();
 }

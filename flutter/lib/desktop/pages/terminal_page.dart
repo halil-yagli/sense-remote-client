@@ -10,10 +10,11 @@ import 'terminal_connection_manager.dart';
 import '../../models/platform_model.dart';
 import '../../consts.dart' show kPeerPlatformWindows;
 import '../../sense/screens/session/layers/connect_cards.dart'
-    show SenseConnectCards, SenseConnectKind;
+    show SenseConnectController, SenseConnectKind, SenseConnectLayer;
 import '../../sense/screens/session/layers/data/session_bridge.dart'
     show SenseFfiConnectHost;
 import '../../sense/screens/shared/aux_window/aux_label.dart';
+import '../../sense/screens/shared/side_cards.dart';
 import '../../sense/screens/terminal/terminal_admin.dart';
 import '../../sense/screens/terminal/terminal_view.dart';
 
@@ -87,6 +88,9 @@ class _TerminalPageState extends State<TerminalPage>
 
   /// This page started the connection: it carries the connecting cards (#164).
   bool _ownsConnection = false;
+
+  /// Sense Remote (Sürüm 13, B-1): the card controller of this page's connection (owner only).
+  SenseConnectController? _senseCards;
   SenseTermAdminController? _admin;
   bool _asking = false;
 
@@ -180,6 +184,16 @@ class _TerminalPageState extends State<TerminalPage>
 
   @override
   void dispose() {
+    // Sense Remote (Sürüm 13, B-1): first: the last page of the connection takes the admin chip
+    // and its own card controller with it (never a newer connection's).
+    if (_senseOn) {
+      final current = identical(
+          TerminalConnectionManager.getExistingConnection(widget.id), _ffi);
+      final last = TerminalConnectionManager.getTerminalCount(widget.id) <= 1;
+      if (current && last) SenseTermAdminEvents.setGranted(widget.id, false);
+      // A forgotten connection's page (Sürüm 13 B-4) removes nothing of the newer one.
+      if (!current || last) SenseSideCards.close(widget.id, _senseCards);
+    }
     // Cancel tab state subscription to prevent memory leak
     _tabStateSubscription?.cancel();
     // Unregister terminal model from FFI
@@ -188,12 +202,9 @@ class _TerminalPageState extends State<TerminalPage>
     _terminalFocusNode.dispose();
     _admin?.dispose();
     // Release connection reference instead of closing directly
-    TerminalConnectionManager.releaseConnection(widget.id);
-    // Sense Remote: the connection is gone: no admin chip, no card controller.
-    if (_senseOn && !TerminalConnectionManager.hasConnection(widget.id)) {
-      SenseTermAdminEvents.setGranted(widget.id, false);
-      SenseConnectCards.remove(widget.id);
-    }
+    TerminalConnectionManager.releaseConnection(widget.id, ffi: _ffi);
+    // Sense Remote: the connection is gone: no admin chip, no card controller (done above,
+    // before anything else; Sürüm 13 B-1).
     super.dispose();
   }
 
@@ -343,11 +354,14 @@ class _TerminalPageState extends State<TerminalPage>
       Positioned.fill(child: body),
       if (_ownsConnection)
         Positioned.fill(
-          child: SenseConnectCards.attach(widget.id,
-              kind: SenseConnectKind.terminal,
-              host: SenseFfiConnectHost(widget.id, _ffi,
+          // Sürüm 13 (B-1): the controller of this page's connection, not the id's.
+          child: SenseConnectLayer(
+              id: widget.id,
+              controller: _senseCards ??= SenseSideCards.open(widget.id,
                   kind: SenseConnectKind.terminal,
-                  onClose: widget.onSenseClose)),
+                  host: SenseFfiConnectHost(widget.id, _ffi,
+                      kind: SenseConnectKind.terminal,
+                      onClose: widget.onSenseClose))),
         ),
     ]);
   }

@@ -146,7 +146,7 @@ class _SenseComputersPageState extends State<SenseComputersPage> {
     senseUiButton('connect.${kind.name}', where: 'controller.computers'); // the kind only, no id
     _connectTimer?.cancel();
     setState(() => _connecting = id);
-    _connectTimer = Timer(kSenseConnectSafety, _endConnecting);
+    _connectTimer = Timer(kSenseConnectSafety, () => _endConnecting(id));
     unawaited(_open(id, kind));
   }
 
@@ -161,13 +161,16 @@ class _SenseComputersPageState extends State<SenseComputersPage> {
           forceRelay: kind == SenseConnectKind.relay,
         ));
     if (!mounted) return;
-    _connectTimer?.cancel();
-    _endConnecting();
+    // Sürüm 13 (B-10): a late answer for another computer leaves this one's state alone.
+    if (_connecting == id) _connectTimer?.cancel();
+    _endConnecting(id);
     if (!ok) SenseToast.show(context, SenseControllerStrings.connectFailed);
   }
 
-  void _endConnecting() {
-    if (mounted) setState(() => _connecting = null);
+  void _endConnecting(String id) {
+    if (!mounted) return;
+    final next = senseConnectingAfter(_connecting, id);
+    if (next != _connecting) setState(() => _connecting = next);
   }
 
   List<SenseProject> _ordered(List<SenseProject> projects) {
@@ -241,3 +244,8 @@ bool senseKindAllowed(SenseConnectKind kind, SenseGrants g) => switch (kind) {
       SenseConnectKind.fileTransfer => g.can(SensePerm.fileTransfer),
       SenseConnectKind.terminal || SenseConnectKind.tcpTunnel => g.can(SensePerm.terminalTunnel),
     };
+
+/// Sürüm 13 (B-10): the "Bağlanıyor" computer after the window call for [finished] returned.
+/// Only that computer's own answer ends it; another computer's late answer does not.
+String? senseConnectingAfter(String? connecting, String finished) =>
+    connecting == finished ? null : connecting;

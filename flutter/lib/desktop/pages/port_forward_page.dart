@@ -9,11 +9,12 @@ import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
 
 import '../../sense/screens/session/layers/connect_cards.dart'
-    show SenseConnectCards, SenseConnectKind;
+    show SenseConnectController, SenseConnectKind, SenseConnectLayer;
 import '../../sense/screens/session/layers/data/session_bridge.dart'
     show SenseFfiConnectHost;
 import '../../sense/screens/session/layers/data/session_hub.dart';
 import '../../sense/screens/shared/aux_window/aux_label.dart';
+import '../../sense/screens/shared/side_cards.dart';
 import '../../sense/screens/tunnel/tunnel_connect.dart';
 import '../../sense/screens/tunnel/tunnel_rules.dart';
 import '../../sense/screens/tunnel/tunnel_view.dart';
@@ -74,6 +75,9 @@ class _PortForwardPageState extends State<PortForwardPage>
   RxList<_PortForward> pfs = RxList.empty(growable: true);
   late FFI _ffi;
 
+  /// Sense Remote (Sürüm 13, B-1): this page's own card controller (its session's).
+  SenseConnectController? _senseCards;
+
   // Sense Remote (Sürüm 12, ST 7): the Sense TCP tunnel view (not for RDP).
   late final bool _senseOn = senseAuxFrameOn() && !widget.isRDP;
   final RxList<SenseTunnelRule> _senseRules = RxList.empty(growable: true);
@@ -93,7 +97,8 @@ class _PortForwardPageState extends State<PortForwardPage>
         forceRelay: widget.forceRelay,
         connToken: widget.connToken,
         isRdp: widget.isRDP);
-    Get.put<FFI>(_ffi, tag: 'pf_${widget.id}');
+    // Sense Remote (Sürüm 13, B-11): an older page's record of this computer does not stay.
+    SenseOwnedGet.put<FFI>('pf_${widget.id}', _ffi);
     // Sense Remote: a listen error is shown on its rule instead of RustDesk's box.
     if (_senseOn) {
       SenseSessionHub.register(widget.id, _senseOnMessage);
@@ -151,24 +156,28 @@ class _PortForwardPageState extends State<PortForwardPage>
             )),
       ),
       Positioned.fill(
-        child: SenseConnectCards.attach(widget.id,
-            kind: SenseConnectKind.tunnel,
-            host: SenseTunnelConnectHost(SenseFfiConnectHost(widget.id, _ffi,
+        // Sürüm 13 (B-1): the controller of this page's session, not the id's.
+        child: SenseConnectLayer(
+            id: widget.id,
+            controller: _senseCards ??= SenseSideCards.open(widget.id,
                 kind: SenseConnectKind.tunnel,
-                onClose: () => widget.tabController.closeBy(widget.id)))),
+                host: SenseTunnelConnectHost(SenseFfiConnectHost(widget.id, _ffi,
+                    kind: SenseConnectKind.tunnel,
+                    onClose: () => widget.tabController.closeBy(widget.id))))),
       ),
     ]);
   }
 
   @override
   void dispose() {
+    // Sense Remote (Sürüm 13, B-1): first line; only this page's own records go.
     if (_senseOn) {
+      SenseSideCards.close(widget.id, _senseCards);
       SenseSessionHub.unregister(widget.id, _senseOnMessage);
-      SenseConnectCards.remove(widget.id);
     }
     _ffi.close();
     _ffi.dialogManager.dismissAll();
-    Get.delete<FFI>(tag: 'pf_${widget.id}');
+    SenseOwnedGet.delete<FFI>('pf_${widget.id}', _ffi);
     super.dispose();
   }
 

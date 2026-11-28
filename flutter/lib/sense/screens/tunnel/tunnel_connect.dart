@@ -11,8 +11,19 @@ class SenseTunnelConnectHost implements SenseConnectHost {
   @override
   String get peerName => inner.peerName;
 
+  /// Sürüm 13 (B-2): "Yeniden dene" (by hand or automatic) was asked and the card turned to
+  /// "Bağlanılıyor". RustDesk's reconnect does nothing for a tunnel (it connects again when a
+  /// program uses the tunnel), so no answer comes: the next tick takes the card down and the
+  /// rule list is back. Read once, so a later error still reaches its card.
+  bool _released = false;
+
   @override
-  bool get connected => inner.connected;
+  bool get connected {
+    if (inner.connected) return true;
+    if (!_released) return false;
+    _released = false;
+    return true;
+  }
 
   @override
   bool get layerOwnsScreen => true;
@@ -27,13 +38,22 @@ class SenseTunnelConnectHost implements SenseConnectHost {
   Future<bool> remembered() => inner.remembered();
 
   @override
-  void login(String password, bool remember) => inner.login(password, remember);
+  void retry() {
+    inner.retry();
+    _released = true;
+  }
 
   @override
-  void send2fa(String code, bool trust) => inner.send2fa(code, trust);
+  void login(String password, bool remember) {
+    _released = false;
+    inner.login(password, remember);
+  }
 
   @override
-  void retry() => inner.retry();
+  void send2fa(String code, bool trust) {
+    _released = false;
+    inner.send2fa(code, trust);
+  }
 
   // Sense Remote (Sürüm 12, KQ): busy / offline card details from the panel.
   @override

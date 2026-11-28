@@ -35,6 +35,10 @@ abstract final class SenseTerminalStrings {
   static const String requesting = 'Yönetici yetkisi isteniyor';
   static const String requestingBody = 'Panel izni ve bilgisayarın onayı bekleniyor; Windows parolası sorulmaz.';
   static const String failedTitle = 'Yönetici terminali açılamadı';
+
+  /// Sürüm 13 (B-4): the old connection did not close in time; the new tab is a normal one.
+  static const String adminReopenBusy =
+      'Yönetici terminali açılamadı: önceki bağlantı kapanmadı. Normal terminal açıldı; biraz sonra yeniden dene.';
   static const String openNormal = 'Normal terminal aç';
   static const String windowsAccount = 'Windows hesabıyla aç';
   static const String retry = 'Yeniden dene';

@@ -5,6 +5,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../components/focus_return.dart';
 import '../../../diag_log.dart';
 import '../../../sense.dart';
 
@@ -132,7 +133,9 @@ class _SenseAuxMenuLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Focus(
+    // Sürüm 13 (B-9): the terminal (or the page under the menu) gets its focus back.
+    return SenseFocusReturn(
+        child: Focus(
       autofocus: true,
       onKeyEvent: (_, e) {
         if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape) {
@@ -155,6 +158,6 @@ class _SenseAuxMenuLayer extends StatelessWidget {
           child: SenseAuxMenuBox(items: items, onPicked: senseAuxMenuClose),
         ),
       ]),
-    );
+    ));
   }
 }

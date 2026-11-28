@@ -30,10 +30,11 @@ import '../../common/sense_theme.dart' show senseRoleInstalled;
 import '../../sense/screens/files/files_format.dart' show senseOsName;
 import '../../sense/screens/files/files_view.dart';
 import '../../sense/screens/session/layers/connect_cards.dart'
-    show SenseConnectCards, SenseConnectKind;
+    show SenseConnectController, SenseConnectKind, SenseConnectLayer;
 import '../../sense/screens/session/layers/data/session_bridge.dart'
     show SenseFfiConnectHost;
 import '../../sense/screens/shared/aux_window/aux_label.dart';
+import '../../sense/screens/shared/side_cards.dart';
 import '../../sense/tokens/sense_tokens.dart' show SenseColors;
 
 /// status of location bar
@@ -100,6 +101,9 @@ class _FileManagerPageState extends State<FileManagerPage>
 
   late FFI _ffi;
 
+  /// Sense Remote (Sürüm 13, B-1): this page's own card controller (its session's).
+  SenseConnectController? _senseCards;
+
   FileModel get model => _ffi.fileModel;
   JobController get jobController => model.jobController;
 
@@ -124,7 +128,8 @@ class _FileManagerPageState extends State<FileManagerPage>
         );
       }
     });
-    Get.put<FFI>(_ffi, tag: 'ft_${widget.id}');
+    // Sense Remote (Sürüm 13, B-11): an older page's record of this computer does not stay.
+    SenseOwnedGet.put<FFI>('ft_${widget.id}', _ffi);
     WakelockManager.enable(_uniqueKey);
     if (isWeb) {
       _ffi.ffiModel.updateEventListener(_ffi.sessionId, widget.id);
@@ -140,13 +145,16 @@ class _FileManagerPageState extends State<FileManagerPage>
 
   @override
   void dispose() {
-    // Sense Remote (#164): the window closes, the card controller goes with it.
-    SenseConnectCards.remove(widget.id);
+    // Sense Remote (#164, Sürüm 13 B-1): first line: the page's own card controller goes
+    // with it (a newer page of the same computer keeps its own).
+    SenseSideCards.close(widget.id, _senseCards);
+    final ffi = _ffi;
     model.close().whenComplete(() {
-      _ffi.close();
-      _ffi.dialogManager.dismissAll();
+      ffi.close();
+      ffi.dialogManager.dismissAll();
       WakelockManager.disable(_uniqueKey);
-      Get.delete<FFI>(tag: 'ft_${widget.id}');
+      // Sense Remote (Sürüm 13, B-11): only this page's record (not a newer page's).
+      SenseOwnedGet.delete<FFI>('ft_${widget.id}', ffi);
     });
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -189,11 +197,14 @@ class _FileManagerPageState extends State<FileManagerPage>
             Positioned.fill(child: _senseView()),
             // Sense Remote (#164): connecting / offline / wrong password / busy cards.
             Positioned.fill(
-              child: SenseConnectCards.attach(widget.id,
-                  kind: SenseConnectKind.file,
-                  host: SenseFfiConnectHost(widget.id, _ffi,
+              // Sürüm 13 (B-1): the controller of this page's session, not the id's.
+              child: SenseConnectLayer(
+                  id: widget.id,
+                  controller: _senseCards ??= SenseSideCards.open(widget.id,
                       kind: SenseConnectKind.file,
-                      onClose: () => widget.tabController?.closeBy(widget.id))),
+                      host: SenseFfiConnectHost(widget.id, _ffi,
+                          kind: SenseConnectKind.file,
+                          onClose: () => widget.tabController?.closeBy(widget.id)))),
             ),
           ]));
         }

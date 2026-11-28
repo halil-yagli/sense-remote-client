@@ -8,6 +8,7 @@ import '../../../../models/model.dart' show FFI;
 import '../../../components/popup_host.dart';
 import '../../../tokens/sense_tokens.dart';
 import '../data/peer_status.dart';
+import '../data/frame_rate.dart' show SenseFrameCap;
 import '../data/session_state.dart' show SenseBarPopup;
 import '../layers/layer_controller.dart' show SenseLayerController;
 import '../popups/display/display_data.dart';
@@ -17,10 +18,11 @@ import '../popups/status/status_model.dart';
 import '../popups/status/status_popup.dart';
 import '../popups/status/status_strings.dart';
 import '../popups/status/status_widgets.dart' show SenseChatIconPlacement;
+import '../record_notice.dart' show SenseRecordNotice;
 import 'sense_session_bar.dart';
 
 class SenseSessionPopups extends ChangeNotifier implements SenseBarPopups {
-  SenseSessionPopups._(this.peerId, FFI ffi)
+  SenseSessionPopups._(this.peerId, this.ffi)
       : feed = SensePeerStatusFeed.of(peerId),
         video = SenseSessionVideoSource(ffi) {
     controller.addListener(_onController);
@@ -33,10 +35,28 @@ class SenseSessionPopups extends ChangeNotifier implements SenseBarPopups {
   static final Map<String, SenseSessionPopups> _byId = {};
 
   /// One holder per connection tab (the tab key is the peer id).
-  static SenseSessionPopups of(String peerId, FFI ffi) =>
-      _byId.putIfAbsent(peerId, () => SenseSessionPopups._(peerId, ffi));
+  ///
+  /// Sürüm 13 (B-5): the holder belongs to one session (its [FFI]), not to the computer. A new
+  /// session of the same computer gets a new holder (the old one, a closed session's, goes);
+  /// a closing page that builds once more with its closed FFI does not take the place back.
+  static SenseSessionPopups of(String peerId, FFI ffi) => senseSessionSlot<SenseSessionPopups>(
+        _byId,
+        peerId,
+        same: (h) => identical(h.ffi, ffi),
+        requesterClosed: ffi.closed,
+        create: () => SenseSessionPopups._(peerId, ffi),
+        drop: (old) {
+          old.dispose();
+          senseForgetSessionState(peerId);
+        },
+      );
 
-  static void remove(String peerId) => _byId.remove(peerId)?.dispose();
+  static SenseSessionPopups? find(String peerId) => _byId[peerId];
+
+  /// Drops the holder of [peerId]. With [holder], only when it is still that one (a late
+  /// close of an old page must not drop the new session's holder).
+  static void remove(String peerId, [SenseSessionPopups? holder]) =>
+      senseDropSlot<SenseSessionPopups>(_byId, peerId, holder, (h) => h.dispose());
 
   /// Closes whatever holds the popup place (the session ended, O14).
   static void closeAllOf(String peerId) => _byId[peerId]?.controller.close();
@@ -45,6 +65,9 @@ class SenseSessionPopups extends ChangeNotifier implements SenseBarPopups {
   static const String listId = 'sense-bar-list';
 
   final String peerId;
+
+  /// The session this holder belongs to.
+  final FFI ffi;
   final SensePopupController controller = SensePopupController();
   final SensePeerStatusFeed feed;
   final SenseSessionVideoSource video;
@@ -129,4 +152,41 @@ class SenseSessionPopups extends ChangeNotifier implements SenseBarPopups {
     }
     _ours = false;
   }
+}
+
+/// Sürüm 13 (B-7, B-8): what a closed session of [peerId] left for the bar (recording state,
+/// frame limit) is cleared; the next session starts empty. The notifiers stay (the bar may
+/// still listen to them), only their values go.
+void senseForgetSessionState(String peerId) {
+  SenseRecordNotice.forget(peerId);
+  SenseFrameCap.reset(peerId);
+}
+
+/// Sürüm 13 (B-5): the session-bound place of [id] in [byId]. The entry is kept while it is
+/// [same] session's (or the asker is a closing page: [requesterClosed]); otherwise the old
+/// entry is dropped and a new one made.
+V senseSessionSlot<V extends Object>(
+  Map<String, V> byId,
+  String id, {
+  required bool Function(V current) same,
+  required bool requesterClosed,
+  required V Function() create,
+  required void Function(V old) drop,
+}) {
+  final cur = byId[id];
+  if (cur != null && (requesterClosed || same(cur))) return cur;
+  if (cur != null) {
+    byId.remove(id);
+    drop(cur);
+  }
+  return byId[id] = create();
+}
+
+/// Sürüm 13 (B-5): drops the entry of [id]; with [mine], only while it is still that one.
+bool senseDropSlot<V extends Object>(Map<String, V> byId, String id, V? mine, void Function(V) drop) {
+  final cur = byId[id];
+  if (cur == null || (mine != null && !identical(cur, mine))) return false;
+  byId.remove(id);
+  drop(cur);
+  return true;
 }

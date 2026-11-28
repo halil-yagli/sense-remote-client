@@ -50,8 +50,42 @@ class TerminalConnectionManager {
     return ffi;
   }
 
+  /// Sense Remote (Sürüm 13, B-4): connections no tab holds any more, with the pages still to
+  /// release them (identity of the FFI → references left).
+  static final Map<FFI, int> _orphans = {};
+
+  /// Sense Remote (Sürüm 13, B-4): the connection of [peerId] belongs to no tab any more (its
+  /// pages were closed but not disposed yet, e.g. in the hidden window). It is taken out so a
+  /// new tab starts its own connection (with its card); the old pages' late release closes it.
+  static void forgetOrphan(String peerId) {
+    final ffi = _connections.remove(peerId);
+    final refs = _connectionRefCount.remove(peerId) ?? 0;
+    if (ffi == null) return;
+    final tag = 'terminal_$peerId';
+    if (Get.isRegistered<FFI>(tag: tag) && identical(Get.find<FFI>(tag: tag), ffi)) {
+      Get.delete<FFI>(tag: tag);
+    }
+    if (refs <= 0) {
+      ffi.close();
+    } else {
+      _orphans[ffi] = refs;
+    }
+  }
+
   /// Release a connection reference
-  static void releaseConnection(String peerId) {
+  /// Sense Remote (Sürüm 13, B-4): with [ffi], a page of a forgotten connection releases only
+  /// that one (never the newer connection of the same computer).
+  static void releaseConnection(String peerId, {FFI? ffi}) {
+    if (ffi != null && _orphans.containsKey(ffi)) {
+      final left = _orphans[ffi]! - 1;
+      if (left <= 0) {
+        _orphans.remove(ffi);
+        ffi.close();
+      } else {
+        _orphans[ffi] = left;
+      }
+      return;
+    }
     final refCount = _connectionRefCount[peerId] ?? 0;
     debugPrint('[TerminalConnectionManager] Releasing connection for peer $peerId. Current ref count: $refCount');
     
@@ -78,6 +112,18 @@ class TerminalConnectionManager {
     return ffi != null && !ffi.closed;
   }
   
+  /// Sense Remote (Sürüm 13, B-4): the connection of [peerId] is up (the peer info came).
+  /// A connection still at its card (offline, password, busy) is not.
+  static bool isConnected(String peerId) {
+    final ffi = _connections[peerId];
+    if (ffi == null || ffi.closed) return false;
+    try {
+      return ffi.ffiModel.pi.isSet.value;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Get existing connection without creating new one
   static FFI? getExistingConnection(String peerId) {
     return _connections[peerId];
@@ -98,3 +144,14 @@ class TerminalConnectionManager {
     debugPrint('[TerminalConnectionManager] Service ID for $peerId: $serviceId');
   }
 }
+
+/// Sense Remote (Sürüm 13, B-4): may a new terminal tab of a computer open now? A tab of a
+/// connection still at its card (not up yet) would share that dead connection with no card of
+/// its own (an empty black terminal); the computer's first tab, with the card, is shown instead.
+bool senseTerminalMayAddTab({required bool hasConnection, required bool connected}) =>
+    !hasConnection || connected;
+
+/// Sense Remote (Sürüm 13, B-4): a connection of the computer is there but none of the window's
+/// tabs holds it (closed tabs, pages not disposed yet): the new tab must not share it.
+bool senseTerminalOrphan({required bool hasConnection, required bool hasTab}) =>
+    hasConnection && !hasTab;
