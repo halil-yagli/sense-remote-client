@@ -282,18 +282,22 @@ fn heartbeat_status_survives_the_channel() {
 }
 
 // Sense Remote (Sürüm 13, karar #181): an offer with a rollback order (the shared vector's macOS
-// case): the older notice alone gives no event, the order comes out as `Event::Rollback` with
+// order and candidate notice): the older notice alone gives no event, the order comes out as `Event::Rollback` with
 // it; a seen id is a replay unless the engine works on it; the hint may name the rollback.
 #[test]
 fn rollback_offer_from_the_shared_vector() {
     let v: Value = serde_json::from_str(include_str!("../../testdata/rollback-v1.json")).unwrap();
-    let case = v["cases"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|case| case["name"] == "rollback_ok_mac")
-        .unwrap();
-    let input = &case["input"];
+    let input_of = |name: &str| {
+        v["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["name"] == name)
+            .unwrap()["input"]
+            .clone()
+    };
+    let input = input_of("rollback_ok_mac");
+    let notice = input_of("candidate_ok_mac");
     let keys = |list: &Value| {
         let entries: Vec<String> = list
             .as_array()
@@ -304,7 +308,7 @@ fn rollback_offer_from_the_shared_vector() {
         crate::sense::envelope_keys::parse_keys(&entries.join(",")).unwrap()
     };
     let (panel, build) = (keys(&v["panel_keys"]), keys(&v["build_keys"]));
-    let oid = "rbk_VGVzdFJvbGxiYWNrMDAwMQ";
+    let oid = "rbk_UmJrT3JkZXIwMDAwMDAwMQ";
     let now_s = input["now_s"].as_i64().unwrap();
     let mut seen = crate::sense::update::rollback_seen::SeenList::empty();
     seen.record(oid, now_s + 86_400, now_s).unwrap();
@@ -313,7 +317,7 @@ fn rollback_offer_from_the_shared_vector() {
         panel_keys: &panel,
         build_keys: &build,
         iss: input["iss"].as_str().unwrap(),
-        api_server: input["api_server"].as_str().unwrap(),
+        api_server: notice["api_server"].as_str().unwrap(),
         platform: Some(manifest::PLATFORM_MACOS),
         did: input["did"].as_str().unwrap(),
         duuid: input["duuid"].as_str().unwrap(),
@@ -323,7 +327,7 @@ fn rollback_offer_from_the_shared_vector() {
         held_rollback: held,
     };
     let message = SenseUpdateIpc::Offer {
-        release: input["release"].to_string(),
+        release: notice["release"].to_string(),
         order: Some(input["order"].to_string()),
         hint_release: Some(13),
         hint_oid: Some(oid.to_owned()),
