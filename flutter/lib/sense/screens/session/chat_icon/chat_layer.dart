@@ -278,7 +278,6 @@ class SenseChatLayerState extends State<SenseChatLayer> {
               // Sürüm 13 (#180): "×" / Esc fly the notice into the logo; it is gone then.
               child: SenseOneShotFlight(
                 onClose: _closeNotice,
-                escape: _noticeVisible,
                 builder: (close) => SenseChatNotice(
                   computer: widget.computerName,
                   line: _notice!.text,

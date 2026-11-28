@@ -235,6 +235,12 @@ class SenseConnectController extends ChangeNotifier {
   /// Sürüm 13 (#180): the connection id whose logo the card flies to ([SenseDismissStack]).
   String? scope;
 
+  // #166 review O-3: the kind the user closed; the same kind again stays in the logo.
+  SenseConnectCard? _closedCard;
+
+  // #166 review K-1: a waiting card set while the old session still read as connected.
+  bool _staleConnected = false;
+
   // Sürüm 13 (#177): ticks left while "Yeniden dene" stays disabled after a press.
   int _retryHold = 0;
 
@@ -293,7 +299,8 @@ class SenseConnectController extends ChangeNotifier {
     _step = host.step;
     if (_retryHold > 0) _retryHold--;
     final c = _card;
-    if (_waiting(c) && host.connected) {
+    if (!host.connected) _staleConnected = false;
+    if (_waiting(c) && host.connected && !_staleConnected) {
       _set(null, why: 'connected');
       _loginSent = false;
       _backoff = 1;
@@ -412,6 +419,7 @@ class SenseConnectController extends ChangeNotifier {
     final c = _card;
     if (c == null || _hidden) return;
     _hidden = true;
+    _closedCard = c;
     final id = scope;
     if (id != null) SenseDismissStack.of(id).dismiss(senseConnectCardName(c), levelOf(c), restore);
     _notify();
@@ -429,12 +437,14 @@ class SenseConnectController extends ChangeNotifier {
   void restore() {
     if (!_hidden) return;
     _hidden = false;
+    _closedCard = null;
     _notify();
   }
 
   void _unhide() {
     if (!_hidden) return;
     _hidden = false;
+    _closedCard = null;
     final c = _card, id = scope;
     if (c != null && id != null) SenseDismissStack.find(id)?.clear(senseConnectCardName(c));
   }
@@ -445,6 +455,8 @@ class SenseConnectController extends ChangeNotifier {
   void setFlowing(bool flowing) {
     if (_disposed || flowing == _flowing) return;
     _flowing = flowing;
+    // The picture stopped: the next "flowing" is the new session's (K-1).
+    if (!flowing) _staleConnected = false;
     _armSafety();
   }
 
@@ -461,7 +473,8 @@ class SenseConnectController extends ChangeNotifier {
     _safety = Timer(SenseLinkTiming.cardStuck, () {
       _safety = null;
       final c = _card;
-      if (_disposed || !_flowing || !_waiting(c)) return;
+      // K-1: only when the picture really flows (not the old session's flag while reconnecting).
+      if (_disposed || !_flowing || !_waiting(c) || _staleConnected) return;
       senseUiEvent('card_stuck', {
         'kind': senseConnectCardName(c!),
         'ms': _shown.elapsedMilliseconds,
@@ -499,18 +512,25 @@ class SenseConnectController extends ChangeNotifier {
 
   void _set(SenseConnectCard? c, {String why = 'other'}) {
     final was = _card;
-    // Sürüm 13 (#180): a closed card. Gone → its dot goes. Replaced by "Bağlanılıyor" or the
-    // Host's accept (the connection goes on by itself) → it stays in the logo under the new
-    // name. Replaced by any other card → that card comes out.
+    // Sürüm 13 (#180): a closed card. Gone → its dot goes. Replaced by "Bağlanılıyor" (RustDesk's
+    // own retry) or by the same kind the user closed (the retry failed the same way, #166 review
+    // O-3) → it stays in the logo, only the dot follows. Any other kind (a password or code
+    // asked, the Host's accept, another error) comes out.
     if (_hidden && c != was) {
       final stack = scope == null ? null : SenseDismissStack.find(scope!);
       if (was != null) stack?.clear(senseConnectCardName(was));
-      if (c != null && _waiting(c)) {
+      if (c != null && (c == SenseConnectCard.connecting || c == _closedCard)) {
         stack?.retag(senseConnectCardName(c), levelOf(c), restore);
       } else {
         _hidden = false;
+        _closedCard = null;
       }
     }
+    if (c == null) _closedCard = null;
+    // #166 review K-1: "Kabul bekleniyor" while reconnecting comes with the old session still
+    // marked connected: it is not taken down for that (nor by the safety) until the session was
+    // seen down once or the picture really flows again.
+    if (c != was) _staleConnected = c == SenseConnectCard.waitingAccept && host.connected;
     _card = c;
     if (c != null && c != was) {
       senseUiEvent('card', {'kind': senseConnectCardName(c), 'win': kind.name, 'ctl': serial});

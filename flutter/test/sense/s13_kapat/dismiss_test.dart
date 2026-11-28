@@ -5,14 +5,17 @@
 // (bağlantı sağlam)").
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/sense/components/sense_dialog.dart' show SenseDialog;
 import 'package:flutter_hbb/sense/diag_log.dart';
 import 'package:flutter_hbb/sense/sense.dart';
 import 'package:flutter_hbb/sense/screens/session/bar/sense_session_frame.dart';
+import 'package:flutter_hbb/sense/screens/session/data/session_state.dart' as bar show SenseLinkSample;
 import 'package:flutter_hbb/sense/screens/session/layers/connect_cards.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/layer_controller.dart';
+import 'package:flutter_hbb/sense/screens/session/layers/layer_spec.dart' show SenseLinkTiming;
 import 'package:flutter_hbb/sense/screens/session/layers/layer_strings.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/link_machine.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/session_layers.dart';
@@ -211,8 +214,9 @@ void main() {
       final c = SenseConnectController(host: host, autoStart: false)..scope = 'peer-1';
       addTearDown(c.dispose);
       c.onMessage('error', 'Connection Error', 'Remote desktop is offline', false);
+      // Offline: nothing measured, the popups' state unknown (#166 review: no "60 fps", no green).
       final popups = FakePopups()
-        ..statusLevel = SenseLevel.ok
+        ..statusLevel = null
         ..infoLevel = null;
       await tester.pumpWidget(MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -224,7 +228,7 @@ void main() {
             child: Stack(children: [
               Positioned.fill(
                 child: SenseSessionFrame(
-                  backend: FakeBackend(),
+                  backend: FakeBackend(link: const bar.SenseLinkSample()),
                   popups: popups,
                   child: const SenseGlowScene(style: SenseGlowStyle.scene),
                 ),
@@ -301,17 +305,13 @@ void main() {
 
     Widget layers() => _window('p1', SenseSessionLayers(id: 'p1', controller: c, listenToInput: false));
 
-    for (final esc in [false, true]) {
-      testWidgets('weak card: ${esc ? 'Esc' : '×'} → orange dot; recovery takes the dot away', (tester) async {
+    {
+      testWidgets('weak card: × → orange dot; recovery takes the dot away', (tester) async {
         await _size(tester);
         await tester.pumpWidget(layers());
         await seconds(tester, 16, host.weakFps);
         expect(find.text(SenseLayerStrings.weakTitle), findsOneWidget);
-        if (esc) {
-          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        } else {
-          await tester.tap(find.byKey(const Key('sense-layer-minimize')));
-        }
+        await tester.tap(find.byKey(const Key('sense-layer-minimize')));
         await tester.pump();
         expect(find.text(SenseLayerStrings.weakTitle), findsNothing);
         expect(c.ended, isNull);
@@ -341,6 +341,11 @@ void main() {
       await tester.pump();
       expect(find.text(SenseLayerStrings.lostTitle), findsOneWidget);
       expect(last('card_restore'), {'kind': 'lost'});
+      // The lost card covers the window: it has the focus and Esc closes it too.
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.text(SenseLayerStrings.lostTitle), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -383,7 +388,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('idle strip: × and Esc → dot; activity takes it away', (tester) async {
+    testWidgets('idle strip: × → dot; activity takes it away', (tester) async {
       await _size(tester);
       await tester.pumpWidget(layers());
       await seconds(tester, 29 * 60 + 2, host.healthy);
@@ -395,7 +400,7 @@ void main() {
       await tester.tap(find.byKey(_logoKey));
       await tester.pump();
       expect(find.byKey(const Key('sense-idle-strip')), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.tap(find.byKey(const Key('sense-idle-close')));
       await tester.pump();
       expect(find.byKey(const Key('sense-idle-strip')), findsNothing);
       c.keepGoing();
@@ -472,6 +477,154 @@ void main() {
       SenseRecordNotice.hide();
       await tester.pump(const Duration(seconds: 11));
       expect(find.byKey(_dotKey), findsNothing);
+    });
+  });
+
+  group('Esc (#166 review E-1, O-2, O-3, K-1)', () {
+    /// The remote screen: has the keyboard focus, records what reaches it (the Flutter keyboard
+    /// path of RustDesk: Windows and Mac without input monitoring).
+    Widget remoteWith(List<String> got, Widget over, {String scope = 'r'}) => _window(
+        scope,
+        Stack(children: [
+          Positioned.fill(
+            child: Focus(
+              autofocus: true,
+              onKeyEvent: (_, e) {
+                if (e is KeyDownEvent) got.add(e.logicalKey.keyLabel);
+                return KeyEventResult.handled;
+              },
+              child: const SizedBox.expand(),
+            ),
+          ),
+          Positioned.fill(child: over),
+        ]));
+
+    for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
+      final name = platform == TargetPlatform.windows ? 'windows' : 'macos';
+      testWidgets('$name: Esc goes to the remote screen while a strip, a notice or the weak card is up',
+          (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        await _size(tester);
+        final clock = FakeClock();
+        final host = FakeHost(clock)..healthy();
+        final c = SenseLayerController(
+            host: host, idleLimit: const Duration(minutes: 1), clock: () => clock.mono, wall: () => clock.wall, autoStart: false);
+        addTearDown(c.dispose);
+        final got = <String>[];
+        final overlay = GlobalKey<OverlayState>();
+        await tester.pumpWidget(remoteWith(
+            got,
+            Stack(children: [
+              Positioned.fill(child: SenseSessionLayers(id: 'r', controller: c, listenToInput: false)),
+              Positioned.fill(
+                  child: Overlay(key: overlay, initialEntries: [OverlayEntry(builder: (_) => const SizedBox.shrink())])),
+            ]),
+            scope: 'r'));
+        await tester.pump();
+        // The weak card and, a minute idle less a few seconds, the idle strip.
+        for (var i = 0; i < 16; i++) {
+          clock.advance(const Duration(seconds: 1));
+          host.weakFps();
+          c.tick();
+        }
+        SenseRecordNotice.showTextIn(overlay.currentState!, 'Kayıt başlatılamadı · dosya oluşturulamadı',
+            scope: 'r', error: true);
+        await tester.pump();
+        await tester.pump();
+        expect(find.text(SenseLayerStrings.weakTitle), findsOneWidget);
+        expect(find.byKey(const Key('sense-record-notice')), findsOneWidget);
+        expect(find.byKey(const Key('sense-idle-strip')), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape, platform: name);
+        await tester.pump();
+        expect(got, ['Escape'], reason: 'the remote screen gets Esc');
+        expect(find.text(SenseLayerStrings.weakTitle), findsOneWidget, reason: 'the weak card takes no Esc');
+        expect(find.byKey(const Key('sense-record-notice')), findsOneWidget, reason: 'a notice takes no Esc');
+        expect(find.byKey(const Key('sense-idle-strip')), findsOneWidget, reason: 'a strip takes no Esc');
+        expect(events.where((e) => e.$2 == 'card_dismiss'), isEmpty);
+        SenseRecordNotice.hide();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 11));
+      });
+    }
+
+    testWidgets('one Esc closes one layer: the open popup first, the card stays', (tester) async {
+      await _size(tester);
+      final cc = SenseConnectController(host: FakeConnectHost(), autoStart: false)..scope = 'w';
+      addTearDown(cc.dispose);
+      cc.onMessage('error', 'Connection Error', 'Timeout', false);
+      final popups = SensePopupController();
+      addTearDown(popups.dispose);
+      final inPopup = FocusNode();
+      addTearDown(inPopup.dispose);
+      await tester.pumpWidget(_window(
+          'w',
+          Stack(children: [
+            Positioned.fill(child: SenseConnectLayer(id: 'w', controller: cc)),
+            Positioned.fill(child: SensePopupHost(controller: popups, child: const SizedBox.expand())),
+          ])));
+      await tester.pump();
+      popups.open(
+          'status',
+          (_) => SensePopupShell(
+              title: 'Bilgisayar durumu',
+              onClose: () => popups.close(),
+              body: Focus(focusNode: inPopup, child: const SizedBox(height: 40))));
+      await tester.pump();
+      inPopup.requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(popups.isOpen, isFalse);
+      expect(cc.hidden, isFalse, reason: 'the card behind stays');
+      // A click on the card gives it the focus; the next Esc closes it.
+      await tester.tap(find.text(SenseConnectStrings.timeoutTitle));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(cc.hidden, isTrue);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    test('O-3: a closed timeout stays closed through the automatic retry; another kind comes out', () {
+      final host = FakeConnectHost();
+      final cc = SenseConnectController(host: host, autoStart: false)..scope = 'o3';
+      addTearDown(cc.dispose);
+      cc.onMessage('error', 'Connection Error', 'Timeout', true);
+      cc.dismiss();
+      cc.tick(); // automatic retry → Bağlanılıyor (stays in the logo)
+      expect(host.calls, ['retry']);
+      expect(cc.card, SenseConnectCard.connecting);
+      expect(cc.hidden, isTrue);
+      expect(cc.onMessage('error', 'Connection Error', 'Timeout', true), isTrue);
+      expect(cc.card, SenseConnectCard.timeout);
+      expect(cc.hidden, isTrue, reason: 'the same error again: only the dot follows');
+      expect(SenseDismissStack.find('o3')!.kinds, ['timeout']);
+      expect(SenseDismissStack.find('o3')!.dot, SenseDismissLevel.err);
+      cc.onMessage('error', 'Connection Error', 'Failed to connect via rendezvous server', true);
+      expect(cc.card, SenseConnectCard.network);
+      expect(cc.hidden, isFalse, reason: 'another kind comes out');
+    });
+
+    testWidgets('K-1: "Kabul bekleniyor" while reconnecting stays until the session was down once',
+        (tester) async {
+      final host = FakeConnectHost()..connected = true; // the old session still reads as connected
+      final cc = SenseConnectController(host: host, autoStart: false);
+      addTearDown(cc.dispose);
+      cc.setFlowing(true);
+      cc.onMessage('wait-remote-accept-nook', 'Prompt', '', false);
+      expect(cc.card, SenseConnectCard.waitingAccept);
+      cc
+        ..tick()
+        ..tick();
+      await tester.pump(SenseLinkTiming.cardStuck + const Duration(seconds: 1));
+      expect(cc.card, SenseConnectCard.waitingAccept, reason: 'neither the tick nor the safety takes it down');
+      host.connected = false;
+      cc.tick();
+      expect(cc.card, SenseConnectCard.waitingAccept);
+      host.connected = true;
+      cc.tick();
+      expect(cc.card, isNull, reason: 'connected again for real');
     });
   });
 

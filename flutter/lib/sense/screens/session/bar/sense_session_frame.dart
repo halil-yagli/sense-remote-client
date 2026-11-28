@@ -166,14 +166,17 @@ class _SenseSessionFrameState extends State<SenseSessionFrame> {
                     onDragStart: widget.onDragStart,
                     onDoubleTap: widget.onDoubleTap,
                   );
-            // Esc is taken only while a list is up, so the remote keeps its Esc. Sürüm 13 (#180):
-            // the list flies into the logo; the connection card has its own Esc (its flight).
+            // Esc is taken only while a list or the card is up, so the remote keeps its Esc.
+            // Sürüm 13 (#180): the list flies into the logo first.
+            final cardOpen = layer?.infoOpen ?? false;
             return CallbackShortcuts(
               bindings: {
-                if (open != null)
+                if (open != null || cardOpen)
                   const SingleActivator(LogicalKeyboardKey.escape): () {
                     final f = _listFlight.currentState;
-                    if (f != null) {
+                    if (_menus.openMenu == null) {
+                      layer?.closeInfo();
+                    } else if (f != null) {
                       f.close();
                     } else {
                       _menus.close();

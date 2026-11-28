@@ -226,7 +226,9 @@ class _SenseSessionLayersState extends State<SenseSessionLayers> {
       // Weak → lost keeps the layer (no second fade); the lost card has its "×" too.
       layerKey = 'link';
       hidden = _c.minimized;
-      hide = _hideLink;
+      // #166 review E-1: Esc only on cards that cover the window; the weak card takes none
+      // ("×" only), the lost one does.
+      hide = link.phase == SenseLinkPhase.lost ? _hideLink : null;
       layer = (t, s, to) => SenseLinkLayer(
             view: link,
             onEnd: _c.endByUser,
@@ -274,7 +276,7 @@ class _SenseSessionLayersState extends State<SenseSessionLayers> {
                 key: const ValueKey('sense-fly-idle'),
                 scope: widget.id,
                 hidden: _c.idleHidden,
-                onEscape: _hideIdle,
+                // A strip takes no Esc (the remote screen keeps it); "×" closes it.
                 child: SenseIdleStrip(secondsLeft: idle.secondsLeft, onContinue: _c.keepGoing, onClose: _hideIdle),
               ),
             ),

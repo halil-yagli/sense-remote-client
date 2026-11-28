@@ -14,6 +14,8 @@
 // session layers use the same widget now ([SenseFlyToLogo]).
 //
 // Records: `ui/card_dismiss {kind}` and `ui/card_restore {kind}` (no text of the card).
+import 'dart:async' show scheduleMicrotask;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart' show RenderBox;
 import 'package:flutter/scheduler.dart';
@@ -25,6 +27,7 @@ import '../strings/common.dart';
 import '../tokens/sense_tokens.dart';
 import 'blink.dart';
 import 'button.dart';
+import 'focus_return.dart' show senseReturnFocus;
 import 'glyph.dart';
 
 /// Look and motion of the flight (prototype `.popfly`, `.ldot`).
@@ -243,7 +246,11 @@ class SenseFlyToLogo extends StatefulWidget {
   /// Draws the flight itself (cards on a veil).
   final SenseFlightBuilder? builder;
 
-  /// Esc while this is the newest visible card (the window's keys, wherever the focus is).
+  /// Esc, for a card that covers the window (it takes the clicks): the card takes the keyboard
+  /// focus while it is up (a field in it keeps its own) and gives it back when it goes. Esc then
+  /// reaches only this card; nothing is caught window-wide, so the remote screen keeps its Esc
+  /// whenever it has the focus (#166 review E-1). Strips and notices pass null: "×" only.
+  /// A popup or list open above the card takes Esc first (one layer per Esc, O-2).
   final VoidCallback? onEscape;
 
   /// The nearest flight above [context] flies away and then runs [after]; with none, [after]
@@ -295,6 +302,7 @@ class SenseFlyToLogoState extends State<SenseFlyToLogo> with SingleTickerProvide
   @override
   void dispose() {
     _dropEscape();
+    _focus.dispose();
     _t.dispose();
     _c.dispose();
     super.dispose();
@@ -373,43 +381,44 @@ class SenseFlyToLogoState extends State<SenseFlyToLogo> with SingleTickerProvide
     }
   }
 
-  // ---- Esc: the newest visible card of the window ----
-  static final List<SenseFlyToLogoState> _escape = [];
+  // ---- Esc: only while the focus is inside this (covering) card ----
+  final FocusNode _focus = FocusNode(debugLabel: 'sense-card');
+  FocusNode? _before;
+  bool _wantFocus = false;
 
-  static bool _onKey(KeyEvent e) {
-    if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.escape) return false;
-    for (final s in _escape.reversed.toList()) {
-      if (s._escapable) {
-        s.widget.onEscape!();
-        return true;
-      }
-    }
-    return false;
-  }
+  bool get _escapable => widget.onEscape != null && !widget.hidden && !_spent;
 
-  bool get _escapable {
-    if (!mounted || widget.onEscape == null || widget.hidden || _spent || _c.value > 0) return false;
-    final box = context.findRenderObject();
-    if (box is! RenderBox || !box.attached || !box.hasSize) return false;
-    final rect = box.localToGlobal(Offset.zero) & box.size;
-    final window = MediaQuery.maybeSizeOf(context);
-    return window == null || rect.overlaps(Offset.zero & window);
-  }
-
+  /// Takes the focus when the card shows (after any field of the card took its own) and gives
+  /// it back when the card goes.
   void _syncEscape() {
-    final want = widget.onEscape != null && !widget.hidden && !_spent;
-    if (!want) {
+    final want = _escapable;
+    if (want == _wantFocus) return;
+    _wantFocus = want;
+    if (want) {
+      _before = FocusManager.instance.primaryFocus;
+      // After the frame, behind the focus manager's own update: a field's autofocus inside the
+      // card goes first.
+      SchedulerBinding.instance.addPostFrameCallback((_) => scheduleMicrotask(() {
+            if (!mounted || !_wantFocus || _focus.hasFocus) return;
+            _focus.requestFocus();
+          }));
+    } else {
       _dropEscape();
-      return;
     }
-    if (_escape.contains(this)) return;
-    if (_escape.isEmpty) HardwareKeyboard.instance.addHandler(_onKey);
-    _escape.add(this);
   }
 
   void _dropEscape() {
-    if (!_escape.remove(this)) return;
-    if (_escape.isEmpty) HardwareKeyboard.instance.removeHandler(_onKey);
+    if (!_focus.hasFocus) return;
+    final before = _before;
+    _focus.unfocus();
+    if (before != null && !identical(before, _focus)) senseReturnFocus(before);
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent e) {
+    if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.escape) return KeyEventResult.ignored;
+    if (!_escapable || _c.value > 0) return KeyEventResult.ignored;
+    widget.onEscape!();
+    return KeyEventResult.handled;
   }
 
   @override
@@ -433,7 +442,23 @@ class SenseFlyToLogoState extends State<SenseFlyToLogo> with SingleTickerProvide
     }
     return Offstage(
       offstage: away,
-      child: IgnorePointer(ignoring: _c.value > 0, child: body),
+      child: IgnorePointer(
+        ignoring: _c.value > 0,
+        child: Focus(
+          focusNode: _focus,
+          canRequestFocus: _escapable,
+          skipTraversal: true,
+          onKeyEvent: _onKey,
+          // A click on the card gives it the focus back (a field in it takes its own).
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) {
+              if (_escapable && !_focus.hasFocus) _focus.requestFocus();
+            },
+            child: body,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -554,13 +579,14 @@ class _SenseDismissLogoState extends State<SenseDismissLogo> {
 /// Sürüm 13 (#180): a card that closes once (no dot): "×" and Esc fly it into the logo, then
 /// [onClose] runs. [builder] gets the flying close for its own "×".
 class SenseOneShotFlight extends StatefulWidget {
-  const SenseOneShotFlight({super.key, required this.onClose, required this.builder, this.scope, this.escape = true});
+  const SenseOneShotFlight({super.key, required this.onClose, required this.builder, this.scope, this.escape = false});
 
   final VoidCallback onClose;
   final Widget Function(VoidCallback close) builder;
   final String? scope;
 
-  /// Esc closes it too (off where the owner already has its own Esc).
+  /// Esc closes it too while the focus is in it (off by default: popups, lists and dialogs
+  /// have their own Esc, notices take none).
   final bool escape;
 
   /// Flies the nearest one-shot card above [context] away, then closes it ([onClose]).
