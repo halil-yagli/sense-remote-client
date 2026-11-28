@@ -170,6 +170,8 @@ void main() {
       final window = _read('lib/sense/screens/session/sense_remote_window.dart');
       expect(window, contains('if (live != null && !live.ffi.closed) return;'));
       expect(window, contains('senseForgetSessionState(id);'));
+      final host = _read('lib/sense/screens/session/bar/sense_session_host.dart');
+      expect(host, contains('if (old != null && !identical(old.ffi, ffi) && !ffi.closed)'));
     });
   });
 
