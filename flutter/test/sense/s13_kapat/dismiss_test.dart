@@ -5,7 +5,6 @@
 // (bağlantı sağlam)").
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/sense/components/sense_dialog.dart' show SenseDialog;
@@ -499,12 +498,10 @@ void main() {
           Positioned.fill(child: over),
         ]));
 
-    for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
-      final name = platform == TargetPlatform.windows ? 'windows' : 'macos';
-      testWidgets('$name: Esc goes to the remote screen while a strip, a notice or the weak card is up',
+    {
+      testWidgets('Esc goes to the remote screen while a strip, a notice or the weak card is up',
           (tester) async {
-        debugDefaultTargetPlatformOverride = platform;
-        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final name = defaultTargetPlatform == TargetPlatform.windows ? 'windows' : 'macos';
         await _size(tester);
         final clock = FakeClock();
         final host = FakeHost(clock)..healthy();
@@ -545,7 +542,7 @@ void main() {
         SenseRecordNotice.hide();
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 11));
-      });
+      }, variant: const TargetPlatformVariant({TargetPlatform.windows, TargetPlatform.macOS}));
     }
 
     testWidgets('one Esc closes one layer: the open popup first, the card stays', (tester) async {
