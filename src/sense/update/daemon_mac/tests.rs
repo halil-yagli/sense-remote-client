@@ -15,8 +15,13 @@ fn ctx() -> DaemonCtx<'static> {
         duuid: "dXVpZA",
         now_s: 1_795_000_000,
         installed: 3,
+        seen: &NO_SEEN,
+        held_rollback: None,
     }
 }
+
+static NO_SEEN: crate::sense::update::rollback_seen::SeenList =
+    crate::sense::update::rollback_seen::SeenList::empty();
 
 const OID: &str = "upd_0123456789abcdef";
 
@@ -274,4 +279,81 @@ fn heartbeat_status_survives_the_channel() {
     };
     let text = serde_json::to_string(&status).unwrap();
     assert_eq!(serde_json::from_str::<UpdateStatus>(&text).unwrap(), status);
+}
+
+// Sense Remote (Sürüm 13, karar #181): an offer with a rollback order (the shared vector's macOS
+// case): the older notice alone gives no event, the order comes out as `Event::Rollback` with
+// it; a seen id is a replay unless the engine works on it; the hint may name the rollback.
+#[test]
+fn rollback_offer_from_the_shared_vector() {
+    let v: Value = serde_json::from_str(include_str!("../../testdata/rollback-v1.json")).unwrap();
+    let case = v["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == "rollback_ok_mac")
+        .unwrap();
+    let input = &case["input"];
+    let keys = |list: &Value| {
+        let entries: Vec<String> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|key| format!("{}={}", key["k"].as_str().unwrap(), key["public_key"].as_str().unwrap()))
+            .collect();
+        crate::sense::envelope_keys::parse_keys(&entries.join(",")).unwrap()
+    };
+    let (panel, build) = (keys(&v["panel_keys"]), keys(&v["build_keys"]));
+    let oid = "rbk_VGVzdFJvbGxiYWNrMDAwMQ";
+    let now_s = input["now_s"].as_i64().unwrap();
+    let mut seen = crate::sense::update::rollback_seen::SeenList::empty();
+    seen.record(oid, now_s + 86_400, now_s).unwrap();
+    let empty = crate::sense::update::rollback_seen::SeenList::empty();
+    let ctx_with = |use_seen: bool, held: Option<&'static str>| DaemonCtx {
+        panel_keys: &panel,
+        build_keys: &build,
+        iss: input["iss"].as_str().unwrap(),
+        api_server: input["api_server"].as_str().unwrap(),
+        platform: Some(manifest::PLATFORM_MACOS),
+        did: input["did"].as_str().unwrap(),
+        duuid: input["duuid"].as_str().unwrap(),
+        now_s,
+        installed: input["installed_version"].as_u64().unwrap() as u32,
+        seen: if use_seen { &seen } else { &empty },
+        held_rollback: held,
+    };
+    let message = SenseUpdateIpc::Offer {
+        release: input["release"].to_string(),
+        order: Some(input["order"].to_string()),
+        hint_release: Some(13),
+        hint_oid: Some(oid.to_owned()),
+    };
+    let events = offer_events_of(classify(&message, true, &ctx_with(false, None), None));
+    assert_eq!(events.len(), 2, "{events:?}");
+    match &events[0] {
+        Event::Rollback(Ok((release, order))) => {
+            assert_eq!((release.version, order.version), (13, 13));
+            assert_eq!(order.kind, crate::sense::update::JobKind::Rollback);
+            assert_eq!(order.oid, oid);
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    assert_eq!(
+        events[1],
+        Event::Hint(Hint { release: Some(13), oid: Some(oid.to_owned()) })
+    );
+    // Seen before: a replay; unless it is the rollback the engine works on.
+    let events = offer_events_of(classify(&message, true, &ctx_with(true, None), None));
+    assert_eq!(events[0], Event::Rollback(Err(Reason::Replayed)));
+    let events = offer_events_of(classify(&message, true, &ctx_with(true, Some(oid)), None));
+    assert!(matches!(events[0], Event::Rollback(Ok(_))));
+    // Without the notice the order has nothing to stand on.
+    let alone = SenseUpdateIpc::Offer {
+        release: String::new(),
+        order: Some(input["order"].to_string()),
+        hint_release: None,
+        hint_oid: None,
+    };
+    let events = offer_events_of(classify(&alone, true, &ctx_with(false, None), None));
+    assert_eq!(events[0], Event::Rollback(Err(Reason::VersionMismatch)));
 }

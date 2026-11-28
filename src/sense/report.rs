@@ -324,7 +324,18 @@ fn heartbeat_caps(curtain_supported: bool) -> Vec<String> {
     );
     // Sense Remote (Sürüm 12, FAV-Ç): before `host_opts`, which stays last.
     let caps = caps_with_s12(caps, super::envelope_apply::APPLIES, super::update::SUPPORTED);
+    // Sense Remote (Sürüm 13, karar #181): before `host_opts`, which stays last.
+    let caps = caps_with_rollback(caps, super::update::SUPPORTED);
     caps_with_host_opts(caps, super::envelope_apply::APPLIES)
+}
+
+/// Sense Remote (Sürüm 13, karar #181): `rollback` where updates are installed: this build takes
+/// a signed rollback order (`update::rollback`). The panel offers "Önceki sürüme dön" only then.
+fn caps_with_rollback(mut caps: Vec<String>, update_supported: bool) -> Vec<String> {
+    if update_supported {
+        caps.push(super::update::CAP_ROLLBACK.to_owned());
+    }
+    caps
 }
 
 /// Sense Remote (Sürüm 12, FAV-Ç): `shortcuts` where envelopes are applied, `notes_summary` where
@@ -1744,6 +1755,26 @@ mod tests {
             heartbeat.contains(&"notes_summary".to_owned()),
             crate::sense::update::SUPPORTED
         );
+        assert!(heartbeat.len() <= SCHEMA_CAPS_MAX);
+    }
+
+    // Sürüm 13 (karar #181): `rollback` follows the update switch, before `host_opts`, and the
+    // whole list still fits the contract.
+    #[test]
+    fn rollback_cap_follows_the_update_switch() {
+        let base = || vec!["role_all".to_owned(), "update".to_owned()];
+        assert_eq!(caps_with_rollback(base(), false), base());
+        assert_eq!(caps_with_rollback(base(), true), ["role_all", "update", "rollback"]);
+        assert!(crate::sense::update::CAP_ROLLBACK.len() <= SCHEMA_CAP_MAX_CHARS);
+        let heartbeat = heartbeat_caps(true);
+        assert_eq!(
+            heartbeat.contains(&"rollback".to_owned()),
+            crate::sense::update::SUPPORTED
+        );
+        if crate::sense::envelope_apply::APPLIES && crate::sense::update::SUPPORTED {
+            let at = |cap: &str| heartbeat.iter().position(|c| c == cap).unwrap();
+            assert!(at("rollback") < at("host_opts"));
+        }
         assert!(heartbeat.len() <= SCHEMA_CAPS_MAX);
     }
 

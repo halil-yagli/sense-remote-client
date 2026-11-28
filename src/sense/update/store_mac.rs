@@ -49,6 +49,19 @@ pub fn write(state: &Persisted) -> Result<(), String> {
     }
 }
 
+/// Sense Remote (Sürüm 13): another root-only file of the state directory (the seen rollback
+/// ids, `rollback_seen`), read with the `update.json` rules. `Ok(None)` = not there.
+#[cfg(target_os = "macos")]
+pub fn read_root_file(name: &str) -> Result<Option<Vec<u8>>, String> {
+    files::read_bytes_in(std::path::Path::new(STATE_DIR), name, true)
+}
+
+/// Sense Remote (Sürüm 13): written atomically with the `update.json` rules (root:wheel 0644).
+#[cfg(target_os = "macos")]
+pub fn write_root_file(name: &str, bytes: &[u8]) -> Result<(), String> {
+    files::write_bytes_in(std::path::Path::new(STATE_DIR), name, bytes, true)
+}
+
 /// `SenseRemoteVersion` of the installed bundle; 0 when missing or not a version number.
 pub fn installed_version() -> u32 {
     #[cfg(target_os = "macos")]
@@ -104,7 +117,6 @@ pub mod files {
 
     pub const ERR_NOT_ROOT: &str = "not-root";
     const LOCK_FILE: &str = ".update.lock";
-    const TEMP_FILE: &str = ".update.json.tmp";
     const FILE_MODE: u32 = 0o644;
     /// Group or others may not write: they could fake a healthy installation or a rollback.
     const FORBIDDEN_MODE_BITS: u32 = 0o022;
@@ -143,12 +155,27 @@ pub mod files {
 
     /// `Ok(None)` when the directory or the file does not exist.
     pub fn read_in(dir: &Path, require_root: bool) -> Result<Option<Persisted>, String> {
+        match read_bytes_in(dir, UPDATE_FILE, require_root)? {
+            None => Ok(None),
+            Some(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|err| format!("bad-json: {err}")),
+        }
+    }
+
+    /// Sense Remote (Sürüm 13): the bytes of `name` in `dir` under the same rules (no symlink,
+    /// owner, mode, size); `Ok(None)` when the directory or the file does not exist.
+    pub fn read_bytes_in(
+        dir: &Path,
+        name: &str,
+        require_root: bool,
+    ) -> Result<Option<Vec<u8>>, String> {
         match fs::symlink_metadata(dir) {
             Ok(meta) => check_node("dir", &meta, true, require_root)?,
             Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
             Err(err) => return Err(format!("stat-dir: {err}")),
         }
-        let path = dir.join(UPDATE_FILE);
+        let path = dir.join(name);
         match fs::symlink_metadata(&path) {
             Ok(meta) => check_node("file", &meta, false, require_root)?,
             Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
@@ -173,14 +200,25 @@ pub mod files {
         if bytes.len() as u64 > MAX_BYTES {
             return Err("file-too-large".to_owned());
         }
-        serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|err| format!("bad-json: {err}"))
+        Ok(Some(bytes))
     }
 
     /// Writes `state` atomically under `flock`. The directory must exist and follow the rule;
     /// an existing file that breaks it is not overwritten.
     pub fn write_in(dir: &Path, state: &Persisted, require_root: bool) -> Result<(), String> {
+        let mut bytes = serde_json::to_vec(state).map_err(|err| format!("encode: {err}"))?;
+        bytes.push(b'\n');
+        write_bytes_in(dir, UPDATE_FILE, &bytes, require_root)
+    }
+
+    /// Sense Remote (Sürüm 13): `bytes` as `name` in `dir`, atomically under the same `flock`
+    /// and rules as `update.json`.
+    pub fn write_bytes_in(
+        dir: &Path,
+        name: &str,
+        bytes: &[u8],
+        require_root: bool,
+    ) -> Result<(), String> {
         // SAFETY: geteuid has no arguments and cannot fail.
         if require_root && unsafe { libc::geteuid() } != 0 {
             return Err(ERR_NOT_ROOT.to_owned());
@@ -189,12 +227,10 @@ pub mod files {
         check_node("dir", &meta, true, require_root)?;
         let _lock = lock(dir)?;
         // A planted file (symlink, other owner) stays an error instead of being replaced.
-        read_in(dir, require_root)?;
-        let mut bytes = serde_json::to_vec(state).map_err(|err| format!("encode: {err}"))?;
-        bytes.push(b'\n');
-        let temp = dir.join(TEMP_FILE);
-        let written = write_temp(&temp, &bytes, require_root).and_then(|()| {
-            fs::rename(&temp, dir.join(UPDATE_FILE)).map_err(|err| format!("rename: {err}"))
+        read_bytes_in(dir, name, require_root)?;
+        let temp = dir.join(format!(".{name}.tmp"));
+        let written = write_temp(&temp, bytes, require_root).and_then(|()| {
+            fs::rename(&temp, dir.join(name)).map_err(|err| format!("rename: {err}"))
         });
         if written.is_err() {
             let _ = fs::remove_file(&temp);

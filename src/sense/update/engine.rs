@@ -31,14 +31,21 @@
 //! - A rejected notice or order changes nothing but `error` / `error_detail`.
 //! - Only a signed, verified release makes a target: the unsigned hint alone never shows
 //!   "version N ready" (`target` comes from the held release, never from `Hint::release`).
+//! - Sense Remote (Sürüm 13, karar #181): a signed rollback order (`Event::Rollback`, verified
+//!   by `rollback::verify` together with its older notice) is the only way to an older
+//!   version. It runs as a panel job with the normal states; its notice is held only together
+//!   with its order (dropping the order drops the notice too), the UI never shows it as "new
+//!   version ready" (`available` is shown as `scheduled`) and "Güncelle" answers `not_newer`
+//!   for it. Every other path keeps step 12: an older notice alone is ignored.
 
 use super::{
     is_error_detail,
     manifest::{Reason, Release, CLOCK_SKEW_S},
     order::{Order, Window},
+    rollback,
     store::{Persisted, StoredState},
-    Blocked, GuiStatus, Have, Hint, LastResult, SignKind, UpdateError, UpdateSource, UpdateState,
-    UpdateStatus,
+    Blocked, GuiStatus, Have, Hint, JobKind, LastResult, SignKind, UpdateError, UpdateSource,
+    UpdateState, UpdateStatus,
 };
 
 /// No active connection for this long, without a break, counts as idle.
@@ -145,6 +152,9 @@ pub enum Event {
     /// A heartbeat answer's verified parts, or why they were refused.
     Release(Result<Release, Reason>),
     Order(Result<Order, Reason>),
+    /// Sense Remote (Sürüm 13): a rollback order (`kind == Rollback`) with the notice it was
+    /// verified against, or why it was refused.
+    Rollback(Result<(Release, Order), Reason>),
     Hint(Hint),
     /// "Güncelle" in the app (`InstallRequest` / macOS `Install`).
     InstallRequested { version: u32 },
@@ -209,6 +219,8 @@ pub fn next(mut state: State, event: Event, ctx: &Ctx) -> (State, Vec<Action>) {
         Event::Release(Err(reason)) => refused(s, UpdateError::ManifestInvalid, reason),
         Event::Order(Ok(order)) => on_order(s, order, ctx, &mut actions),
         Event::Order(Err(reason)) => refused(s, UpdateError::OrderInvalid, reason),
+        Event::Rollback(Ok((release, order))) => on_rollback(s, release, order, ctx, &mut actions),
+        Event::Rollback(Err(reason)) => refused(s, UpdateError::OrderInvalid, reason),
         Event::Hint(hint) => on_hint(s, hint, &mut actions),
         Event::InstallRequested { version } => on_install(s, version, false, ctx, &mut actions),
         Event::InstallNowRequested { version } => on_install(s, version, true, ctx, &mut actions),
@@ -393,6 +405,30 @@ impl State {
         )
     }
 
+    /// Sense Remote (Sürüm 13): the held order is a rollback order.
+    pub fn is_rollback(&self) -> bool {
+        self.order.as_ref().is_some_and(|o| o.kind == JobKind::Rollback)
+    }
+
+    /// Sense Remote (Sürüm 13): the id of the rollback order being worked on, so the panel's
+    /// next copy of it is not taken for a replay (`rollback::Expect::held_oid`).
+    pub fn rollback_oid(&self) -> Option<&str> {
+        self.order
+            .as_ref()
+            .filter(|o| o.kind == JobKind::Rollback)
+            .map(|o| o.oid.as_str())
+    }
+
+    /// The held release may be installed over `installed`: newer for an update, the rollback
+    /// rule for a rollback order.
+    fn installable(&self, release: &Release, installed: u32) -> bool {
+        if self.is_rollback() {
+            rollback::target_ok(release.version, installed)
+        } else {
+            release.is_newer_than(installed)
+        }
+    }
+
     /// A held panel order's window, whoever started the job; `idle` without an order.
     fn window(&self) -> Window {
         self.order.as_ref().map_or(Window::Idle, |order| order.window)
@@ -428,10 +464,17 @@ impl State {
 
     /// GuiStatus (§3.7) as the privileged process sees it.
     pub fn gui_status(&self, current: u32, checked_at: Option<i64>) -> GuiStatus {
+        // Sense Remote (Sürüm 13): a rollback is never "new version ready": while it waits (also
+        // for a retry after a failed attempt) it is shown as planned.
+        let state = if self.is_rollback() && self.phase == UpdateState::Available {
+            UpdateState::Scheduled
+        } else {
+            self.phase
+        };
         GuiStatus {
             current,
             supported: super::SUPPORTED,
-            state: self.phase,
+            state,
             target: self.target_version(),
             source: self.source,
             progress_pct: self.shown_progress(),
@@ -633,7 +676,8 @@ fn on_order(s: &mut State, order: Order, ctx: &Ctx, actions: &mut Vec<Action>) {
     }
     // `order::verify` checked this already; kept so the machine never installs a file it
     // was not ordered for.
-    let fits = s.release.as_ref().is_some_and(|r| {
+    // A rollback order comes only as `Event::Rollback`, with its own rules.
+    let fits = order.kind == JobKind::Update && s.release.as_ref().is_some_and(|r| {
         r.version == order.version
             && r.platform == order.platform
             && r.sha256 == order.sha256
@@ -662,6 +706,52 @@ fn on_order(s: &mut State, order: Order, ctx: &Ctx, actions: &mut Vec<Action>) {
     s.local_now = false;
     clear_error(s);
     // Sense Remote (`now`): the operator wants it at once, no random delay.
+    let jitter = if s.window() == Window::Now {
+        0
+    } else {
+        i64::try_from(ctx.jitter_s.min(MAX_JITTER_S)).unwrap_or(0)
+    };
+    s.not_before_s = Some(ctx.now_s + jitter);
+    s.phase = UpdateState::Scheduled;
+    try_start(s, ctx, actions);
+}
+
+/// Sense Remote (Sürüm 13): a verified rollback order with its notice. It replaces whatever
+/// was held (a newer notice, an update order) unless a job is already under way; the same
+/// order again only refreshes it.
+fn on_rollback(s: &mut State, release: Release, order: Order, ctx: &Ctx, actions: &mut Vec<Action>) {
+    if matches!(s.error, Some(UpdateError::OrderInvalid | UpdateError::ManifestInvalid)) {
+        clear_error(s);
+    }
+    if s.started() {
+        return; // the job under way is finished first
+    }
+    // `rollback::verify` checked all of this; kept so the machine never goes down without it.
+    let fits = order.kind == JobKind::Rollback
+        && order.version == release.version
+        && order.platform == release.platform
+        && order.sha256 == release.sha256
+        && rollback::target_ok(release.version, ctx.installed);
+    if !fits {
+        return;
+    }
+    if s.rollback_oid() == Some(order.oid.as_str()) {
+        s.order = Some(order);
+        return;
+    }
+    drop_file(s, actions);
+    s.release = Some(release);
+    if s.counted_oid.as_deref() != Some(order.oid.as_str()) {
+        s.attempts = 0;
+        s.first_attempt_s = None;
+        s.counted_oid = Some(order.oid.clone());
+    }
+    s.counted_version = Some(order.version);
+    s.order = Some(order);
+    s.source = Some(UpdateSource::Panel);
+    s.local_now = false;
+    s.blocked = None;
+    clear_error(s);
     let jitter = if s.window() == Window::Now {
         0
     } else {
@@ -705,6 +795,11 @@ fn drop_file(s: &mut State, actions: &mut Vec<Action>) {
 }
 
 fn drop_order(s: &mut State, actions: &mut Vec<Action>) {
+    // Sense Remote (Sürüm 13): a rollback's older notice is held only with its order.
+    if s.is_rollback() {
+        drop_release(s, actions);
+        return;
+    }
     s.order = None;
     if s.source == Some(UpdateSource::Panel) {
         s.source = None;
@@ -777,7 +872,7 @@ fn try_start(s: &mut State, ctx: &Ctx, actions: &mut Vec<Action>) {
     let Some((newer, size)) = s
         .release
         .as_ref()
-        .map(|r| (r.is_newer_than(ctx.installed), r.size))
+        .map(|r| (s.installable(r, ctx.installed), r.size))
     else {
         s.phase = UpdateState::Idle;
         s.source = None;

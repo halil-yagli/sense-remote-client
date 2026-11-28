@@ -41,8 +41,11 @@
 
 use super::{
     engine::Event,
+    is_job_id,
     manifest::{self, Reason, Release},
-    order, GuiStatus, Hint, SenseUpdateIpc, UpdateStatus, MAX_VERSION,
+    order, rollback,
+    rollback_seen::SeenList,
+    GuiStatus, Hint, SenseUpdateIpc, UpdateStatus, MAX_VERSION,
 };
 use crate::sense::envelope_keys::TrustedKey;
 use serde_json::Value;
@@ -78,6 +81,10 @@ pub struct DaemonCtx<'a> {
     pub duuid: &'a str,
     pub now_s: i64,
     pub installed: u32,
+    /// Sense Remote (Sürüm 13): rollback ids already accepted (`rollback_seen::load`).
+    pub seen: &'a SeenList,
+    /// Sense Remote (Sürüm 13): the rollback order the engine works on (not a replay).
+    pub held_rollback: Option<&'a str>,
 }
 
 /// What one accepted `_service` message asks of the daemon's engine.
@@ -118,6 +125,12 @@ pub fn offer_events(
     };
     let mut events = Vec::new();
     let mut fresh = None;
+    // Sense Remote (Sürüm 13): a rollback order is checked against the notice of the same offer
+    // (verified, whatever its version); that older notice alone stays ignored (step 12).
+    let is_rollback = order
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .is_some_and(|value| rollback::is_rollback_order(&value));
+    let mut candidate = None;
     // `""` = the agent had no notice this time; the engine keeps the one it holds.
     if !release.is_empty() {
         let verified = serde_json::from_str::<Value>(release)
@@ -131,6 +144,9 @@ pub fn offer_events(
                 };
                 manifest::verify(&value, ctx.panel_keys, ctx.build_keys, &expect)
             });
+        if is_rollback {
+            candidate = verified.as_ref().ok().cloned();
+        }
         match verified {
             // Not newer than what is installed: nothing to offer (§3.3 step 12).
             Ok(release) if !release.is_newer_than(ctx.installed) => {}
@@ -144,7 +160,33 @@ pub fn offer_events(
             }
         }
     }
-    if let Some(text) = order {
+    if let (Some(text), true) = (order, is_rollback) {
+        let verified = serde_json::from_str::<Value>(text)
+            .map_err(|_| Reason::Malformed)
+            .and_then(|value| {
+                let expect = rollback::Expect {
+                    iss: ctx.iss,
+                    did: ctx.did,
+                    duuid: ctx.duuid,
+                    now_s: ctx.now_s,
+                    release: candidate.as_ref(),
+                    installed: ctx.installed,
+                    seen: ctx.seen,
+                    held_oid: ctx.held_rollback,
+                };
+                rollback::verify(&value, ctx.panel_keys, &expect)
+            })
+            .and_then(|order| {
+                candidate
+                    .clone()
+                    .map(|release| (release, order))
+                    .ok_or(Reason::VersionMismatch)
+            });
+        if let Err(reason) = &verified {
+            hbb_common::log::warn!("Sense Remote: rollback order refused: {}", reason.as_str());
+        }
+        events.push(Event::Rollback(verified));
+    } else if let Some(text) = order {
         let verified = serde_json::from_str::<Value>(text)
             .map_err(|_| Reason::Malformed)
             .and_then(|value| {
@@ -164,7 +206,7 @@ pub fn offer_events(
         events.push(Event::Order(verified));
     }
     let hint_release_ok = hint_release.map_or(true, |v| (1..=MAX_VERSION).contains(&v));
-    let hint_oid_ok = hint_oid.map_or(true, order::is_order_id);
+    let hint_oid_ok = hint_oid.map_or(true, is_job_id);
     if hint_release_ok && hint_oid_ok {
         events.push(Event::Hint(Hint {
             release: hint_release,

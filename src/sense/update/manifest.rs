@@ -100,6 +100,12 @@ wire_enum!(
         VersionMismatch => "version_mismatch",
         ReleaseMismatch => "release_mismatch",
         Downgrade => "downgrade",
+        // Sense Remote (Sürüm 13): only rollback orders (`rollback.rs`, the panel's
+        // `RollbackOrderRejectReason`), after `release_mismatch`.
+        FromMismatch => "from_mismatch",
+        NotOlder => "not_older",
+        BelowFloor => "below_floor",
+        Replayed => "replayed",
     }
 );
 

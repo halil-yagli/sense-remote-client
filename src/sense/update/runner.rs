@@ -23,8 +23,8 @@ use super::{
     engine::{self, Action, Ctx, Event, State, MAX_JITTER_S},
     keys,
     manifest::{self, Reason, Release},
-    order, store, Answer, GuiStatus, InstallJob, SenseUpdateIpc, SignKind, UpdateError,
-    UpdateSource, UpdateState, UpdateStatus,
+    order, rollback, rollback_seen, store, Answer, GuiStatus, InstallJob, JobKind, SenseUpdateIpc,
+    SignKind, UpdateError, UpdateSource, UpdateState, UpdateStatus,
 };
 use hbb_common::{config::Config, log, tokio};
 use serde_json::Value;
@@ -170,7 +170,10 @@ impl Runner {
     fn needs_disk(&self, event: &Event) -> bool {
         matches!(
             event,
-            Event::InstallRequested { .. } | Event::InstallNowRequested { .. } | Event::Order(Ok(_))
+            Event::InstallRequested { .. }
+                | Event::InstallNowRequested { .. }
+                | Event::Order(Ok(_))
+                | Event::Rollback(Ok(_))
         )
             || matches!(
                 self.state.phase,
@@ -236,6 +239,11 @@ impl Runner {
                 oid: self.state.order.as_ref().map(|o| o.oid.clone()),
                 now: self.state.local_now
                     || self.state.order.as_ref().is_some_and(|o| o.window == crate::sense::update::order::Window::Now),
+                kind: if self.state.is_rollback() {
+                    JobKind::Rollback
+                } else {
+                    JobKind::Update
+                },
             }),
         })
     }
@@ -375,8 +383,44 @@ fn verify_order(value: &Value, release: Option<&Release>, now: i64) -> Result<or
     result
 }
 
+/// Sense Remote (Sürüm 13): a rollback order against the notice of the same answer (verified,
+/// whatever its version), the stored seen ids and the rollback the engine works on.
+fn verify_rollback(
+    value: &Value,
+    candidate: Option<Release>,
+    held_oid: Option<&str>,
+    now: i64,
+) -> Result<(Release, order::Order), Reason> {
+    let iss = crate::sense::envelope::expected_issuer();
+    let did = Config::get_id();
+    let duuid = crate::encode64(hbb_common::get_uuid());
+    let seen = rollback_seen::load();
+    let expect = rollback::Expect {
+        iss: &iss,
+        did: &did,
+        duuid: &duuid,
+        now_s: now,
+        release: candidate.as_ref(),
+        installed: super::current_version(),
+        seen: &seen,
+        held_oid,
+    };
+    let result = rollback::verify(value, keys::panel_keys(), &expect);
+    match (result, candidate) {
+        (Ok(order), Some(release)) => Ok((release, order)),
+        (Ok(_), None) => Err(Reason::VersionMismatch),
+        (Err(reason), _) => {
+            log::warn!("Sense Remote: rollback order refused: {}", reason.as_str());
+            Err(reason)
+        }
+    }
+}
+
 /// One successful heartbeat answer. Release first, then the order (it needs the release),
 /// then the hint (§3.3, §3.4). Blocking work is small (two signature checks).
+/// Sense Remote (Sürüm 13): an order whose payload says `rollback_order` is verified as one
+/// (own prefix and rules, `rollback.rs`) against the notice of the same answer; that older
+/// notice is held only through the order, on its own it stays ignored (step 12).
 pub fn on_answer(answer: Answer) {
     let now = now_s();
     let reported = {
@@ -393,12 +437,26 @@ pub fn on_answer(answer: Answer) {
     ) {
         step(Event::Reported);
     }
+    let is_rollback = answer.order.as_ref().is_some_and(rollback::is_rollback_order);
+    let mut candidate = None;
     if let Some(release) = answer.release {
-        step(Event::Release(verify_release(&release, now)));
+        let verified = verify_release(&release, now);
+        if is_rollback {
+            candidate = verified.as_ref().ok().cloned();
+        }
+        step(Event::Release(verified));
     }
     if let Some(order) = answer.order {
-        let held = lock().as_ref().and_then(|r| r.state.release.clone());
-        step(Event::Order(verify_order(&order, held.as_ref(), now)));
+        if is_rollback {
+            let held_oid = lock()
+                .as_ref()
+                .and_then(|r| r.state.rollback_oid().map(str::to_owned));
+            let event = Event::Rollback(verify_rollback(&order, candidate, held_oid.as_deref(), now));
+            step(rollback_seen::remember(event, held_oid.as_deref(), now));
+        } else {
+            let held = lock().as_ref().and_then(|r| r.state.release.clone());
+            step(Event::Order(verify_order(&order, held.as_ref(), now)));
+        }
     }
     if let Some(hint) = answer.hint {
         step(Event::Hint(hint));

@@ -1,0 +1,1440 @@
+{
+  "v": 1,
+  "description": "Sense Remote geri donus emri ortak test vektoru (karar #181; panel packages/shared/src/testdata ve istemci src/sense/testdata; iki kopyanin SHA-256'si ayni). TASIMA release-v1 ile ayni ({k,p,s}, JCS kanonik yuk, Ed25519, anahtarlar ayni deneme tohumlarindan). Her vaka: input.release = ayni heartbeat yanitindaki hedef surumun imzali bildirimi (sense_release) ya da null; input.order = sense_update_order. Bildirim release-v1'in 0-11 adimlariyla dogrulanir (prefixes.release, panel_keys, build_keys; api_server, iss, platform, now_s) ve expect_release bunun sonucudur (ok ya da neden; release null ise null). Adim 12 (surum > kurulu) geri donus adayinda UYGULANMAZ; gecen bildirim surumu ne olursa olsun aday olur. GERI DONUS EMRI (onek prefixes.rollback_order; anahtar panel_keys) dogrulama sirasi: 1-5 release-v1 emri gibi (malformed, unknown_key, bad_signature, bad_payload); sema: v=1, typ='rollback_order', iss/did/duuid bos degil, oid ^rbk_[A-Za-z0-9_-]{22}$, from ve version 1..999999, platform windows-x64|macos-arm64, sha256 64 kucuk hex, window now|idle, iat/exp 0..9999999999, iat <= exp <= iat + rollback_ttl_s; bilinmeyen alan yok. (version < from bir sema kurali DEGIL; asagidaki adimlar karar verir.) -> iss (wrong_issuer) -> did ve duuid (wrong_device) -> sure: iat - clock_skew_s <= now_s <= exp + clock_skew_s (not_yet_valid / expired) -> 0-11'den gecmis bildirim yoksa ya da surumu emrinkinden farkliysa version_mismatch -> platform ya da sha256 farkliysa release_mismatch -> from != installed_version ise from_mismatch -> version >= installed_version ise not_older -> version < rollback_floor ise below_floor -> oid input.seen icinde ve input.held_oid'ye esit degilse replayed -> ok. (seen: bu bilgisayarin daha once kabul ettigi geri donus kimlikleri; held_oid: su an uzerinde calisilan geri donus.) Tek kusurlu vakalarda tek kusur vardir; adi _priority_ iceren vakalarda ilk basarisiz adimin nedeni beklenir. Anahtarlar DENEME anahtarlaridir (release-v1 ile ayni); kimlikleri yasak listesindedir (TEST_VECTOR_KEY_IDS), hicbir ortamda kullanilmaz.",
+  "prefixes": {
+    "rollback_order": "sense-remote/rollback-order/v1\n",
+    "update_order": "sense-remote/update-order/v1\n",
+    "release": "sense-remote/release/v1\n",
+    "build": "sense-remote/build/v1\n"
+  },
+  "clock_skew_s": 300,
+  "rollback_ttl_s": 86400,
+  "rollback_floor": 13,
+  "panel_keys": [
+    {
+      "k": "94d01a580be13482",
+      "public_key": "i9gx_ib8FK_KdXzqS26MKRiwUxavmxvToGfcbT_Dfjw"
+    },
+    {
+      "k": "b0d12b9f71aebc1f",
+      "public_key": "2hDhgG21_vhvECTVgXNfBalkmmcZIMMcd8sZp65cL-Y"
+    }
+  ],
+  "build_keys": [
+    {
+      "k": "04d80c49ccad4b4c",
+      "public_key": "NB52UaELl_a7bsngxMn3kE9w7-os1zIlo2hLdyvLgTM"
+    }
+  ],
+  "cases": [
+    {
+      "name": "rollback_ok_now",
+      "description": "Gecerli geri donus emri: 14 -> 13, hemen",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Wwp-9onbvX9r_81xkW4hkKIZp_EslQMczkMpsI8efZXo4ua6-U0YC2nZQp5XbFFgxMuAtUffKW2o4OX-l4aJAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "ok"
+    },
+    {
+      "name": "rollback_ok_idle",
+      "description": "Gecerli geri donus emri, baglanti yokken",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJpZGxlIn0",
+          "s": "dxEFhP0Wy4qXB4ZnlEe7Hvb9qxNaM6C2Y1MCfVhN-2PdEwWXZ3ZwWpGYYBaWa8HljQJZm8M4pvEt9EsgnhhPBA"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "ok"
+    },
+    {
+      "name": "rollback_ok_mac",
+      "description": "Gecerli geri donus emri, macOS",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVEV6TG1SdFp5SXNJbWxoZENJNk1UYzVPVGs1TmpRd01Dd2ljR3hoZEdadmNtMGlPaUp0WVdOdmN5MWhjbTAyTkNJc0luSjFibDlwWkNJNk5EUTVNRFk0TkRneU5EUXNJbk5vWVRJMU5pSTZJbVF6WldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1VpTENKemFYcGxJam95TURBd01EQXhNeXdpZEhsd0lqb2lZblZwYkdRaUxDSjJJam94TENKMlpYSnphVzl1SWpveE0zMCIsInMiOiJtbHc3T3dJd282b0psaEVrNDI5RUxHS1V1U3N5ZEg5Q0p2TDNUQ3dCMTNESGVqaWE2aXFEN01qMG9GcXF5dVlTSUcwcHZQc1lIYWg4U3BnenNtazRCQSJ9LCJleHAiOjE4MDA2MDQ4MDAsImZpbGUiOiJTZW5zZVJlbW90ZS0xMy5kbWciLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJwbGF0Zm9ybSI6Im1hY29zLWFybTY0IiwicHVibGlzaGVkX2F0IjoxODAwMDAwMDAwLCJzaGEyNTYiOiJkM2VlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlIiwic2l6ZSI6MjAwMDAwMTMsInR5cCI6InJlbGVhc2UiLCJ1cmwiOiJodHRwczovL3JlbW90ZS5leGFtcGxlLnRlc3QvaW5kaXIvU2Vuc2VSZW1vdGUtMTMuZG1nIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "4suT9EjnFUhbfVjEUXnj72lS4xaUKPSHpWBlDWt-T0Lbsz--87mITfdh8s-D1QR2z10zpAg53HFzCGljEANiCg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJtYWNvcy1hcm02NCIsInNoYTI1NiI6ImQzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "sXoiURJL9mkGwf4JHcPpkKlVQrXZ9W4xiM5eMImG07aKLQlmeJav4N2Vn8HzIQrurFff45gsviPSwn5Rjg7CCA"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "macos-arm64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "ok"
+    },
+    {
+      "name": "rollback_ok_floor_far_below_installed",
+      "description": "Kurulu 20, hedef taban (13)",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MjAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "U19uo3V8lKJhPO1vIy-AEjDJpii7pc9YX1izB2MZqDVn_RFR7JbB1DaHwG9vvn_SGywDlIBc1Psi5lEg0e8dAA"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 20,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "ok"
+    },
+    {
+      "name": "rollback_ok_held_same_oid",
+      "description": "Uzerinde calisilan emir yeniden gelir (gorulmus ama elde tutulan): tekrar oynatma degil",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Wwp-9onbvX9r_81xkW4hkKIZp_EslQMczkMpsI8efZXo4ua6-U0YC2nZQp5XbFFgxMuAtUffKW2o4OX-l4aJAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [
+          "rbk_VGVzdFJvbGxiYWNrMDAwMQ"
+        ],
+        "held_oid": "rbk_VGVzdFJvbGxiYWNrMDAwMQ"
+      },
+      "expect_release": "ok",
+      "expect": "ok"
+    },
+    {
+      "name": "rollback_malformed_extra_field",
+      "description": "Zarfta fazladan alan",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Wwp-9onbvX9r_81xkW4hkKIZp_EslQMczkMpsI8efZXo4ua6-U0YC2nZQp5XbFFgxMuAtUffKW2o4OX-l4aJAw",
+          "x": 1
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "malformed"
+    },
+    {
+      "name": "rollback_unknown_key",
+      "description": "Hicbir listede olmayan anahtar",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "15797e90d15b0a59",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "OoU7B-T5s0UZINVg6gj92txituKtyW1yXtW4Y6X8XbK6rv9XxehFzkcSH3FnAvib9lC00uwD8ZAF3BAW6wpPBw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "unknown_key"
+    },
+    {
+      "name": "rollback_ok_second_panel_key",
+      "description": "Ikinci panel anahtari (dondurme)",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "b0d12b9f71aebc1f",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "q43-hAGHRrkyXnsq-IGL5nncqNEouSuyO5abMmGaFyZspW1sDs0wBTTEai1PzCuXXuFEfXcADjlJHrnq7c2nDQ"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "ok"
+    },
+    {
+      "name": "rollback_bad_signature",
+      "description": "Imza bozuk",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Wgp-9onbvX9r_81xkW4hkKIZp_EslQMczkMpsI8efZXo4ua6-U0YC2nZQp5XbFFgxMuAtUffKW2o4OX-l4aJAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_signature"
+    },
+    {
+      "name": "rollback_bad_signature_update_prefix",
+      "description": "Geri donus yuku guncelleme emri onekiyle imzali: alan ayrimi",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "F4ZGWBujnE245ytjq-Hm2Ryls58cDwVxgdCycKiG2qDckodQtnPLWT9bKnjGrAZR_92JlKNww9m3-ewlxmJ2Dg"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_signature"
+    },
+    {
+      "name": "rollback_bad_signature_release_prefix",
+      "description": "Geri donus yuku bildirim onekiyle imzali",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "6ysmZDJU74JcKuPCcA0BrvDqk9qSXQ2janqiVSINaPyeQqWy8q3rKGdOOYQ4uEHQzE8-6l8-gGF-h9Nkn10DCg"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_signature"
+    },
+    {
+      "name": "rollback_bad_payload_update_typ",
+      "description": "Geri donus onekiyle imzali ama typ update_order (guncelleme emri olarak gecemez)",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJ1cGRhdGVfb3JkZXIiLCJ2IjoxLCJ2ZXJzaW9uIjoxMywid2luZG93Ijoibm93In0",
+          "s": "LwgCG4UR_mtSMllXMdr1Qp5uf8Kj3BV1VqeRyv5e0g0wWIWdLfN_4TiKkGFhnkM0pxES28Gold0Y-m1eQ2FnAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_payload"
+    },
+    {
+      "name": "rollback_bad_payload_unknown_field",
+      "description": "Bilinmeyen alan",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZXh0cmEiOjEsImZyb20iOjE0LCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJvaWQiOiJyYmtfVkdWemRGSnZiR3hpWVdOck1EQXdNUSIsInBsYXRmb3JtIjoid2luZG93cy14NjQiLCJzaGEyNTYiOiJjM2VlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlIiwidHlwIjoicm9sbGJhY2tfb3JkZXIiLCJ2IjoxLCJ2ZXJzaW9uIjoxMywid2luZG93Ijoibm93In0",
+          "s": "ufjpxSfu3EFWpUqEemeQ86rJYGbUp62UAoj2PnaruvJzgZRstp_hLGpf0CmnOa47xS3m_LnGyUzU3rXEC4EXCA"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_payload"
+    },
+    {
+      "name": "rollback_bad_payload_v2",
+      "description": "v = 2",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjIsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "hET-emYN1JXtErUHFIlKI2-n82Ddh7DFui1QVEcdfYnIu3DryhX_Vs_ofWuvHmu2XuQEzTp5FhkxhhFB3tZMDA"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_payload"
+    },
+    {
+      "name": "rollback_bad_payload_window_night",
+      "description": "night penceresi geri donuste yok",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJuaWdodCJ9",
+          "s": "ElT4ObIv5LQWKbBBorP06188YKyxcNUi6ogw6N4P1AnpJpcFIWFasKMIuNphtWziQcTaLk2m6kGSWcZbF-WDAA"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_payload"
+    },
+    {
+      "name": "rollback_bad_payload_oid_update_id",
+      "description": "oid guncelleme emri kimligi",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InVwZF9WR1Z6ZEU5eVpHVnlNREF3TURBeCIsInBsYXRmb3JtIjoid2luZG93cy14NjQiLCJzaGEyNTYiOiJjM2VlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlIiwidHlwIjoicm9sbGJhY2tfb3JkZXIiLCJ2IjoxLCJ2ZXJzaW9uIjoxMywid2luZG93Ijoibm93In0",
+          "s": "mbeGKLmaLKYn7UyJ4F6lIgg-HCpPmHxv7761kra_zztFjUO5K_NonB4B7g-yfFgDWCpzj_NgKtJGjq18xKTXAg"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_payload"
+    },
+    {
+      "name": "rollback_bad_payload_oid_short",
+      "description": "oid 21 karakter",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBdyIsInBsYXRmb3JtIjoid2luZG93cy14NjQiLCJzaGEyNTYiOiJjM2VlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlIiwidHlwIjoicm9sbGJhY2tfb3JkZXIiLCJ2IjoxLCJ2ZXJzaW9uIjoxMywid2luZG93Ijoibm93In0",
+          "s": "Q8e9t7E7LkaU_g6P9K6NWz6ub47EgidubqLQH5RjKjC8-_N_m792HgkjUBX5PB9hchmHEtJFksDB20e1OYpSAQ"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_payload"
+    },
+    {
+      "name": "rollback_bad_payload_ttl_too_long",
+      "description": "exp > iat + 24 sa",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMSwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "HnIt8b3HYFMvDlDFtSjz2rpuCcwn6MDovtpNT5GapIt447H-3U7LKullUPvZjJLjEuJtJxDsBb1LAvTDze3FCQ"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_payload"
+    },
+    {
+      "name": "rollback_bad_payload_exp_before_iat",
+      "description": "exp < iat",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTc5OTk5OTk5OSwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "RCiOr5ECbW45hsKFmG4DV4LR8rnapH-dOBucB21c0sc19BQGlatULjyO_wEWoXoDNtk01Ih7xIEDQnO6ZzACDw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_payload"
+    },
+    {
+      "name": "rollback_bad_payload_from_zero",
+      "description": "from 0",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0Iiwib2lkIjoicmJrX1ZHVnpkRkp2Ykd4aVlXTnJNREF3TVEiLCJwbGF0Zm9ybSI6IndpbmRvd3MteDY0Iiwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInR5cCI6InJvbGxiYWNrX29yZGVyIiwidiI6MSwidmVyc2lvbiI6MTMsIndpbmRvdyI6Im5vdyJ9",
+          "s": "SghypN1B9ZPpxbNdCyxmngZMM5KYjuYPbSMcxxGyEMJ1p0TAeD563ufk7dI4YeCGQ2kS0by3vveyZ2Uj9Y6cCw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_payload"
+    },
+    {
+      "name": "rollback_bad_payload_version_zero",
+      "description": "version 0",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjAsIndpbmRvdyI6Im5vdyJ9",
+          "s": "OI4vLJBN_O_OKBmQmLMgFKVtbHP2rWD3JBXrlZI1edh7pQ8G-o9_RXw5nlSlbuBk3QuOZ9aYI-8VOiUfK-H2Dg"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_payload"
+    },
+    {
+      "name": "rollback_bad_payload_sha_upper",
+      "description": "sha256 buyuk harf",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6IkMzRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "D4ogz-vF_60Kj4wlCATQ5GME55YGeRt5JhFASsqCBX0Q-yYPHwgDwfW7AIkTLX00D__vaG3Wj4JIi1LpqsKuAg"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_payload"
+    },
+    {
+      "name": "rollback_bad_payload_platform_linux",
+      "description": "bilinmeyen platform",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJsaW51eC14NjQiLCJzaGEyNTYiOiJjM2VlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlIiwidHlwIjoicm9sbGJhY2tfb3JkZXIiLCJ2IjoxLCJ2ZXJzaW9uIjoxMywid2luZG93Ijoibm93In0",
+          "s": "NpQ1UEys0XLrQaya_Fn8ZXK0lj2FlPIr8ZQmygRAv3aJ5cu_P3qZF4Djoo2zBbItKGOO1jhtbIZLz7ik0a_yAg"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_payload"
+    },
+    {
+      "name": "rollback_bad_payload_empty_did",
+      "description": "bos did",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "xTyBLUE2zWxPXVQ5xvgwUuw_AOPglDJrlub2mFIQt_8opo_ifarJfqNGPDZ8eZMZbc86tfvSgFkspMLGiWZIAQ"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_payload"
+    },
+    {
+      "name": "rollback_bad_payload_missing_from",
+      "description": "from alani yok",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0Iiwib2lkIjoicmJrX1ZHVnpkRkp2Ykd4aVlXTnJNREF3TVEiLCJwbGF0Zm9ybSI6IndpbmRvd3MteDY0Iiwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInR5cCI6InJvbGxiYWNrX29yZGVyIiwidiI6MSwidmVyc2lvbiI6MTMsIndpbmRvdyI6Im5vdyJ9",
+          "s": "81m1e0UxkT5SdPJlo1vgaoE7i95oGElKqX2nhvEG7E-v2XmJ01D9M2hKNW_RjKmW-rAKmS63GoqoJo8oGEHTCw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_payload"
+    },
+    {
+      "name": "rollback_wrong_issuer",
+      "description": "Baska panel",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoiZXZpbC5leGFtcGxlLnRlc3QiLCJvaWQiOiJyYmtfVkdWemRGSnZiR3hpWVdOck1EQXdNUSIsInBsYXRmb3JtIjoid2luZG93cy14NjQiLCJzaGEyNTYiOiJjM2VlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlIiwidHlwIjoicm9sbGJhY2tfb3JkZXIiLCJ2IjoxLCJ2ZXJzaW9uIjoxMywid2luZG93Ijoibm93In0",
+          "s": "1lAewsPtkAyNJKjvg7a1LXHIom8qbDwVp5Tl8FSyiu7e6QA8nfHOPT1h8skvjAjRiHyXIwLqi9bwdD3YnxzUBQ"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "wrong_issuer"
+    },
+    {
+      "name": "rollback_wrong_device_did",
+      "description": "Baska bilgisayarin emri (did)",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiI5ODc2NTQzMjEiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "wan2JCb1WDrfV6JgtNCT0IYtyJapG2ZA2OcCmTlyhQ6pKrKYsj86Juq4Q5bDqKb7DLaoA5W0bohAHxzNNSYCAA"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "wrong_device"
+    },
+    {
+      "name": "rollback_wrong_device_duuid",
+      "description": "Baska bilgisayarin emri (duuid)",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6IlltRnphMkV0ZFhWcFpBIiwiZXhwIjoxODAwMDg2NDAwLCJmcm9tIjoxNCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0Iiwib2lkIjoicmJrX1ZHVnpkRkp2Ykd4aVlXTnJNREF3TVEiLCJwbGF0Zm9ybSI6IndpbmRvd3MteDY0Iiwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInR5cCI6InJvbGxiYWNrX29yZGVyIiwidiI6MSwidmVyc2lvbiI6MTMsIndpbmRvdyI6Im5vdyJ9",
+          "s": "c2r0iPkfd-6RseTwpx_Sw3I66I1-a_3ZujAffVUs5Y7sCk5V9Np7B2WKIAcqB6LnUanRaB8pLfRLyXP5NeUXAQ"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "wrong_device"
+    },
+    {
+      "name": "rollback_not_yet_valid",
+      "description": "Saat iat - 301 (bildirim de henuz gecerli degil)",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Wwp-9onbvX9r_81xkW4hkKIZp_EslQMczkMpsI8efZXo4ua6-U0YC2nZQp5XbFFgxMuAtUffKW2o4OX-l4aJAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1799999699,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "not_yet_valid",
+      "expect": "not_yet_valid"
+    },
+    {
+      "name": "rollback_expired",
+      "description": "Sure gecti (exp + 301); bildirim hala gecerli",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Wwp-9onbvX9r_81xkW4hkKIZp_EslQMczkMpsI8efZXo4ua6-U0YC2nZQp5XbFFgxMuAtUffKW2o4OX-l4aJAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800086701,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "expired"
+    },
+    {
+      "name": "rollback_version_mismatch_no_release",
+      "description": "Ayni yanitta bildirim yok",
+      "input": {
+        "kind": "rollback",
+        "release": null,
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Wwp-9onbvX9r_81xkW4hkKIZp_EslQMczkMpsI8efZXo4ua6-U0YC2nZQp5XbFFgxMuAtUffKW2o4OX-l4aJAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": null,
+      "expect": "version_mismatch"
+    },
+    {
+      "name": "rollback_version_mismatch_other_version",
+      "description": "Bildirim 13, emir 14",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImM0ZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjE0LCJ3aW5kb3ciOiJub3cifQ",
+          "s": "7mbB2YZ3cfw131ES6VgIiRhqI7q9qySmYmbHI7aPcdHW_WqI_5qLlTiZ1T50PouihaU7Td4ZSZkR442t8zNmCA"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 15,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "version_mismatch"
+    },
+    {
+      "name": "rollback_version_mismatch_build_broken",
+      "description": "Hedef bildiriminin yapi beyani yapi anahtariyla imzali degil (panel anahtari tek basina yetmez)",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiOTRkMDFhNTgwYmUxMzQ4MiIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IkRMckhSbGJVY1JGX0JQZFJIbkN5eVhvQmNzVVE2OC1XakxsNUkzOHBkeXY4N0VLVVpzbjduX0hDekZWa05KZFhjS1lSQ3lUQy1JdEFIMXNsbl9NVEFBIn0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "FC7YOqOBFdtFPsLZcP7P-boQbstteNAtlIbQX_YMgbOnb75qqKeueV04XjWOVkrYeBt0X6z5IALNnvJYQdIoAA"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Wwp-9onbvX9r_81xkW4hkKIZp_EslQMczkMpsI8efZXo4ua6-U0YC2nZQp5XbFFgxMuAtUffKW2o4OX-l4aJAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "build_unknown_key",
+      "expect": "version_mismatch"
+    },
+    {
+      "name": "rollback_version_mismatch_build_bad_signature",
+      "description": "Hedef bildiriminin yapi beyani bozuk imzali",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhPREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "8VW4Uaa_DiiMxKUUwiOsMKFphrNtUHlhjKESIW51mY-DBejBoDIbPiEvcN4nrxKnWQuJBpHv72uOR5xlFbrZAw"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Wwp-9onbvX9r_81xkW4hkKIZp_EslQMczkMpsI8efZXo4ua6-U0YC2nZQp5XbFFgxMuAtUffKW2o4OX-l4aJAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "build_bad_signature",
+      "expect": "version_mismatch"
+    },
+    {
+      "name": "rollback_release_mismatch_sha",
+      "description": "Emrin sha256'si bildirimden farkli",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmYiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "WWeitBUKZoB2ES73DJx9JsqInR3fXQBBmyaO5I7VxX-96iQM7mY5F1BWNCsMlazMixGEH44xJBgl1ilQX4X1Ag"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "release_mismatch"
+    },
+    {
+      "name": "rollback_release_mismatch_platform",
+      "description": "Emrin platformu bildirimden farkli",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJtYWNvcy1hcm02NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "8nfVvKRd2mdDTwJaNHa3z_bwwsd55bgqa0EGQ6KsiDSCJUw0UnQFy_7UNyMcnS3TvpaScy4YbMLCw0fXK1H_Bw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "release_mismatch"
+    },
+    {
+      "name": "rollback_from_mismatch",
+      "description": "from 15, kurulu 14",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTUsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "3GnjopKyoqjrEfTWb5pqBsXHwNTo41RKQacsihXLNMTua5Ji-nV93BZc_LdvUZ6a0TmCnmAn0lQZmolRBfFXBA"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "from_mismatch"
+    },
+    {
+      "name": "rollback_from_mismatch_after_return",
+      "description": "14 -> 13 yapildi, eski emir (from 14) kurulu 13'te yeniden",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Wwp-9onbvX9r_81xkW4hkKIZp_EslQMczkMpsI8efZXo4ua6-U0YC2nZQp5XbFFgxMuAtUffKW2o4OX-l4aJAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 13,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "from_mismatch"
+    },
+    {
+      "name": "rollback_not_older_same",
+      "description": "Hedef kurulu surumle ayni (13 -> 13)",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTMsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "F8EcdrFT1pBOFM0bXPmOWAfUcSVGE15ujAA-Q91ElHblT4HGBuc4IKfHR-GfNuWEr760eDN1TTrKfLA80b5JAA"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 13,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "not_older"
+    },
+    {
+      "name": "rollback_not_older_newer",
+      "description": "Hedef kurulu surumden buyuk (geri donus emriyle yukselme yok)",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVFV1WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZelZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERTFMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFMWZRIiwicyI6ImJhR21OTm5ZRU05RUlWbFlMTGNwVHJjMEtCMDE4bWFWZjhnZlRmWGdlZXVhdFc3QkRmUmhqZ3JXbjlBTzIycHlQZzJiRFNqaXVtTldGM3RYZmZZM0NBIn0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTUuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDE1LCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTUuZXhlIiwidiI6MSwidmVyc2lvbiI6MTV9",
+          "s": "r-5YrVGhUajGcC7rhiD52xxJsZp0Z3TpEyK7HrQSctTtV3FmPbTdTcmYxWLf16MjkuxgwEo4P8D-N_UZapqhBw"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImM1ZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjE1LCJ3aW5kb3ciOiJub3cifQ",
+          "s": "uoJ27Fs9pz3ka4HQfWfMS4DF26FaBLh5WcpzmkF70ipU81juyNnG9f9fcmAy2ZB_UmXvAmU7DxWCM-DFfrAuBA"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "not_older"
+    },
+    {
+      "name": "rollback_below_floor",
+      "description": "Hedef 12 < taban 13",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVEl1WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZekpsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXlMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFeWZRIiwicyI6IjBvZTFwUXNfYVhGd1RCMGdzeTVVckpsWkN5cWNNZ1FMYmZnLURvVEpGcEtDZWt5UVJHT3JpbFNUX3ZwdHhTTTV3WmM1NXA5RzhoelhJZGdObkY2WEF3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTIuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzJlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEyLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTIuZXhlIiwidiI6MSwidmVyc2lvbiI6MTJ9",
+          "s": "_ISnB3xa3tR6v6NHyql66v2hAc9CgYNk0Vv-lVv0VyH3a9tzKAPRJAQBAju3wwyKVPCI0kOBmEUpyx6UJdJZDQ"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMyZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEyLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Dlo9XXBiV5rsrvuCMM8nHNSlWtKATKCP2XqtR8sDki0kByVCmJD6JmjD5MHVfcxb6zmJ60qevWH1JpDMWLWHCw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "below_floor"
+    },
+    {
+      "name": "rollback_replayed",
+      "description": "Ayni emir ikinci kez (gorulmus, elde tutulmuyor)",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Wwp-9onbvX9r_81xkW4hkKIZp_EslQMczkMpsI8efZXo4ua6-U0YC2nZQp5XbFFgxMuAtUffKW2o4OX-l4aJAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [
+          "rbk_VGVzdFJvbGxiYWNrMDAwMQ"
+        ],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "replayed"
+    },
+    {
+      "name": "rollback_replayed_other_held",
+      "description": "Gorulmus emir; elde baska bir geri donus var",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Wwp-9onbvX9r_81xkW4hkKIZp_EslQMczkMpsI8efZXo4ua6-U0YC2nZQp5XbFFgxMuAtUffKW2o4OX-l4aJAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [
+          "rbk_VGVzdFJvbGxiYWNrMDAwMQ"
+        ],
+        "held_oid": "rbk_T3RoZXJSb2xsYmFjazAxMA"
+      },
+      "expect_release": "ok",
+      "expect": "replayed"
+    },
+    {
+      "name": "rollback_ok_other_seen",
+      "description": "Baska bir kimlik gorulmus; bu emir yeni",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Wwp-9onbvX9r_81xkW4hkKIZp_EslQMczkMpsI8efZXo4ua6-U0YC2nZQp5XbFFgxMuAtUffKW2o4OX-l4aJAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [
+          "rbk_T3RoZXJSb2xsYmFjazAxMA"
+        ],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "ok"
+    },
+    {
+      "name": "rollback_priority_wrong_device_over_expired",
+      "description": "Baska cihaz + suresi gecmis -> wrong_device",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiI5ODc2NTQzMjEiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "wan2JCb1WDrfV6JgtNCT0IYtyJapG2ZA2OcCmTlyhQ6pKrKYsj86Juq4Q5bDqKb7DLaoA5W0bohAHxzNNSYCAA"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800086701,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "wrong_device"
+    },
+    {
+      "name": "rollback_priority_expired_over_replayed",
+      "description": "Suresi gecmis + gorulmus -> expired",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Wwp-9onbvX9r_81xkW4hkKIZp_EslQMczkMpsI8efZXo4ua6-U0YC2nZQp5XbFFgxMuAtUffKW2o4OX-l4aJAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800086701,
+        "installed_version": 14,
+        "seen": [
+          "rbk_VGVzdFJvbGxiYWNrMDAwMQ"
+        ],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "expired"
+    },
+    {
+      "name": "rollback_priority_from_over_floor",
+      "description": "from uyusmaz + taban alti -> from_mismatch",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVEl1WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZekpsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXlMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFeWZRIiwicyI6IjBvZTFwUXNfYVhGd1RCMGdzeTVVckpsWkN5cWNNZ1FMYmZnLURvVEpGcEtDZWt5UVJHT3JpbFNUX3ZwdHhTTTV3WmM1NXA5RzhoelhJZGdObkY2WEF3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTIuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzJlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEyLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTIuZXhlIiwidiI6MSwidmVyc2lvbiI6MTJ9",
+          "s": "_ISnB3xa3tR6v6NHyql66v2hAc9CgYNk0Vv-lVv0VyH3a9tzKAPRJAQBAju3wwyKVPCI0kOBmEUpyx6UJdJZDQ"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTUsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMyZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEyLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "t2O7Zfek4PNUCrkWEf5io1lc2F8-VG82TgIYv3LhbtTxG0LwQftu7UEMzdGVBhlEK7HsAHWK5td8JyG39zLAAw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "from_mismatch"
+    },
+    {
+      "name": "rollback_priority_not_older_over_floor",
+      "description": "Kurulu 12, hedef 12 (taban alti da) -> not_older",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVEl1WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZekpsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXlMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFeWZRIiwicyI6IjBvZTFwUXNfYVhGd1RCMGdzeTVVckpsWkN5cWNNZ1FMYmZnLURvVEpGcEtDZWt5UVJHT3JpbFNUX3ZwdHhTTTV3WmM1NXA5RzhoelhJZGdObkY2WEF3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTIuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzJlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEyLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTIuZXhlIiwidiI6MSwidmVyc2lvbiI6MTJ9",
+          "s": "_ISnB3xa3tR6v6NHyql66v2hAc9CgYNk0Vv-lVv0VyH3a9tzKAPRJAQBAju3wwyKVPCI0kOBmEUpyx6UJdJZDQ"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTIsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMyZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEyLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "plEZghffUg3_PTtnxyc2JbX0ZISgb-Hn_toz7tO7NXk5sVUPFnSdgTbvQ-tKfEbMIL3eS-Zqw1sLMXlQCkfvAg"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 12,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "not_older"
+    },
+    {
+      "name": "rollback_priority_floor_over_replayed",
+      "description": "Taban alti + gorulmus -> below_floor",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVEl1WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZekpsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXlMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFeWZRIiwicyI6IjBvZTFwUXNfYVhGd1RCMGdzeTVVckpsWkN5cWNNZ1FMYmZnLURvVEpGcEtDZWt5UVJHT3JpbFNUX3ZwdHhTTTV3WmM1NXA5RzhoelhJZGdObkY2WEF3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTIuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzJlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEyLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTIuZXhlIiwidiI6MSwidmVyc2lvbiI6MTJ9",
+          "s": "_ISnB3xa3tR6v6NHyql66v2hAc9CgYNk0Vv-lVv0VyH3a9tzKAPRJAQBAju3wwyKVPCI0kOBmEUpyx6UJdJZDQ"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMyZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEyLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "Dlo9XXBiV5rsrvuCMM8nHNSlWtKATKCP2XqtR8sDki0kByVCmJD6JmjD5MHVfcxb6zmJ60qevWH1JpDMWLWHCw"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [
+          "rbk_VGVzdFJvbGxiYWNrMDAwMQ"
+        ],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "below_floor"
+    },
+    {
+      "name": "rollback_priority_bad_signature_over_wrong_device",
+      "description": "Guncelleme onekiyle imzali + baska cihaz -> bad_signature",
+      "input": {
+        "kind": "rollback",
+        "release": {
+          "k": "94d01a580be13482",
+          "p": "eyJidWlsZCI6eyJrIjoiMDRkODBjNDljY2FkNGI0YyIsInAiOiJleUpqYjIxdGFYUWlPaUpqTUdabVpXVXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd0lpd2labWxzWlNJNklsTmxibk5sVW1WdGIzUmxMVXQxY25Wc2RXMHRNVE11WlhobElpd2lhV0YwSWpveE56azVPVGsyTkRBd0xDSndiR0YwWm05eWJTSTZJbmRwYm1SdmQzTXRlRFkwSWl3aWNuVnVYMmxrSWpvME5Ea3dOamcwT0RJME5Dd2ljMmhoTWpVMklqb2lZek5sWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaV1ZsWldWbFpXVmxaU0lzSW5OcGVtVWlPakl3TURBd01ERXpMQ0owZVhBaU9pSmlkV2xzWkNJc0luWWlPakVzSW5abGNuTnBiMjRpT2pFemZRIiwicyI6IlhlREd2OHQ4T0V2UHFybGFyMklKdmwyYUI2ZGZFdERCV2hXOHIyb1U1R3Z1NDZDZGZhcGFWbXVkVFV2dmlQcUJfcHBjdjc5akdXeGF4RTZkaTVIakJ3In0sImV4cCI6MTgwMDYwNDgwMCwiZmlsZSI6IlNlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInB1Ymxpc2hlZF9hdCI6MTgwMDAwMDAwMCwic2hhMjU2IjoiYzNlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsInNpemUiOjIwMDAwMDEzLCJ0eXAiOiJyZWxlYXNlIiwidXJsIjoiaHR0cHM6Ly9yZW1vdGUuZXhhbXBsZS50ZXN0L2luZGlyL1NlbnNlUmVtb3RlLUt1cnVsdW0tMTMuZXhlIiwidiI6MSwidmVyc2lvbiI6MTN9",
+          "s": "PrHgAfTR4ds_Prjf4udugU2CHopnFgymHFyw-WN4P4VzwpiosWI8GnsGyoYQWBSDO_-ImCrodbzQ2lxImRHVDg"
+        },
+        "order": {
+          "k": "94d01a580be13482",
+          "p": "eyJkaWQiOiI5ODc2NTQzMjEiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDA4NjQwMCwiZnJvbSI6MTQsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm9pZCI6InJia19WR1Z6ZEZKdmJHeGlZV05yTURBd01RIiwicGxhdGZvcm0iOiJ3aW5kb3dzLXg2NCIsInNoYTI1NiI6ImMzZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJ0eXAiOiJyb2xsYmFja19vcmRlciIsInYiOjEsInZlcnNpb24iOjEzLCJ3aW5kb3ciOiJub3cifQ",
+          "s": "l4CrBtB-URnZXR-Ktm4FiureDRl_coLn6xcngGbEQ9rN9dCBPcWuuxnUw-m0CfczOHEG9sdnS21wrwg36OhkBQ"
+        },
+        "iss": "remote.example.test",
+        "api_server": "https://remote.example.test",
+        "platform": "windows-x64",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "installed_version": 14,
+        "seen": [],
+        "held_oid": null
+      },
+      "expect_release": "ok",
+      "expect": "bad_signature"
+    }
+  ]
+}

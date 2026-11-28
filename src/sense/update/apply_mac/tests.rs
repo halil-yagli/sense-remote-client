@@ -12,6 +12,7 @@ fn job() -> InstallJob {
         source: UpdateSource::Panel,
         oid: Some("upd_0123456789abcdef".to_owned()),
         now: false,
+        kind: crate::sense::update::JobKind::Update,
     }
 }
 

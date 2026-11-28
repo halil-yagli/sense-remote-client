@@ -129,6 +129,29 @@ mod tests {
         assert_eq!(serde_json::from_str::<Persisted>(&text).unwrap(), minimal);
     }
 
+    // Sense Remote (Sürüm 13): a rollback adds nothing to the stored record. A record written by
+    // version 12 reads and writes back byte for byte, and a rollback record has the same fields
+    // (its id in `oid`, source `panel`).
+    #[test]
+    fn persisted_format_is_unchanged_by_rollback() {
+        let v12 = r#"{"state":"installed","target":12,"from":11,"from_id":"123456789","from_key_hash":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","oid":"upd_0123456789abcdef","source":"panel","attempts":1,"last_error":null,"started_at":1795000000,"healthy_at":1795000060}"#;
+        let record: Persisted = serde_json::from_str(v12).unwrap();
+        assert_eq!(serde_json::to_string(&record).unwrap(), v12);
+        let rollback = Persisted {
+            target: Some(13),
+            from: Some(14),
+            oid: Some("rbk_VGVzdFJvbGxiYWNrMDAwMQ".to_owned()),
+            ..record
+        };
+        let text = serde_json::to_string(&rollback).unwrap();
+        assert_eq!(
+            text,
+            v12.replace(r#""target":12,"from":11"#, r#""target":13,"from":14"#)
+                .replace("upd_0123456789abcdef", "rbk_VGVzdFJvbGxiYWNrMDAwMQ")
+        );
+        assert_eq!(serde_json::from_str::<Persisted>(&text).unwrap(), rollback);
+    }
+
     #[test]
     fn key_hash_is_sha256_hex() {
         assert_eq!(
