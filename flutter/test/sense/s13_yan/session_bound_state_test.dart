@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/desktop/pages/terminal_connection_manager.dart' show senseTerminalMayAddTab, senseTerminalOrphan;
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart' show senseSamePages, senseTabPageSlot;
 import 'package:flutter_hbb/sense/components/focus_return.dart';
-import 'package:flutter_hbb/sense/components/inline_confirm.dart';
 import 'package:flutter_hbb/sense/screens/controller/computers/computers_page.dart' show senseConnectingAfter;
 import 'package:flutter_hbb/sense/screens/session/bar/session_popups.dart'
     show senseDropSlot, senseForgetSessionState, senseSessionSlot;
@@ -217,8 +216,9 @@ void main() {
           set = setState;
           return Column(children: [
             Focus(focusNode: terminal, child: const SizedBox(width: 10, height: 10)),
+            // The layer that takes the focus (as Vazgeç of the in-place question does).
             if (asking)
-              SenseConfirmStrip(question: 'Kapatılsın mı?', confirmLabel: 'Kapat', onConfirm: () {}, onCancel: () {}),
+              const SenseFocusReturn(child: Focus(autofocus: true, child: SizedBox(width: 10, height: 10))),
           ]);
         }),
       ));
@@ -230,7 +230,7 @@ void main() {
       set(() => asking = true);
       await tester.pump();
       await tester.pump();
-      expect(terminal.hasPrimaryFocus, isFalse, reason: 'Vazgeç took the focus');
+      expect(terminal.hasPrimaryFocus, isFalse, reason: 'the layer took the focus');
       set(() => asking = false);
       await tester.pump();
       await tester.pump();
