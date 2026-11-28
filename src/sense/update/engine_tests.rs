@@ -46,6 +46,7 @@ fn order(oid: &str, version: u32, window: Window) -> Order {
         window,
         iat: NOW - 60,
         exp: NOW + 2 * 86_400,
+        kind: JobKind::Update,
     }
 }
 
@@ -848,4 +849,207 @@ fn now_order_waits_for_nothing() {
         assert_ne!(state.phase, UpdateState::Downloading, "{window:?}");
         assert!(!actions.contains(&Action::Download), "{window:?}");
     }
+}
+
+// ---- Sense Remote (Sürüm 13, karar #181): rollback orders ------------------------------------
+
+const RBK: &str = "rbk_VGVzdFJvbGxiYWNrMDAwMQ";
+const RBK2: &str = "rbk_T3RoZXJSb2xsYmFjazAxMA";
+
+fn rollback_order(oid: &str, version: u32, window: Window) -> Order {
+    Order {
+        kind: JobKind::Rollback,
+        oid: oid.to_owned(),
+        exp: NOW + 86_400,
+        ..order(OID, version, window)
+    }
+}
+
+/// Version 14 installed, idle for long.
+fn on_14() -> Ctx {
+    Ctx { installed: 14, ..ctx() }
+}
+
+/// Version 14 installed, a connection open.
+fn busy_14() -> Ctx {
+    Ctx { installed: 14, ..connected() }
+}
+
+fn rollback(oid: &str, version: u32, window: Window) -> Event {
+    Event::Rollback(Ok((release(version), rollback_order(oid, version, window))))
+}
+
+#[test]
+fn rollback_order_runs_as_a_panel_job_to_the_older_version() {
+    let (state, actions) = next(State::default(), rollback(RBK, 13, Window::Now), &on_14());
+    assert_eq!(state.phase, UpdateState::Downloading);
+    assert_eq!(state.source, Some(UpdateSource::Panel));
+    assert_eq!(state.target_version(), Some(13));
+    assert_eq!(state.rollback_oid(), Some(RBK));
+    assert_eq!(actions.first(), Some(&Action::Persist));
+    assert!(actions.contains(&Action::Download));
+    let (state, _) = next(state, Event::Downloaded, &on_14());
+    let (state, actions) = next(state, Event::Verified, &on_14());
+    assert_eq!(state.phase, UpdateState::Installing);
+    assert!(actions.contains(&Action::Install));
+    // Reported with the rollback id; stored with it, source `panel` (Persisted unchanged).
+    let status = state.status(NOW, None);
+    assert_eq!((status.oid.as_deref(), status.target), (Some(RBK), Some(13)));
+    let stored = state.persisted(None).unwrap();
+    assert_eq!((stored.oid.as_deref(), stored.target), (Some(RBK), Some(13)));
+    assert_eq!(stored.source, Some(UpdateSource::Panel));
+}
+
+#[test]
+fn idle_rollback_waits_like_an_idle_order() {
+    let (state, actions) = next(State::default(), rollback(RBK, 13, Window::Idle), &busy_14());
+    assert_eq!(state.phase, UpdateState::WaitingIdle);
+    assert!(!actions.contains(&Action::Download));
+}
+
+#[test]
+fn the_same_rollback_again_only_refreshes_it() {
+    let (state, _) = next(State::default(), rollback(RBK, 13, Window::Idle), &busy_14());
+    let (again, actions) = next(state.clone(), rollback(RBK, 13, Window::Idle), &busy_14());
+    assert_eq!(again.phase, state.phase);
+    assert_eq!(again.attempts, state.attempts);
+    assert!(actions.is_empty());
+}
+
+// The older notice is never "new version ready", and the app's buttons can not install it.
+#[test]
+fn rollback_is_never_offered_as_an_update() {
+    // An older notice alone stays ignored (step 12).
+    let (alone, _) = next(State::default(), Event::Release(Ok(release(13))), &on_14());
+    assert_eq!(alone, State::default());
+    // With its order, a failed attempt waits as `available`: the UI sees `scheduled`.
+    let (state, _) = next(State::default(), rollback(RBK, 13, Window::Now), &on_14());
+    let (state, _) = next(state, Event::Failed(UpdateError::DownloadFailed), &on_14());
+    assert_eq!(state.phase, UpdateState::Available);
+    assert_eq!(state.gui_status(14, None).state, UpdateState::Scheduled);
+    assert_eq!(check_install(&state, 13, &on_14()), Err(NOT_NEWER));
+    assert_eq!(check_install_now(&state, 13, &on_14()), Err(NOT_NEWER));
+    assert_eq!(check_cancel(&state), Err(NOT_DOWNLOADING));
+}
+
+// Dropping the rollback order drops its older notice with it.
+#[test]
+fn cancel_hint_or_expiry_drops_the_rollback_and_its_notice() {
+    let (waiting, _) = next(State::default(), rollback(RBK, 13, Window::Idle), &busy_14());
+    assert_eq!(waiting.phase, UpdateState::WaitingIdle);
+    // The panel's hint names the open rollback: kept.
+    let (kept, _) = next(waiting.clone(), hint(Some(13), Some(RBK)), &busy_14());
+    assert_eq!(kept.rollback_oid(), Some(RBK));
+    // Cancelled in the panel (no open job any more): order and notice go.
+    let (dropped, _) = next(waiting.clone(), hint(None, None), &busy_14());
+    assert_eq!(dropped.phase, UpdateState::Idle);
+    assert!(dropped.release.is_none() && dropped.order.is_none());
+    // Expired: the same.
+    let late = Ctx { now_s: NOW + 86_400 + 301, ..busy_14() };
+    let (expired, _) = next(waiting, Event::Tick, &late);
+    assert!(expired.release.is_none() && expired.order.is_none());
+    assert_ne!(expired.phase, UpdateState::Available);
+}
+
+#[test]
+fn a_rollback_that_breaks_the_rules_is_not_taken() {
+    // At or above the installed version, or below the floor: nothing (the verifier refused it
+    // already; the machine checks again).
+    for (version, installed) in [(14, 14), (15, 14), (12, 14), (13, 13)] {
+        let c = Ctx { installed, ..ctx() };
+        let (state, actions) = next(State::default(), rollback(RBK, version, Window::Now), &c);
+        assert_eq!(state, State::default(), "{version} over {installed}");
+        assert!(actions.is_empty());
+    }
+    // A rollback event whose order is not a rollback order.
+    let mut wrong = rollback_order(RBK, 13, Window::Now);
+    wrong.kind = JobKind::Update;
+    let (state, _) = next(State::default(), Event::Rollback(Ok((release(13), wrong))), &on_14());
+    assert_eq!(state, State::default());
+    // A rollback order handed in as an update order.
+    let (held, _) = next(available(15), Event::Order(Ok(rollback_order(RBK, 15, Window::Now))), &on_14());
+    assert_eq!(held.order, None);
+    // Order and notice for different files.
+    let mut other = rollback_order(RBK, 13, Window::Now);
+    other.sha256 = "ff".repeat(32);
+    let (state, _) = next(State::default(), Event::Rollback(Ok((release(13), other))), &on_14());
+    assert_eq!(state, State::default());
+}
+
+#[test]
+fn a_refused_rollback_only_sets_the_error() {
+    for reason in [Reason::Replayed, Reason::BelowFloor, Reason::FromMismatch, Reason::NotOlder] {
+        let (state, actions) = next(available(15), Event::Rollback(Err(reason)), &on_14());
+        assert_eq!(state.error, Some(UpdateError::OrderInvalid));
+        assert_eq!(state.error_detail.as_deref(), Some(reason.as_str()));
+        assert_eq!(state.phase, UpdateState::Available);
+        assert_eq!(state.target_version(), Some(15));
+        assert!(actions.is_empty());
+    }
+}
+
+#[test]
+fn a_rollback_replaces_a_waiting_update_but_not_a_running_job() {
+    let (update, _) = next(available(15), Event::Order(Ok(order(OID, 15, Window::Idle))), &busy_14());
+    assert_eq!(update.phase, UpdateState::WaitingIdle);
+    let (state, _) = next(update, rollback(RBK, 13, Window::Now), &on_14());
+    assert_eq!(state.rollback_oid(), Some(RBK));
+    assert_eq!(state.target_version(), Some(13));
+    // A new rollback id starts its attempts again.
+    let (state, _) = next(state, Event::Failed(UpdateError::DownloadFailed), &on_14());
+    assert_eq!(state.attempts, 1);
+    let (other, _) = next(state, rollback(RBK2, 13, Window::Now), &on_14());
+    assert_eq!(other.rollback_oid(), Some(RBK2));
+    assert_eq!(other.attempts, 1); // the new attempt it started at once
+    // While downloading, nothing replaces the job.
+    let (running, _) = next(State::default(), rollback(RBK, 13, Window::Now), &on_14());
+    assert_eq!(running.phase, UpdateState::Downloading);
+    let (same, _) = next(running, rollback(RBK2, 13, Window::Now), &on_14());
+    assert_eq!(same.rollback_oid(), Some(RBK));
+}
+
+// The normal paths still never go down: an update order for an older version is not taken,
+// "Güncelle" has nothing to install.
+#[test]
+fn normal_paths_still_refuse_a_downgrade() {
+    let (state, _) = next(State::default(), Event::Order(Ok(order(OID, 13, Window::Now))), &on_14());
+    assert_eq!(state, State::default());
+    assert_eq!(check_install(&State::default(), 13, &on_14()), Err(NO_RELEASE));
+}
+
+// D1: an order the engine does not take now (a job under way) is not "seen": the runner asks
+// `takes_rollback` first and stores the id only when it is true.
+#[test]
+fn a_rollback_during_a_running_job_is_not_taken_and_stays_usable() {
+    let (running, _) = next(available(15), Event::Order(Ok(order(OID, 15, Window::Now))), &on_14());
+    assert_eq!(running.phase, UpdateState::Downloading);
+    let (r, o) = (release(13), rollback_order(RBK, 13, Window::Now));
+    assert!(!takes_rollback(&running, &r, &o, 14));
+    let (same, _) = next(running.clone(), Event::Rollback(Ok((r.clone(), o.clone()))), &on_14());
+    assert_eq!(same.rollback_oid(), None);
+    // Once the job ended (here: failed, waiting for its retry) the same order is taken.
+    let (waiting, _) = next(running, Event::Failed(UpdateError::DownloadFailed), &on_14());
+    assert!(takes_rollback(&waiting, &r, &o, 14));
+    let (taken, _) = next(waiting, Event::Rollback(Ok((r, o))), &on_14());
+    assert_eq!(taken.rollback_oid(), Some(RBK));
+}
+
+// D1: after a restart of the service the stored rollback (downloading) goes on with the same
+// order: taken again, its attempts kept.
+#[test]
+fn a_rollback_resumes_after_a_restart_with_the_same_id() {
+    let (state, _) = next(State::default(), rollback(RBK, 13, Window::Now), &on_14());
+    assert_eq!(state.phase, UpdateState::Downloading);
+    let stored = state.persisted(None).unwrap();
+    assert_eq!(stored.oid.as_deref(), Some(RBK));
+    let restored = State::restore(&Ok(Some(stored.clone())), NOW);
+    assert_eq!(restored.phase, UpdateState::Idle);
+    assert_eq!(
+        crate::sense::update::rollback_seen::resumable_oid(restored.rollback_oid(), Some(&stored)).as_deref(),
+        Some(RBK)
+    );
+    let (again, _) = next(restored, rollback(RBK, 13, Window::Now), &on_14());
+    assert_eq!(again.rollback_oid(), Some(RBK));
+    assert_eq!(again.phase, UpdateState::Downloading);
+    assert_eq!(again.attempts, 2); // the restored attempt plus this one, same id
 }

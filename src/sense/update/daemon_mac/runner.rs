@@ -14,7 +14,8 @@ use super::*;
 use crate::sense::update::{
     apply, current_version, download,
     engine::{self, Action, Ctx, State, MAX_JITTER_S},
-    keys, sign_mac, store, InstallJob, UpdateError, UpdateSource, UpdateState,
+    keys, rollback_seen, sign_mac, store, InstallJob, JobKind, UpdateError, UpdateSource,
+    UpdateState,
 };
 use hbb_common::{config::Config, libc, log};
 use std::{
@@ -197,7 +198,10 @@ impl Daemon {
     fn needs_disk(&self, event: &Event) -> bool {
         matches!(
             event,
-            Event::InstallRequested { .. } | Event::InstallNowRequested { .. } | Event::Order(Ok(_))
+            Event::InstallRequested { .. }
+                | Event::InstallNowRequested { .. }
+                | Event::Order(Ok(_))
+                | Event::Rollback(Ok(_))
         )
             || matches!(
                 self.state.phase,
@@ -264,6 +268,11 @@ impl Daemon {
                 oid: self.state.order.as_ref().map(|o| o.oid.clone()),
                 now: self.state.local_now
                     || self.state.order.as_ref().is_some_and(|o| o.window == crate::sense::update::order::Window::Now),
+                kind: if self.state.is_rollback() {
+                    JobKind::Rollback
+                } else {
+                    JobKind::Update
+                },
             }),
         })
     }
@@ -414,6 +423,20 @@ pub fn on_service_ipc(
         );
         return limited_answer(&message, daemon.last_status.as_deref());
     }
+    // Sense Remote (Sürüm 13): the seen rollback ids are read only for an offer with an order.
+    let with_order = matches!(&message, SenseUpdateIpc::Offer { order: Some(_), .. });
+    let seen = if with_order {
+        rollback_seen::load()
+    } else {
+        rollback_seen::SeenList::empty()
+    };
+    // Sense Remote (D1): the rollback in memory, else a stored unfinished one (restart).
+    let stored = if with_order {
+        store::read().ok().flatten()
+    } else {
+        None
+    };
+    let held_rollback = rollback_seen::resumable_oid(daemon.state.rollback_oid(), stored.as_ref());
     let ctx = DaemonCtx {
         panel_keys: keys::panel_keys(),
         build_keys: keys::release_keys(),
@@ -424,6 +447,8 @@ pub fn on_service_ipc(
         duuid: &duuid,
         now_s: now,
         installed: current_version(),
+        seen: &seen,
+        held_rollback: held_rollback.as_deref(),
     };
     let held = daemon.state.release.clone();
     match classify(&message, allowed, &ctx, held.as_ref())? {
@@ -439,6 +464,11 @@ pub fn on_service_ipc(
                 daemon.advance(Event::Reported, &ctx);
             }
             for event in events {
+                // Sense Remote (Sürüm 13): an accepted rollback id is stored before it runs.
+                let installed = current_version();
+                let event = rollback_seen::remember(event, held_rollback.as_deref(), now, |release, order| {
+                    engine::takes_rollback(&daemon.state, release, order, installed)
+                });
                 let ctx = daemon.ctx(daemon.needs_disk(&event));
                 daemon.advance(event, &ctx);
             }

@@ -35,6 +35,11 @@ pub fn install(job: &InstallJob) -> Result<(), UpdateError> {
     if !is_root() {
         return Err(UpdateError::InstallFailed);
     }
+    // Sense Remote (Sürüm 13): an update only upwards, a signed rollback only downwards and
+    // never below `ROLLBACK_FLOOR` (the engine decided; checked again here, as on Windows).
+    if !crate::sense::update::rollback::install_allowed(job.kind, job.version, current_version()) {
+        return Err(UpdateError::Downgrade);
+    }
     // The engine checked; checked again right before anything changes (§3.6).
     if !crate::updater::has_no_active_conns_ipc() {
         return Err(UpdateError::Busy);

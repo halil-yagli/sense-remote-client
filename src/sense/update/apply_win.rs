@@ -374,8 +374,8 @@ fn now_s() -> i64 {
 
 #[cfg(windows)]
 pub use win::{
-    download_dir_path, install, prepare_download_dir, remove_guard, roll_back, self_check,
-    upgrade_local,
+    download_dir_path, install, prepare_download_dir, prepare_update_dir, remove_guard, roll_back,
+    self_check, upgrade_local,
 };
 
 /// Where downloads go (the privileged folder), path only: no file system work, no ACL, no
@@ -389,6 +389,14 @@ pub fn download_dir_path() -> Option<PathBuf> {
 /// starts. `None` when it can not be made safe (the download then fails).
 #[cfg(not(windows))]
 pub fn prepare_download_dir() -> Option<PathBuf> {
+    None
+}
+
+/// Sense Remote (Sürüm 13): `<ProgramData>\SenseRemote\update`, made safe as for a download
+/// (protected tree, no reparse point), for the seen rollback ids (`rollback_seen`). `None` when
+/// it can not be made safe.
+#[cfg(not(windows))]
+pub fn prepare_update_dir() -> Option<PathBuf> {
     None
 }
 
@@ -433,7 +441,7 @@ pub fn upgrade_local(args: &[String]) -> i32 {
 #[cfg(windows)]
 mod win {
     use super::*;
-    use crate::sense::update::{current_version, store, UpdateSource};
+    use crate::sense::update::{current_version, store, JobKind, UpdateSource};
     use hbb_common::{config::Config, log};
     use std::{
         io::Write,
@@ -644,6 +652,23 @@ mod win {
         program_data().map(|pd| dl_dir(&pd))
     }
 
+    pub fn prepare_update_dir() -> Option<PathBuf> {
+        let result = (|| {
+            let pd = program_data().ok_or("no ProgramData")?;
+            secure_top(&pd)?;
+            let dir = update_dir(&pd);
+            sub_dir(&dir)?;
+            Ok::<_, String>(dir)
+        })();
+        match result {
+            Ok(dir) => Some(dir),
+            Err(err) => {
+                log::error!("Sense Remote: update folder not safe: {err}");
+                None
+            }
+        }
+    }
+
     pub fn prepare_download_dir() -> Option<PathBuf> {
         let result = (|| {
             let pd = program_data().ok_or("no ProgramData")?;
@@ -811,7 +836,15 @@ mod win {
 
     pub fn install(job: &InstallJob) -> Result<(), UpdateError> {
         let mine = current_version();
-        if job.version <= mine || job.version <= store::installed_version() {
+        // Sense Remote (Sürüm 13): an update only upwards (both numbers, as before); a signed
+        // rollback only downwards and never below `ROLLBACK_FLOOR`.
+        let allowed = match job.kind {
+            JobKind::Update => job.version > mine && job.version > store::installed_version(),
+            JobKind::Rollback => {
+                crate::sense::update::rollback::install_allowed(job.kind, job.version, mine)
+            }
+        };
+        if !allowed {
             return Err(UpdateError::Downgrade);
         }
         if !crate::updater::has_no_active_conns() {
@@ -1025,6 +1058,7 @@ mod win {
             source: UpdateSource::Manual,
             oid: None,
             now: false,
+            kind: JobKind::Update,
         };
         let mut armed = Armed::new(&job);
         if let Err(err) = prepare(&mut armed, &job, installed, None, Some(&own_dir)) {
@@ -1064,6 +1098,7 @@ mod tests {
             source: UpdateSource::Panel,
             oid: Some("upd_0123456789abcdef".to_owned()),
             now: false,
+            kind: crate::sense::update::JobKind::Update,
         }
     }
 

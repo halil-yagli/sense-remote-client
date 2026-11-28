@@ -97,6 +97,9 @@ pub mod manual;
 // Sense Remote: window `now`, sessions closed with a notice before the installer.
 pub mod now;
 pub mod order;
+// Sense Remote (Sürüm 13, karar #181): the signed rollback order and its one-use id list.
+pub mod rollback;
+pub mod rollback_seen;
 // Sense Remote (B1): open Controller session marker for the macOS root updater.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub mod outgoing;
@@ -132,6 +135,9 @@ pub const SUPPORTED: bool = cfg!(any(windows, target_os = "macos"));
 pub const CAP_UPDATE: &str = "update";
 /// Sense Remote: this build knows the update window `now` (heartbeat `caps`, after `password`).
 pub const CAP_UPDATE_NOW: &str = "update_now";
+/// Sense Remote (Sürüm 13, karar #181): this build takes a signed rollback order
+/// (`rollback.rs`); the panel offers "Önceki sürüme dön" only to computers reporting it.
+pub const CAP_ROLLBACK: &str = "rollback";
 /// Largest version number of the contract (`Version`, §3.2).
 pub const MAX_VERSION: u32 = 999_999;
 /// What the skeleton and unsupported platforms answer.
@@ -385,6 +391,8 @@ pub struct Hint {
 
 impl Hint {
     /// Strict like the panel's `strictObject`: exactly `release` and `oid`, each `null` or valid.
+    /// Sense Remote (Sürüm 13): `oid` is an update order id or a rollback order id (`rbk_`), the
+    /// open job of either kind.
     pub fn parse(value: &Value) -> Option<Self> {
         let object = value.as_object()?;
         if object.len() != 2 {
@@ -396,11 +404,17 @@ impl Hint {
         };
         let oid = match object.get("oid")? {
             Value::Null => None,
-            Value::String(oid) if order::is_order_id(oid) => Some(oid.clone()),
+            Value::String(oid) if is_job_id(oid) => Some(oid.clone()),
             _ => return None,
         };
         Some(Self { release, oid })
     }
+}
+
+/// Sense Remote (Sürüm 13): an open job's id: an update order (`upd_`) or a rollback order
+/// (`rbk_`).
+pub fn is_job_id(value: &str) -> bool {
+    order::is_order_id(value) || rollback::is_rollback_id(value)
 }
 
 /// `error_detail` of the contract: `^[a-z_]{1,32}$`. Anything else is not reported (the panel's
@@ -440,6 +454,19 @@ pub struct InstallJob {
     pub oid: Option<String>,
     /// Sense Remote: the order's window is `now`: sessions are closed with a notice first.
     pub now: bool,
+    /// Sense Remote (Sürüm 13): an update (only upwards) or a signed rollback (only downwards,
+    /// never below `rollback::ROLLBACK_FLOOR`). Memory only, never in `store::Persisted`.
+    pub kind: JobKind,
+}
+
+/// Sense Remote (Sürüm 13, karar #181): what kind of job an order or installation is. The
+/// platform side checks the version rule of its kind once more right before anything changes
+/// (`rollback::install_allowed`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum JobKind {
+    #[default]
+    Update,
+    Rollback,
 }
 
 /// Sense version of this build as the UI shows it; 0 without `SENSE_VERSION`.
@@ -907,7 +934,8 @@ mod tests {
             "keys_overlap malformed unknown_key bad_signature bad_payload wrong_issuer \
              not_yet_valid expired wrong_platform bad_url build_unknown_key \
              build_bad_signature build_bad_payload build_mismatch wrong_device \
-             version_mismatch release_mismatch downgrade"
+             version_mismatch release_mismatch downgrade from_mismatch not_older below_floor \
+             replayed"
         );
         assert!(reasons.iter().all(|name| is_error_detail(name)));
         let windows: Vec<_> = order::Window::ALL.iter().map(|w| w.as_str()).collect();
@@ -1086,7 +1114,14 @@ mod tests {
             Hint::parse(&json!({ "release": 4, "oid": oid })),
             Some(Hint { release: Some(4), oid: Some(oid.to_owned()) })
         );
+        // Sense Remote (Sürüm 13): the open job may be a rollback order.
+        let rbk = "rbk_VGVzdFJvbGxiYWNrMDAwMQ";
+        assert_eq!(
+            Hint::parse(&json!({ "release": 13, "oid": rbk })),
+            Some(Hint { release: Some(13), oid: Some(rbk.to_owned()) })
+        );
         for bad in [
+            json!({ "release": 4, "oid": "rbk_short" }),
             json!(null),
             json!([]),
             json!({}),

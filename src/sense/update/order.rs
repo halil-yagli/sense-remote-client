@@ -62,6 +62,9 @@ pub struct Order {
     pub window: Window,
     pub iat: i64,
     pub exp: i64,
+    /// Sense Remote (Sürüm 13): `Update` from `verify` here, `Rollback` from `rollback::verify`
+    /// (`oid` is then a `rbk_` id).
+    pub kind: super::JobKind,
 }
 
 /// What this computer expects; all supplied by the caller.
@@ -118,6 +121,7 @@ pub fn verify(order: &Value, panel_keys: &[TrustedKey], expect: &Expect) -> Resu
         window: Window::parse(&w.window).ok_or(Reason::BadPayload)?,
         iat: w.iat,
         exp: w.exp,
+        kind: super::JobKind::Update,
     })
 }
 

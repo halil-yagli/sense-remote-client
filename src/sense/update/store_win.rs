@@ -13,7 +13,7 @@
 //! only the registry access is `cfg(windows)`. Elsewhere the functions answer "unsupported".
 
 use super::{
-    order,
+    is_job_id,
     store::{Persisted, StoredState},
     UpdateError, UpdateSource, MAX_VERSION,
 };
@@ -103,7 +103,9 @@ pub fn from_values(mut get: impl FnMut(&str) -> Option<String>) -> Result<Option
             .map(|v| if is_key_hash(&v) { Ok(v) } else { Err(bad("FromKeyHash")) })
             .transpose()?,
         oid: value("Oid")
-            .map(|v| if order::is_order_id(&v) { Ok(v) } else { Err(bad("Oid")) })
+            // Sense Remote (Sürüm 13): an update order id or a rollback order id (`rbk_`, only
+            // ever written by version 13 and later, which is also the lowest rollback target).
+            .map(|v| if is_job_id(&v) { Ok(v) } else { Err(bad("Oid")) })
             .transpose()?,
         source: value("Source")
             .map(|v| UpdateSource::parse(&v).ok_or_else(|| bad("Source")))
@@ -288,6 +290,25 @@ mod tests {
         assert_eq!(read_map(&map), Ok(Some(state)));
     }
 
+    // Sense Remote (Sürüm 13): a rollback is stored with the same values and names, its id in
+    // `Oid`, source `panel`; the guard and the self-check read it back.
+    #[test]
+    fn rollback_record_round_trips() {
+        let state = Persisted {
+            target: Some(13),
+            from: Some(14),
+            oid: Some("rbk_VGVzdFJvbGxiYWNrMDAwMQ".to_owned()),
+            ..full()
+        };
+        let map: HashMap<_, _> = to_values(&state)
+            .into_iter()
+            .filter_map(|(n, v)| v.map(|v| (n, v)))
+            .collect();
+        assert_eq!(map["Oid"], "rbk_VGVzdFJvbGxiYWNrMDAwMQ");
+        assert_eq!(map["Source"], "panel");
+        assert_eq!(read_map(&map), Ok(Some(state)));
+    }
+
     #[test]
     fn empty_key_is_nothing_and_values_without_state_are_an_error() {
         assert_eq!(read_map(&HashMap::new()), Ok(None));
@@ -316,6 +337,7 @@ mod tests {
             ("FromKeyHash", "AB"),
             ("FromKeyHash", &"AB".repeat(32)),
             ("Oid", "upd_short"),
+            ("Oid", "rbk_short"),
             ("Source", "ui"),
             ("Attempts", "11"),
             ("Attempts", "-1"),
