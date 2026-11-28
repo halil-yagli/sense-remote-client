@@ -93,8 +93,10 @@ void main() {
     });
 
     test('every window that attaches also removes the card controller when it closes', () {
-      for (final f in ['remote_page', 'terminal_page', 'port_forward_page']) {
-        expect(_read('lib/desktop/pages/$f.dart'), contains('SenseConnectCards.remove('), reason: f);
+      expect(_read('lib/desktop/pages/remote_page.dart'), contains('SenseConnectCards.remove('));
+      // Sürüm 13 (B-1): side windows remove only their own controller.
+      for (final f in ['terminal_page', 'port_forward_page', 'file_manager_page']) {
+        expect(_read('lib/desktop/pages/$f.dart'), contains('SenseConnectCards.remove(widget.id, session: _ffi)'), reason: f);
       }
     });
 

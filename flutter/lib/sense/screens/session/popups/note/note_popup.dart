@@ -10,6 +10,7 @@ import 'package:flutter/material.dart' show Material, MaterialType, TextField, I
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../../components/focus_return.dart';
 import '../../../../sense.dart';
 import '../../../../strings/note.dart';
 import '../../layers/layer_controller.dart';
@@ -108,7 +109,9 @@ class _SenseNotePopupState extends State<SenseNotePopup> {
     final f = widget.facts;
     final typed = _text.text.trim();
     final ending = widget.mode == SenseNoteMode.ending;
-    return CallbackShortcuts(
+    // Sürüm 13 (B-9): the note field takes the focus; the remote screen gets it back after.
+    return SenseFocusReturn(
+        child: CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () => _finish(SenseNoteAction.cancelled),
       },
@@ -191,7 +194,7 @@ class _SenseNotePopupState extends State<SenseNotePopup> {
           ]),
         ),
       ),
-    );
+    ));
   }
 }
 

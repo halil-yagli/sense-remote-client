@@ -196,7 +196,14 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
         await Future.delayed(const Duration(milliseconds: 50));
       }
       if (!mounted) return;
-      if (stockAdmin) setEnvTerminalAdmin();
+      // Sense Remote (Sürüm 13, B-4): the old connection is still there after 3 s: the new tab
+      // would share it (no admin ticket, no Windows sign-in box). Say so; never silently.
+      final oldStays = TerminalConnectionManager.hasConnection(peerId);
+      if (oldStays) {
+        showToast(SenseTerminalStrings.adminReopenBusy, timeout: const Duration(seconds: 6));
+      } else if (stockAdmin) {
+        setEnvTerminalAdmin();
+      }
       tabController.add(_createTerminalTab(
         peerId: peerId,
         terminalId: _nextTerminalId++,
@@ -205,7 +212,7 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
         isSharedPassword: first.isSharedPassword,
         forceRelay: first.forceRelay,
         connToken: first.connToken,
-        senseAdmin: !stockAdmin,
+        senseAdmin: !stockAdmin && !oldStays,
       ));
     } finally {
       _senseReopening = false;
@@ -597,6 +604,9 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
         final args = jsonDecode(call.arguments);
         final id = args['id'];
         windowOnTop(windowId());
+        // Sense Remote (Sürüm 13, B-4): the computer's connection is still at its card: show
+        // that tab (with the card) instead of a new one on the dead connection.
+        if (_senseFocusPending(id)) return null;
         // Allow multiple terminals for the same connection
         final terminalId = args['terminalId'] ?? _nextTerminalId++;
         tabController.add(_createTerminalTab(
@@ -791,7 +801,33 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
     return false;
   }
 
+  /// Sense Remote (Sürüm 13, B-4): true when [peerId]'s connection is not up yet and its first
+  /// tab (the one with the card) was brought to the front instead of opening a new tab.
+  bool _senseFocusPending(String peerId) {
+    if (!_senseOn) return false;
+    final tab = tabController.state.value.tabs
+        .firstWhereOrNull((t) => _parseTabKey(t.key)?.$1 == peerId);
+    // A connection no tab holds any more (its tabs closed, pages not disposed yet in the
+    // hidden window) is not handed to the new tab: it gets its own, with its card.
+    if (senseTerminalOrphan(
+        hasConnection: TerminalConnectionManager.hasConnection(peerId),
+        hasTab: tab != null)) {
+      TerminalConnectionManager.forgetOrphan(peerId);
+      return false;
+    }
+    if (senseTerminalMayAddTab(
+        hasConnection: TerminalConnectionManager.hasConnection(peerId),
+        connected: TerminalConnectionManager.isConnected(peerId))) {
+      return false;
+    }
+    if (tab == null) return false;
+    tabController.jumpToByKey(tab.key);
+    return true;
+  }
+
   void _addNewTerminal(String peerId, {int? terminalId}) {
+    // Sense Remote (Sürüm 13, B-4): no new tab on a connection still at its card.
+    if (terminalId == null && _senseFocusPending(peerId)) return;
     // Find first tab for this peer to get connection parameters
     final firstTab = tabController.state.value.tabs.firstWhere(
       (tab) {

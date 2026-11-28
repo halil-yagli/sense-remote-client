@@ -88,6 +88,13 @@ class _SenseSessionTabFrameState extends State<SenseSessionTabFrame> {
     if (page is! RemotePage) return null;
     try {
       final ffi = page.ffi;
+      // Sürüm 13 (B-5): a new page of the same computer (same tab key) is a new session: its
+      // own backend, not the old session's.
+      final old = _backends[tab.key];
+      if (old != null && !identical(old.ffi, ffi) && !ffi.closed) {
+        _backends.remove(tab.key)?.dispose();
+        _synced.remove(tab.key);
+      }
       final backend = _backends.putIfAbsent(
         tab.key,
         () => SenseFfiSessionBackend(ffi: ffi, toolbarState: page.toolbarState, contextOf: () => context),

@@ -582,21 +582,30 @@ class _DesktopTabState extends State<DesktopTab>
 
               /// to-do refactor, separate connection state and UI state for remote session.
               /// [workaround] PageView children need an immutable list, after it has been passed into PageView
-              final tabLen = state.value.tabs.length;
-              if (tabLen == _tabWidgets.length) {
+              // Sense Remote (Sürüm 13, B-3): the list is reused only while it holds the same
+              // pages. A tab closed and opened again for the same computer before a frame (the
+              // window is hidden when its last tab closes) is a new page: before, the same length
+              // returned the old list and the old page (old session, old card) stayed on screen.
+              // Each page is keyed by the page object itself, so a new page at the same place with
+              // the same `ValueKey(id)` gets a new State (a new connection), never the old one.
+              final pages =
+                  state.value.tabs.map((v) => senseTabPageSlot(v.page)).toList();
+              final tabLen = pages.length;
+              if (tabLen == _tabWidgets.length &&
+                  senseSamePages(_tabWidgets, pages)) {
                 return _tabWidgets;
               } else if (_tabWidgets.isNotEmpty &&
-                  tabLen == _tabWidgets.length + 1) {
+                  tabLen == _tabWidgets.length + 1 &&
+                  senseSamePages(_tabWidgets, pages.sublist(0, tabLen - 1))) {
                 /// On add. Use the previous list(pointer) to prevent item's state init twice.
                 /// *[_tabWidgets.isNotEmpty] means TabsWindow(remote_tab_page or file_manager_tab_page) opened before, but was hidden. In this case, we have to reload, otherwise the child can't be built.
-                _tabWidgets.add(state.value.tabs.last.page);
+                _tabWidgets.add(pages.last);
                 return _tabWidgets;
               } else {
                 /// On remove or change. Use new list(pointer) to reload list children so that items loading order is normal.
                 /// the Widgets in list must enable [AutomaticKeepAliveClientMixin]
-                final newList = state.value.tabs.map((v) => v.page).toList();
-                _tabWidgets = newList;
-                return newList;
+                _tabWidgets = pages;
+                return pages;
               }
             }())));
     if (tabType == DesktopTabType.remoteScreen) {
@@ -1562,4 +1571,23 @@ class TabbarTheme extends ThemeExtension<TabbarTheme> {
   static color(BuildContext context) {
     return Theme.of(context).extension<ColorThemeExtension>()!;
   }
+}
+
+// ---- Sense Remote (Sürüm 13, B-3): tab pages bound to their own page object ----
+
+final Expando<Widget> _senseTabSlots = Expando<Widget>('senseTabSlot');
+
+/// The PageView child of a tab [page]: the page under a key of its own object. The same page
+/// always gives the same child (its State stays); a new page object for the same tab key
+/// (a new connection to the same computer) gives a new child, so a new State.
+Widget senseTabPageSlot(Widget page) =>
+    _senseTabSlots[page] ??= KeyedSubtree(key: ObjectKey(page), child: page);
+
+/// True when [a] and [b] hold the very same children in the same order.
+bool senseSamePages(List<Widget> a, List<Widget> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!identical(a[i], b[i])) return false;
+  }
+  return true;
 }

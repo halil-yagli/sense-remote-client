@@ -34,6 +34,7 @@ import '../../sense/screens/session/layers/connect_cards.dart'
 import '../../sense/screens/session/layers/data/session_bridge.dart'
     show SenseFfiConnectHost;
 import '../../sense/screens/shared/aux_window/aux_label.dart';
+import '../../sense/screens/shared/owned_get.dart';
 import '../../sense/tokens/sense_tokens.dart' show SenseColors;
 
 /// status of location bar
@@ -124,7 +125,8 @@ class _FileManagerPageState extends State<FileManagerPage>
         );
       }
     });
-    Get.put<FFI>(_ffi, tag: 'ft_${widget.id}');
+    // Sense Remote (Sürüm 13, B-11): an older page's record of this computer does not stay.
+    SenseOwnedGet.put<FFI>('ft_${widget.id}', _ffi);
     WakelockManager.enable(_uniqueKey);
     if (isWeb) {
       _ffi.ffiModel.updateEventListener(_ffi.sessionId, widget.id);
@@ -140,13 +142,16 @@ class _FileManagerPageState extends State<FileManagerPage>
 
   @override
   void dispose() {
-    // Sense Remote (#164): the window closes, the card controller goes with it.
-    SenseConnectCards.remove(widget.id);
+    // Sense Remote (#164, Sürüm 13 B-1): first line: the page's own card controller goes
+    // with it (a newer page of the same computer keeps its own).
+    SenseConnectCards.remove(widget.id, session: _ffi);
+    final ffi = _ffi;
     model.close().whenComplete(() {
-      _ffi.close();
-      _ffi.dialogManager.dismissAll();
+      ffi.close();
+      ffi.dialogManager.dismissAll();
       WakelockManager.disable(_uniqueKey);
-      Get.delete<FFI>(tag: 'ft_${widget.id}');
+      // Sense Remote (Sürüm 13, B-11): only this page's record (not a newer page's).
+      SenseOwnedGet.delete<FFI>('ft_${widget.id}', ffi);
     });
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -189,8 +194,10 @@ class _FileManagerPageState extends State<FileManagerPage>
             Positioned.fill(child: _senseView()),
             // Sense Remote (#164): connecting / offline / wrong password / busy cards.
             Positioned.fill(
+              // Sürüm 13 (B-1): the controller of this page's session (its FFI), not the id's.
               child: SenseConnectCards.attach(widget.id,
                   kind: SenseConnectKind.file,
+                  session: _ffi,
                   host: SenseFfiConnectHost(widget.id, _ffi,
                       kind: SenseConnectKind.file,
                       onClose: () => widget.tabController?.closeBy(widget.id))),

@@ -14,6 +14,7 @@ import '../../sense/screens/session/layers/data/session_bridge.dart'
     show SenseFfiConnectHost;
 import '../../sense/screens/session/layers/data/session_hub.dart';
 import '../../sense/screens/shared/aux_window/aux_label.dart';
+import '../../sense/screens/shared/owned_get.dart';
 import '../../sense/screens/tunnel/tunnel_connect.dart';
 import '../../sense/screens/tunnel/tunnel_rules.dart';
 import '../../sense/screens/tunnel/tunnel_view.dart';
@@ -93,7 +94,8 @@ class _PortForwardPageState extends State<PortForwardPage>
         forceRelay: widget.forceRelay,
         connToken: widget.connToken,
         isRdp: widget.isRDP);
-    Get.put<FFI>(_ffi, tag: 'pf_${widget.id}');
+    // Sense Remote (Sürüm 13, B-11): an older page's record of this computer does not stay.
+    SenseOwnedGet.put<FFI>('pf_${widget.id}', _ffi);
     // Sense Remote: a listen error is shown on its rule instead of RustDesk's box.
     if (_senseOn) {
       SenseSessionHub.register(widget.id, _senseOnMessage);
@@ -151,24 +153,28 @@ class _PortForwardPageState extends State<PortForwardPage>
             )),
       ),
       Positioned.fill(
+        // Sürüm 13 (B-1): the controller of this page's session (its FFI), not the id's.
         child: SenseConnectCards.attach(widget.id,
             kind: SenseConnectKind.tunnel,
+            session: _ffi,
             host: SenseTunnelConnectHost(SenseFfiConnectHost(widget.id, _ffi,
                 kind: SenseConnectKind.tunnel,
-                onClose: () => widget.tabController.closeBy(widget.id)))),
+                onClose: () => widget.tabController.closeBy(widget.id)),
+            id: widget.id)),
       ),
     ]);
   }
 
   @override
   void dispose() {
+    // Sense Remote (Sürüm 13, B-1): first line; only this page's own records go.
     if (_senseOn) {
+      SenseConnectCards.remove(widget.id, session: _ffi);
       SenseSessionHub.unregister(widget.id, _senseOnMessage);
-      SenseConnectCards.remove(widget.id);
     }
     _ffi.close();
     _ffi.dialogManager.dismissAll();
-    Get.delete<FFI>(tag: 'pf_${widget.id}');
+    SenseOwnedGet.delete<FFI>('pf_${widget.id}', _ffi);
     super.dispose();
   }
 

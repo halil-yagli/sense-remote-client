@@ -87,6 +87,7 @@ class _TerminalPageState extends State<TerminalPage>
 
   /// This page started the connection: it carries the connecting cards (#164).
   bool _ownsConnection = false;
+
   SenseTermAdminController? _admin;
   bool _asking = false;
 
@@ -180,6 +181,16 @@ class _TerminalPageState extends State<TerminalPage>
 
   @override
   void dispose() {
+    // Sense Remote (Sürüm 13, B-1): first: the last page of the connection takes the admin chip
+    // and its own card controller with it (never a newer connection's).
+    if (_senseOn) {
+      final current = identical(
+          TerminalConnectionManager.getExistingConnection(widget.id), _ffi);
+      final last = TerminalConnectionManager.getTerminalCount(widget.id) <= 1;
+      if (current && last) SenseTermAdminEvents.setGranted(widget.id, false);
+      // A forgotten connection's page (Sürüm 13 B-4) removes nothing of the newer one.
+      if (!current || last) SenseConnectCards.remove(widget.id, session: _ffi);
+    }
     // Cancel tab state subscription to prevent memory leak
     _tabStateSubscription?.cancel();
     // Unregister terminal model from FFI
@@ -188,12 +199,9 @@ class _TerminalPageState extends State<TerminalPage>
     _terminalFocusNode.dispose();
     _admin?.dispose();
     // Release connection reference instead of closing directly
-    TerminalConnectionManager.releaseConnection(widget.id);
-    // Sense Remote: the connection is gone: no admin chip, no card controller.
-    if (_senseOn && !TerminalConnectionManager.hasConnection(widget.id)) {
-      SenseTermAdminEvents.setGranted(widget.id, false);
-      SenseConnectCards.remove(widget.id);
-    }
+    TerminalConnectionManager.releaseConnection(widget.id, ffi: _ffi);
+    // Sense Remote: the connection is gone: no admin chip, no card controller (done above,
+    // before anything else; Sürüm 13 B-1).
     super.dispose();
   }
 
@@ -343,8 +351,10 @@ class _TerminalPageState extends State<TerminalPage>
       Positioned.fill(child: body),
       if (_ownsConnection)
         Positioned.fill(
+          // Sürüm 13 (B-1): the controller of this page's connection (its FFI), not the id's.
           child: SenseConnectCards.attach(widget.id,
               kind: SenseConnectKind.terminal,
+              session: _ffi,
               host: SenseFfiConnectHost(widget.id, _ffi,
                   kind: SenseConnectKind.terminal,
                   onClose: widget.onSenseClose)),

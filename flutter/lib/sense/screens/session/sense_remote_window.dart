@@ -24,9 +24,15 @@ import 'sense_remote_map.dart';
 /// Per-connection Sense state; dropped when the connection page closes.
 abstract final class SenseRemoteSession {
   static void remove(String id) {
+    // Sürüm 13 (B-5): the page's close comes after its awaits; a newer session of the same
+    // computer may hold the place already (its FFI is open): its state stays.
+    final live = SenseSessionPopups.find(id);
+    if (live != null && !live.ffi.closed) return;
     SenseSessionPopups.remove(id);
     SensePeerStatusFeed.remove(id);
     SenseSessionEvents.remove(id);
+    // Sürüm 13 (B-7, B-8): recording state and frame limit do not carry over.
+    senseForgetSessionState(id);
   }
 }
 

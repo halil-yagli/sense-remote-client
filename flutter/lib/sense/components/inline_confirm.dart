@@ -14,6 +14,7 @@ import '../strings/common.dart';
 import '../tokens/sense_tokens.dart';
 import '../tokens/theme.dart';
 import 'button.dart';
+import 'focus_return.dart';
 
 /// Text colour of the question before Sürüm 12 (`.confirm2` #ffb3b9). Kept for screens that
 /// colour their own strip text with it (update strip).
@@ -152,7 +153,9 @@ class SenseConfirmStrip extends StatelessWidget {
         ),
       ],
     );
-    return CallbackShortcuts(
+    // Sürüm 13 (B-9): Vazgeç takes the focus; it goes back to where it was when the strip closes.
+    return SenseFocusReturn(
+        child: CallbackShortcuts(
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): onCancel},
       child: Semantics(
         container: true,
@@ -184,7 +187,7 @@ class SenseConfirmStrip extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 }
 

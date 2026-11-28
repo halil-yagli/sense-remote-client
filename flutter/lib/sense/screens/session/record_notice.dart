@@ -91,6 +91,10 @@ abstract final class SenseRecordNotice {
   static ValueNotifier<SenseRecordStatus?> statusOf(String peerId) =>
       _status.putIfAbsent(peerId, () => ValueNotifier<SenseRecordStatus?>(null));
 
+  /// Sürüm 13 (B-7): the session of [peerId] ended: its recording state (also a "failed"
+  /// note) does not carry over to the next session of the same computer.
+  static void forget(String peerId) => _status[peerId]?.value = null;
+
   /// Events `sense_record_saved` and `sense_record_state` of the core. False for other events.
   static bool handle(Map<String, dynamic> evt,
       {Future<void> Function(String dir, String file)? reveal}) {
