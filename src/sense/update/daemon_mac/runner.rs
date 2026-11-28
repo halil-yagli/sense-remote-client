@@ -424,11 +424,19 @@ pub fn on_service_ipc(
         return limited_answer(&message, daemon.last_status.as_deref());
     }
     // Sense Remote (Sürüm 13): the seen rollback ids are read only for an offer with an order.
-    let seen = match &message {
-        SenseUpdateIpc::Offer { order: Some(_), .. } => rollback_seen::load(),
-        _ => rollback_seen::SeenList::empty(),
+    let with_order = matches!(&message, SenseUpdateIpc::Offer { order: Some(_), .. });
+    let seen = if with_order {
+        rollback_seen::load()
+    } else {
+        rollback_seen::SeenList::empty()
     };
-    let held_rollback = daemon.state.rollback_oid().map(str::to_owned);
+    // Sense Remote (D1): the rollback in memory, else a stored unfinished one (restart).
+    let stored = if with_order {
+        store::read().ok().flatten()
+    } else {
+        None
+    };
+    let held_rollback = rollback_seen::resumable_oid(daemon.state.rollback_oid(), stored.as_ref());
     let ctx = DaemonCtx {
         panel_keys: keys::panel_keys(),
         build_keys: keys::release_keys(),
@@ -457,7 +465,10 @@ pub fn on_service_ipc(
             }
             for event in events {
                 // Sense Remote (Sürüm 13): an accepted rollback id is stored before it runs.
-                let event = rollback_seen::remember(event, held_rollback.as_deref(), now);
+                let installed = current_version();
+                let event = rollback_seen::remember(event, held_rollback.as_deref(), now, |release, order| {
+                    engine::takes_rollback(&daemon.state, release, order, installed)
+                });
                 let ctx = daemon.ctx(daemon.needs_disk(&event));
                 daemon.advance(event, &ctx);
             }

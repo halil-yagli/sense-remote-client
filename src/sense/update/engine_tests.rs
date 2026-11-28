@@ -1016,3 +1016,40 @@ fn normal_paths_still_refuse_a_downgrade() {
     assert_eq!(state, State::default());
     assert_eq!(check_install(&State::default(), 13, &on_14()), Err(NO_RELEASE));
 }
+
+// D1: an order the engine does not take now (a job under way) is not "seen": the runner asks
+// `takes_rollback` first and stores the id only when it is true.
+#[test]
+fn a_rollback_during_a_running_job_is_not_taken_and_stays_usable() {
+    let (running, _) = next(available(15), Event::Order(Ok(order(OID, 15, Window::Now))), &on_14());
+    assert_eq!(running.phase, UpdateState::Downloading);
+    let (r, o) = (release(13), rollback_order(RBK, 13, Window::Now));
+    assert!(!takes_rollback(&running, &r, &o, 14));
+    let (same, _) = next(running.clone(), Event::Rollback(Ok((r.clone(), o.clone()))), &on_14());
+    assert_eq!(same.rollback_oid(), None);
+    // Once the job ended (here: failed, waiting for its retry) the same order is taken.
+    let (waiting, _) = next(running, Event::Failed(UpdateError::DownloadFailed), &on_14());
+    assert!(takes_rollback(&waiting, &r, &o, 14));
+    let (taken, _) = next(waiting, Event::Rollback(Ok((r, o))), &on_14());
+    assert_eq!(taken.rollback_oid(), Some(RBK));
+}
+
+// D1: after a restart of the service the stored rollback (downloading) goes on with the same
+// order: taken again, its attempts kept.
+#[test]
+fn a_rollback_resumes_after_a_restart_with_the_same_id() {
+    let (state, _) = next(State::default(), rollback(RBK, 13, Window::Now), &on_14());
+    assert_eq!(state.phase, UpdateState::Downloading);
+    let stored = state.persisted(None).unwrap();
+    assert_eq!(stored.oid.as_deref(), Some(RBK));
+    let restored = State::restore(&Ok(Some(stored.clone())), NOW);
+    assert_eq!(restored.phase, UpdateState::Idle);
+    assert_eq!(
+        crate::sense::update::rollback_seen::resumable_oid(restored.rollback_oid(), Some(&stored)).as_deref(),
+        Some(RBK)
+    );
+    let (again, _) = next(restored, rollback(RBK, 13, Window::Now), &on_14());
+    assert_eq!(again.rollback_oid(), Some(RBK));
+    assert_eq!(again.phase, UpdateState::Downloading);
+    assert_eq!(again.attempts, 2); // the restored attempt plus this one, same id
+}

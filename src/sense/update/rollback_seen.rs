@@ -17,7 +17,10 @@
 
 use super::{
     engine::Event,
+    manifest::Release,
+    order::Order,
     rollback::is_rollback_id,
+    store::{Persisted, StoredState},
 };
 use hbb_common::log;
 use serde_derive::{Deserialize, Serialize};
@@ -139,14 +142,46 @@ pub fn load() -> SeenList {
     }
 }
 
-/// IO: an accepted rollback order's id goes to the list before the engine sees the order. A
+/// The rollback this computer is working on, so that the panel's next copy of the same order
+/// (it sends it with every answer until `have.oid` names it) is not taken for a replay: the
+/// engine's own held order, else after a restart a stored job that is not finished (waiting,
+/// downloading, verifying) with a rollback id. A finished, failed, cancelled or other job gives
+/// nothing: its order is a replay. Expiry, device and `from` are checked before this anyway.
+pub fn resumable_oid(engine_oid: Option<&str>, stored: Option<&Persisted>) -> Option<String> {
+    if let Some(oid) = engine_oid {
+        return Some(oid.to_owned());
+    }
+    let stored = stored?;
+    let unfinished = matches!(
+        stored.state,
+        StoredState::Available
+            | StoredState::Scheduled
+            | StoredState::WaitingIdle
+            | StoredState::Downloading
+            | StoredState::Verifying
+    );
+    stored
+        .oid
+        .as_deref()
+        .filter(|oid| unfinished && is_rollback_id(oid))
+        .map(str::to_owned)
+}
+
+/// IO: a verified rollback order's id goes to the list right before the engine takes it, and
+/// only when it does (`takes`, the engine's own rule for this state: a job under way first
+/// finishes, and an order it does not take now must still be usable with the next answer). A
 /// rollback the engine already works on (`held_oid`) is not written again. When the id can not
 /// be stored the order is refused (`replayed`: it must not run without the replay guard).
-pub fn remember(event: Event, held_oid: Option<&str>, now_s: i64) -> Event {
+pub fn remember(
+    event: Event,
+    held_oid: Option<&str>,
+    now_s: i64,
+    takes: impl FnOnce(&Release, &Order) -> bool,
+) -> Event {
     let Event::Rollback(Ok((release, order))) = event else {
         return event;
     };
-    if held_oid == Some(order.oid.as_str()) {
+    if held_oid == Some(order.oid.as_str()) || !takes(&release, &order) {
         return Event::Rollback(Ok((release, order)));
     }
     let mut list = load();
@@ -285,6 +320,57 @@ mod tests {
         assert_eq!(list.len(), 0);
     }
 
+    // D1: the same rollback after a restart of the service goes on; a finished, failed or
+    // cancelled one (or another job) is a replay.
+    #[test]
+    fn a_stored_unfinished_rollback_is_resumed() {
+        let stored = |state, oid: &str| Persisted {
+            state,
+            target: Some(13),
+            from: Some(14),
+            from_id: None,
+            from_key_hash: None,
+            oid: Some(oid.to_owned()),
+            source: Some(crate::sense::update::UpdateSource::Panel),
+            attempts: 1,
+            last_error: None,
+            started_at: None,
+            healthy_at: None,
+        };
+        assert_eq!(resumable_oid(Some(B), None), Some(B.to_owned()));
+        assert_eq!(resumable_oid(None, None), None);
+        for state in [
+            StoredState::Available,
+            StoredState::Scheduled,
+            StoredState::WaitingIdle,
+            StoredState::Downloading,
+            StoredState::Verifying,
+        ] {
+            assert_eq!(resumable_oid(None, Some(&stored(state, A))), Some(A.to_owned()), "{state:?}");
+        }
+        for state in [
+            StoredState::Idle,
+            StoredState::Installing,
+            StoredState::Unhealthy,
+            StoredState::Installed,
+            StoredState::Failed,
+            StoredState::RolledBack,
+        ] {
+            assert_eq!(resumable_oid(None, Some(&stored(state, A))), None, "{state:?}");
+        }
+        // An update order's job never makes a rollback id resumable.
+        assert_eq!(
+            resumable_oid(None, Some(&stored(StoredState::Downloading, "upd_0123456789abcdef"))),
+            None
+        );
+        // The verifier: the stored job's own id passes although seen; another id is a replay.
+        let mut seen = SeenList::empty();
+        seen.record(A, NOW + 3600, NOW).unwrap();
+        let resumed = resumable_oid(None, Some(&stored(StoredState::Downloading, A)));
+        assert!(seen.contains(A, NOW) && resumed.as_deref() == Some(A));
+        assert_ne!(resumed.as_deref(), Some(B));
+    }
+
     #[test]
     fn recording_the_same_id_again_keeps_one_entry() {
         let mut list = SeenList::default();
@@ -296,9 +382,14 @@ mod tests {
     // Other events and an order the engine already holds pass without touching the store.
     #[test]
     fn remember_passes_other_events_untouched() {
-        let tick = remember(Event::Tick, None, NOW);
+        let tick = remember(Event::Tick, None, NOW, |_, _| true);
         assert_eq!(tick, Event::Tick);
-        let refused = remember(Event::Rollback(Err(super::super::manifest::Reason::Expired)), None, NOW);
+        let refused = remember(
+            Event::Rollback(Err(super::super::manifest::Reason::Expired)),
+            None,
+            NOW,
+            |_, _| true,
+        );
         assert_eq!(refused, Event::Rollback(Err(super::super::manifest::Reason::Expired)));
     }
 
@@ -348,9 +439,12 @@ mod tests {
             exp: NOW + 3600,
             kind: JobKind::Rollback,
         };
-        let held = remember(Event::Rollback(Ok((release.clone(), order.clone()))), Some(A), NOW);
+        let held = remember(Event::Rollback(Ok((release.clone(), order.clone()))), Some(A), NOW, |_, _| true);
         assert!(matches!(held, Event::Rollback(Ok(_))));
-        let fresh = remember(Event::Rollback(Ok((release, order))), None, NOW);
+        // Not taken by the engine now (a job under way): nothing stored, the order stays usable.
+        let later = remember(Event::Rollback(Ok((release.clone(), order.clone()))), None, NOW, |_, _| false);
+        assert!(matches!(later, Event::Rollback(Ok(_))));
+        let fresh = remember(Event::Rollback(Ok((release, order))), None, NOW, |_, _| true);
         assert_eq!(fresh, Event::Rollback(Err(Reason::Replayed)));
     }
 }

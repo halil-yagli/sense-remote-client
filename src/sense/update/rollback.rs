@@ -44,6 +44,7 @@ pub const ROLLBACK_ORDER_SIGNING_PREFIX: &[u8] = b"sense-remote/rollback-order/v
 /// `exp = iat + 24 hours` at most ("Bağlantı yokken" fits; shorter than an update order).
 pub const ROLLBACK_TTL_S: i64 = 86_400;
 /// No order goes below this version (karar #182). The panel has the same constant.
+/// Güvenlik düzeltmesi içeren her sürümde yükselt (YAYIN_ADIMLARI); panelde de aynı anda.
 pub const ROLLBACK_FLOOR: u32 = 13;
 /// `typ` of the payload.
 pub const TYP: &str = "rollback_order";

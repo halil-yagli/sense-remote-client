@@ -448,11 +448,22 @@ pub fn on_answer(answer: Answer) {
     }
     if let Some(order) = answer.order {
         if is_rollback {
-            let held_oid = lock()
-                .as_ref()
-                .and_then(|r| r.state.rollback_oid().map(str::to_owned));
+            // Sense Remote (D1): checked, stored as seen and given to the engine under one lock,
+            // and stored only when the engine takes it.
+            let mut guard = lock();
+            let Some(runner) = guard.as_mut() else {
+                return;
+            };
+            let stored = store::read().ok().flatten();
+            let held_oid =
+                rollback_seen::resumable_oid(runner.state.rollback_oid(), stored.as_ref());
             let event = Event::Rollback(verify_rollback(&order, candidate, held_oid.as_deref(), now));
-            step(rollback_seen::remember(event, held_oid.as_deref(), now));
+            let ctx = runner.ctx(true);
+            let event = rollback_seen::remember(event, held_oid.as_deref(), now, |release, order| {
+                engine::takes_rollback(&runner.state, release, order, ctx.installed)
+            });
+            runner.advance(event, &ctx);
+            drop(guard);
         } else {
             let held = lock().as_ref().and_then(|r| r.state.release.clone());
             step(Event::Order(verify_order(&order, held.as_ref(), now)));

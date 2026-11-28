@@ -716,6 +716,19 @@ fn on_order(s: &mut State, order: Order, ctx: &Ctx, actions: &mut Vec<Action>) {
     try_start(s, ctx, actions);
 }
 
+/// Sense Remote (Sürüm 13): whether `on_rollback` takes this order in this state. The runner
+/// stores the order's id as seen only when this is true (D1): an order not taken now (a job
+/// under way first finishes) stays usable with the next answer.
+pub fn takes_rollback(s: &State, release: &Release, order: &Order, installed: u32) -> bool {
+    // `rollback::verify` checked the rest; kept so the machine never goes down without it.
+    !s.started()
+        && order.kind == JobKind::Rollback
+        && order.version == release.version
+        && order.platform == release.platform
+        && order.sha256 == release.sha256
+        && rollback::target_ok(release.version, installed)
+}
+
 /// Sense Remote (Sürüm 13): a verified rollback order with its notice. It replaces whatever
 /// was held (a newer notice, an update order) unless a job is already under way; the same
 /// order again only refreshes it.
@@ -723,16 +736,7 @@ fn on_rollback(s: &mut State, release: Release, order: Order, ctx: &Ctx, actions
     if matches!(s.error, Some(UpdateError::OrderInvalid | UpdateError::ManifestInvalid)) {
         clear_error(s);
     }
-    if s.started() {
-        return; // the job under way is finished first
-    }
-    // `rollback::verify` checked all of this; kept so the machine never goes down without it.
-    let fits = order.kind == JobKind::Rollback
-        && order.version == release.version
-        && order.platform == release.platform
-        && order.sha256 == release.sha256
-        && rollback::target_ok(release.version, ctx.installed);
-    if !fits {
+    if !takes_rollback(s, &release, &order, ctx.installed) {
         return;
     }
     if s.rollback_oid() == Some(order.oid.as_str()) {
