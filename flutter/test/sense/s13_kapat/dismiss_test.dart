@@ -5,6 +5,7 @@
 // (bağlantı sağlam)").
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/sense/components/sense_dialog.dart' show SenseDialog;
