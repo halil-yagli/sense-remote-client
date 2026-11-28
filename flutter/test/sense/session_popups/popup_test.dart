@@ -244,7 +244,8 @@ void main() {
       SenseStatusPopup.toggle(c, feed: feed);
       await tester.pump();
       await tester.tap(find.byKey(const Key('sense-popup-close')));
-      await tester.pump();
+      // Sürüm 13 (#180): the popup flies into the logo (~250 ms), then closes.
+      await tester.pump(const Duration(milliseconds: 300));
       expect(c.isOpen, isFalse);
       await tester.pumpWidget(const SizedBox());
     });

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../../components/button.dart';
 import '../../components/segment.dart';
+import '../../components/sense_dismiss.dart' show SenseDismissLogo;
 import '../../components/sense_mark.dart';
 import '../../strings/session.dart';
 import '../../tokens/sense_tokens.dart';
@@ -56,7 +57,11 @@ class SenseCameraBar extends StatelessWidget {
     required this.onEnd,
     this.onDragStart,
     this.onDoubleTap,
+    this.scope,
   });
+
+  /// Sürüm 13 (#180): the connection whose cards fly into this logo.
+  final String? scope;
 
   final SenseCameraBarState state;
   final ValueChanged<int>? onPick;
@@ -71,7 +76,8 @@ class SenseCameraBar extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: const BoxDecoration(border: Border(right: BorderSide(color: SenseColors.line))),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        const SenseMark(width: 26, height: 24),
+        // Sürüm 13 (#180): the camera window's cards fly into this logo.
+        SenseDismissLogo(scope: scope, child: const SenseMark(width: 26, height: 24)),
         const SizedBox(width: 10),
         Flexible(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -18,6 +18,7 @@ import 'package:flutter/material.dart';
 import '../../../components/blink.dart';
 import '../../../components/button.dart';
 import '../../../components/caret.dart';
+import '../../../components/sense_dismiss.dart' show SenseDismissLogo;
 import '../../../components/sense_mark.dart';
 import '../../../diag_log.dart';
 import '../../../strings/session.dart';
@@ -267,6 +268,7 @@ class _SenseSessionBarState extends State<SenseSessionBar> {
 
         final line = senseLinkLine(b.link);
         final left = _Brand(
+          scope: b.peerId,
           name: b.peerName,
           line: senseBarLineText(b.link, line.text, b.viewScalePercent),
           level: line.level,
@@ -401,8 +403,11 @@ class _BarLayout extends MultiChildLayoutDelegate {
 }
 
 class _Brand extends StatelessWidget {
-  const _Brand({required this.name, required this.line, required this.level, this.hint, this.onTap});
+  const _Brand({required this.name, required this.line, required this.level, this.hint, this.onTap, this.scope});
   final String name;
+
+  /// Sürüm 13 (#180): the connection whose closed cards fly into this logo.
+  final String? scope;
   final String line;
   final SenseLevel level;
 
@@ -427,7 +432,9 @@ class _Brand extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: const BoxDecoration(border: Border(right: BorderSide(color: SenseColors.line))),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        const SenseMark(width: 26, height: 24),
+        // Sürüm 13 (#180): cards fly into this logo; a dot while a closed warning holds, a click
+        // brings the last closed card back.
+        SenseDismissLogo(scope: scope, child: const SenseMark(width: 26, height: 24)),
         const SizedBox(width: 10),
         Flexible(
           child: SenseInteractive(

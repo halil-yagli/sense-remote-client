@@ -8,6 +8,7 @@ export 'glow_scene.dart';
 export 'inline_confirm.dart';
 export 'popup_host.dart';
 export 'popup_shell.dart';
+export 'sense_dismiss.dart';
 export 'sense_mark.dart';
 export 'sense_select.dart';
 export 'status_box.dart';

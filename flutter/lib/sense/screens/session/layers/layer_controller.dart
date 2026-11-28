@@ -256,15 +256,72 @@ class SenseLayerController extends ChangeNotifier {
     _notify();
   }
 
-  /// The weak card was closed with "×" and sits in the bar's logo area. Never true
-  /// for the lost card (it stays).
-  bool get minimized => _dismissed && _link.view.phase == SenseLinkPhase.weak && !_link.view.dropped;
+  /// The weak or lost card was closed with "×" and sits in the bar's logo (karar #94;
+  /// Sürüm 13, #180: the lost card too — "kopukken × yok" is gone).
+  bool get minimized => _dismissed && _ended == null && _link.view.phase != SenseLinkPhase.normal;
 
-  /// "×" on the weak card (not offered once the link is lost).
+  /// "×" on the weak or lost card. The connection and its reconnect attempts go on.
   void minimize() {
-    if (_ended != null || _link.view.phase != SenseLinkPhase.weak || _link.view.dropped) return;
+    if (_ended != null || _link.view.phase == SenseLinkPhase.normal) return;
     _dismissed = true;
     _dismissedAt = _clock();
+    _notify();
+  }
+
+  // Sürüm 13 (#180): the ended card, "Görüntü bekleniyor" and the idle strip closed with "×".
+  bool _endHidden = false;
+  Duration _endPausedLeft = Duration.zero;
+  bool _waitHidden = false;
+  bool _idleHidden = false;
+
+  /// The ended card sits in the logo; the count back home waits (prototype `END.hold`).
+  bool get endHidden => _endHidden && _ended != null;
+
+  /// "Görüntü bekleniyor" sits in the logo (the picture is still awaited).
+  bool get waitingHidden => _waitHidden && waitingImage;
+
+  /// The idle strip sits in the logo; its count goes on.
+  bool get idleHidden => _idleHidden && _idle.view.warning;
+
+  /// "×" on the ended card: it flies into the logo and the window does not go back while it is
+  /// there; opened again, the count goes on from where it stopped.
+  void hideEnded() {
+    final at = _endedAt;
+    if (_ended == null || _endHidden || at == null) return;
+    final left = SenseEndTiming.backHome - (_clock() - at);
+    _endPausedLeft = left < Duration.zero ? Duration.zero : left;
+    _endHidden = true;
+    _notify();
+  }
+
+  void showEnded() {
+    if (!_endHidden) return;
+    _endHidden = false;
+    if (_ended != null) _endedAt = _clock() - (SenseEndTiming.backHome - _endPausedLeft);
+    _notify();
+  }
+
+  void hideWaiting() {
+    if (!waitingImage || _waitHidden) return;
+    _waitHidden = true;
+    _notify();
+  }
+
+  void showWaiting() {
+    if (!_waitHidden) return;
+    _waitHidden = false;
+    _notify();
+  }
+
+  void hideIdle() {
+    if (!_idle.view.warning || _idleHidden) return;
+    _idleHidden = true;
+    _notify();
+  }
+
+  void showIdle() {
+    if (!_idleHidden) return;
+    _idleHidden = false;
     _notify();
   }
 
@@ -328,6 +385,9 @@ class SenseLayerController extends ChangeNotifier {
       } else if (_holdHome) {
         // Sürüm 12 (FO-A4): the count waits while the note is typed.
         _endedAt = now;
+      } else if (_endHidden) {
+        // Sürüm 13 (#180): the card sits in the logo: the count stands still.
+        _endedAt = now - (SenseEndTiming.backHome - _endPausedLeft);
       } else if (backHomeIn <= 0) {
         _finishHome();
         return;
@@ -345,6 +405,7 @@ class SenseLayerController extends ChangeNotifier {
       _waitingSince ??= now;
     } else {
       _waitingSince = null;
+      _waitHidden = false;
     }
     // Sürüm 11 (O3): input in another window of the connection counts here too.
     final shared = host.sharedIdle();
@@ -380,6 +441,7 @@ class SenseLayerController extends ChangeNotifier {
       _end(SenseEndReason.idle);
       return;
     }
+    if (!_idle.view.warning) _idleHidden = false;
     _notify();
   }
 
@@ -436,6 +498,7 @@ class SenseLayerController extends ChangeNotifier {
     final now = _clock();
     final was = _idle.view.warning;
     _idle.activity(now);
+    if (!_idle.view.warning) _idleHidden = false;
     // Sürüm 11 (O3): at most once a second to the shared count.
     final at = _sharedAt;
     if (at == null || now - at >= SenseLinkTiming.tick) {
@@ -449,6 +512,7 @@ class SenseLayerController extends ChangeNotifier {
   void keepGoing() {
     if (_ended != null) return;
     _idle.activity(_clock());
+    _idleHidden = false;
     host.keepAlive();
     _notify();
   }
@@ -554,6 +618,7 @@ class SenseLayerController extends ChangeNotifier {
     _retry.stop();
     _lostWall = null;
     _dismissed = false;
+    _endHidden = false;
     _prevPhase = SenseLinkPhase.normal;
     _startedAt = now;
     _endedBySelf = false;
@@ -577,6 +642,9 @@ class SenseLayerController extends ChangeNotifier {
     _reconnect = SenseReconnectState.idle;
     _retry.stop();
     _waitingSince = null;
+    _waitHidden = false;
+    _idleHidden = false;
+    _endHidden = false;
     _infoOpen = false;
     wavy.value = false;
     _publishReconnect();

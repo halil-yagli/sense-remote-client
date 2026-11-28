@@ -210,9 +210,10 @@ void main() {
     });
   });
 
-  group('"x" (#177, #180 place)', () {
-    testWidgets('takes the card down, the connection stays, Bağlanılıyor does not come back by itself',
+  group('"x" (#177; Sürüm 13 #180: every card, into the logo)', () {
+    testWidgets('flies the card into the logo, the connection stays, Bağlanılıyor stays there',
         (tester) async {
+      SenseDismissStack.resetAll();
       final host = FakeConnectHost();
       final c = SenseConnectController(host: host, autoStart: false)..showConnecting();
       addTearDown(c.dispose);
@@ -220,22 +221,26 @@ void main() {
       await tester.tap(find.byKey(const Key('sense-layer-minimize')));
       await tester.pump();
       expect(find.byKey(_connecting), findsNothing);
+      expect(c.hidden, isTrue);
       expect(host.calls, isEmpty, reason: '"x" never closes the connection');
-      expect(events.lastWhere((e) => e.$2 == 'card_hide').$3['why'], 'user');
+      expect(events.lastWhere((e) => e.$2 == 'card_dismiss').$3['kind'], 'connecting');
+      expect(SenseDismissStack.find('s13-x')!.dot, SenseDismissLevel.warn);
       c.showConnecting();
-      expect(c.card, isNull);
+      expect(c.hidden, isTrue, reason: 'RustDesk's own retry leaves it in the logo');
       // A card that needs an answer still comes.
       c.onMessage('input-password', 'Password Required', '', false);
       expect(c.card, SenseConnectCard.password);
+      expect(c.hidden, isFalse);
+      expect(SenseDismissStack.find('s13-x')!.isEmpty, isTrue);
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('cards that need a decision have no "x"', (tester) async {
+    testWidgets('cards that need a decision have an "x" too', (tester) async {
       final c = SenseConnectController(host: FakeConnectHost(), autoStart: false)
         ..onMessage('input-password', 'Password Required', '', false);
       addTearDown(c.dispose);
       await pumpCard(tester, SenseConnectCardView(controller: c));
-      expect(find.byKey(const Key('sense-layer-minimize')), findsNothing);
+      expect(find.byKey(const Key('sense-layer-minimize')), findsOneWidget);
     });
   });
 

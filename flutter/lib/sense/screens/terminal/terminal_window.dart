@@ -111,6 +111,8 @@ class SenseTerminalTabWindow extends StatelessWidget {
       return SenseAuxWindowFrame(
         title: SenseTerminalStrings.title,
         subject: peer == null ? null : senseAuxPeerLabel(peer),
+        // Sürüm 13 (#180): the selected connection's cards fly into the logo.
+        dismissScope: peer,
         live: key == null ? null : liveFor?.call(key),
         badges: key == null ? const [] : (badgesFor?.call(key) ?? const []),
         tabs: [for (final t in tabs) SenseAuxTab(key: t.key, label: _label(t.key), closable: t.closable)],

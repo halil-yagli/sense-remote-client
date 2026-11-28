@@ -370,11 +370,16 @@ void main() {
       expect(c.waitingImage, isFalse);
     });
 
-    test('lost card has no "x": minimize does nothing', () {
+    // Sürüm 13 (#180): "kopukken × yok" is gone: the lost card flies into the logo too.
+    test('lost card has an "x" too: it minimizes, the reconnect goes on', () {
       seconds(1, host.healthy);
       seconds(10);
       c.onMessage('restarting-show', 'Connecting...', 'Connection in progress.');
       c.minimize();
+      expect(c.minimized, isTrue);
+      expect(c.link.phase, SenseLinkPhase.lost);
+      expect(c.ended, isNull, reason: 'closing the card never ends the connection');
+      c.restoreCard();
       expect(c.minimized, isFalse);
     });
 

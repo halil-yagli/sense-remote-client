@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../common.dart' show globalKey;
+import '../../components/sense_dismiss.dart';
 import '../../tokens/sense_tokens.dart';
 
 abstract final class SenseRecordStrings {
@@ -116,7 +117,8 @@ abstract final class SenseRecordNotice {
         if (wasFailed && (status.state == 'stopped' || status.state == 'empty')) return true;
         if (id.isNotEmpty) statusOf(id).value = status;
         if (status.failed) {
-          showText('${SenseRecordStrings.failed} · ${SenseRecordStrings.failure(status.reason)}');
+          showText('${SenseRecordStrings.failed} · ${SenseRecordStrings.failure(status.reason)}',
+              scope: id.isEmpty ? null : id, error: true);
         } else if (status.state == 'empty') {
           showText('${SenseRecordStrings.empty} · ${SenseRecordStrings.emptyReason}');
         }
@@ -138,27 +140,64 @@ abstract final class SenseRecordNotice {
 
   static void show(String dir, {Future<void> Function(String dir)? open}) {
     final opener = open ?? senseOpenRecordFolder;
-    _insert(SenseRecordNoticeBar(
-      onOpen: () {
-        opener(dir);
-        hide();
-      },
-    ));
+    _insert((close) => SenseRecordNoticeBar(
+          onOpen: () {
+            opener(dir);
+            hide();
+          },
+          onClose: close,
+        ));
   }
 
-  /// A note without a button (failure, empty recording).
-  static void showText(String text) => _insert(SenseRecordNoticeBar(text: text));
+  /// A note without a button (failure, empty recording). Sürüm 13 (#180): a failure closed with
+  /// "×" leaves a red dot on the logo of [scope] for the rest of its time; a click there shows it
+  /// again.
+  static void showText(String text, {String? scope, bool error = false}) =>
+      _insert((close) => SenseRecordNoticeBar(text: text, onClose: close), scope: scope, error: error);
 
-  static void _insert(Widget bar) {
-    final overlay = globalKey.currentState?.overlay;
-    if (overlay == null) return;
+  static const String _kind = 'record';
+  static DateTime? _until;
+
+  static void _insert(Widget Function(VoidCallback close) bar,
+      {String? scope, bool error = false, Duration hold = holdDuration, OverlayState? overlay}) {
+    final o = overlay ?? globalKey.currentState?.overlay;
+    if (o == null) return;
     hide();
-    _entry = OverlayEntry(
-      builder: (_) => Positioned(left: 0, right: 0, bottom: 22, child: Center(child: bar)),
+    if (scope != null) SenseDismissStack.find(scope)?.clear(_kind);
+    _until = DateTime.now().add(hold);
+    late final OverlayEntry entry;
+    void closed() {
+      final left = _until?.difference(DateTime.now()) ?? Duration.zero;
+      if (identical(_entry, entry)) hide();
+      if (!error || scope == null || left <= Duration.zero) return;
+      final stack = SenseDismissStack.of(scope);
+      stack.dismiss(_kind, SenseDismissLevel.err,
+          () => _insert(bar, scope: scope, error: error, hold: left, overlay: o));
+      // The note's own time is the condition: its dot goes when the note would have gone.
+      _dotTimer?.cancel();
+      _dotTimer = Timer(left, () => stack.clear(_kind));
+    }
+
+    entry = OverlayEntry(
+      builder: (_) => Positioned(
+        left: 0,
+        right: 0,
+        bottom: 22,
+        child: Center(child: SenseOneShotFlight(scope: scope, onClose: closed, builder: bar)),
+      ),
     );
-    overlay.insert(_entry!);
-    _timer = Timer(holdDuration, hide);
+    _entry = entry;
+    o.insert(entry);
+    _timer = Timer(hold, hide);
   }
+
+  static Timer? _dotTimer;
+
+  /// Tests: insert into [overlay] instead of the app's.
+  @visibleForTesting
+  static void showTextIn(OverlayState overlay, String text, {String? scope, bool error = false}) =>
+      _insert((close) => SenseRecordNoticeBar(text: text, onClose: close),
+          scope: scope, error: error, overlay: overlay);
 
   static void hide() {
     _timer?.cancel();
@@ -170,10 +209,16 @@ abstract final class SenseRecordNotice {
 
 /// The pill: text and, when [onOpen] is set, the "Klasörü aç" button.
 class SenseRecordNoticeBar extends StatelessWidget {
-  const SenseRecordNoticeBar({super.key, this.onOpen, this.text = SenseRecordStrings.saved});
+  const SenseRecordNoticeBar({super.key, this.onOpen, this.text = SenseRecordStrings.saved, this.onClose});
 
   final VoidCallback? onOpen;
   final String text;
+
+  /// Sürüm 13 (#180): "×" at the end; the note flies into the logo.
+  final VoidCallback? onClose;
+
+  /// `.nx.in` in the pill (smaller than a card's).
+  static const double closeSize = 20;
 
   @override
   Widget build(BuildContext context) {
@@ -211,6 +256,16 @@ class SenseRecordNoticeBar extends StatelessWidget {
                 ),
               ),
             ),
+          if (onClose != null) ...[
+            const SizedBox(width: 6),
+            SenseDismissButton(
+              key: const Key('sense-record-notice-close'),
+              onTap: onClose!,
+              size: closeSize,
+              color: SenseColors.textDim,
+              hover: SenseColors.bg,
+            ),
+          ],
         ]),
       ),
     );

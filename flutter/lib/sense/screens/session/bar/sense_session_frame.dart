@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../components/sense_dismiss.dart' show SenseOneShotFlight, SenseOneShotFlightState;
 import '../../../components/toast.dart';
 import '../../../tokens/sense_tokens.dart';
 import '../data/session_state.dart';
@@ -54,6 +55,9 @@ class _SenseSessionFrameState extends State<SenseSessionFrame> {
   SenseBarController? _own;
   SenseBarController get _menus => widget.menus ?? (_own ??= SenseBarController());
   final Map<SenseBarMenu, GlobalKey> _links = {for (final m in SenseBarMenu.values) m: GlobalKey()};
+
+  // Sürüm 13 (#180): the open list's flight into the logo (Esc flies it away).
+  final GlobalKey<SenseOneShotFlightState> _listFlight = GlobalKey();
   final GlobalKey _area = GlobalKey();
 
   /// Left edge of [m]'s button in the frame, kept so the list stays on screen.
@@ -118,11 +122,18 @@ class _SenseSessionFrameState extends State<SenseSessionFrame> {
         child: SenseFavoritesList(model: fav, maxHeight: maxHeight, onNotify: notify, onClose: _menus.close),
       );
     }
-    return SenseSessionList(
-      key: ValueKey('sense-list-${open.name}'),
-      spec: senseBuildList(open, b),
-      maxHeight: maxHeight,
-      onNotify: notify,
+    // Sürüm 13 (#180): "×" and Esc fly the list into the logo, then it closes.
+    return SenseOneShotFlight(
+      key: _listFlight,
+      onClose: _menus.close,
+      escape: false,
+      builder: (close) => SenseSessionList(
+        key: ValueKey('sense-list-${open.name}'),
+        spec: senseBuildList(open, b),
+        maxHeight: maxHeight,
+        onNotify: notify,
+        onClose: close,
+      ),
     );
   }
 
@@ -142,7 +153,6 @@ class _SenseSessionFrameState extends State<SenseSessionFrame> {
             if (layer != null) layer,
           ]),
           builder: (context, _) {
-            final cardOpen = layer?.infoOpen ?? false;
             final hidden = b?.barHidden ?? false;
             final motion = SenseMotion.toolbarHide;
             final open = _menus.openMenu;
@@ -156,15 +166,17 @@ class _SenseSessionFrameState extends State<SenseSessionFrame> {
                     onDragStart: widget.onDragStart,
                     onDoubleTap: widget.onDoubleTap,
                   );
-            // Esc is taken only while a list or the card is up, so the remote keeps its Esc.
+            // Esc is taken only while a list is up, so the remote keeps its Esc. Sürüm 13 (#180):
+            // the list flies into the logo; the connection card has its own Esc (its flight).
             return CallbackShortcuts(
               bindings: {
-                if (open != null || cardOpen)
+                if (open != null)
                   const SingleActivator(LogicalKeyboardKey.escape): () {
-                    if (_menus.openMenu != null) {
-                      _menus.close();
+                    final f = _listFlight.currentState;
+                    if (f != null) {
+                      f.close();
                     } else {
-                      layer?.closeInfo();
+                      _menus.close();
                     }
                   },
               },

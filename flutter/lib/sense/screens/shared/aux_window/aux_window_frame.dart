@@ -83,7 +83,11 @@ class SenseAuxWindowFrame extends StatelessWidget {
     this.tabMenu,
     this.alwaysShowTabs = false,
     this.actions = const SenseAuxWindowActions(),
+    this.dismissScope,
   });
+
+  /// Sürüm 13 (#180): the connection (tab key) whose cards fly into the title bar's logo.
+  final String? dismissScope;
 
   /// "Uzak dosyalar", "Terminal", "TCP tünel".
   final String title;
@@ -150,7 +154,8 @@ class _TitleBar extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.only(left: 14 + a.leadingInset),
         child: Row(children: [
-          const SenseMark(width: 18, height: 18),
+          // Sürüm 13 (#180): the window's cards fly into this logo (dot, click brings back).
+          SenseDismissLogo(scope: frame.dismissScope, child: const SenseMark(width: 18, height: 18)),
           const SizedBox(width: 10),
           Flexible(
             child: Text.rich(

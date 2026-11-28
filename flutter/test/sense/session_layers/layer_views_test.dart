@@ -183,13 +183,14 @@ void main() {
       expect(find.text('Bağlantı toparlandı · 2 sn iyi kalırsa kapanır'), findsOneWidget);
     });
 
-    testWidgets('x on the weak card calls onMinimize; the lost card has none', (tester) async {
+    testWidgets('x on the weak and the lost card calls onMinimize (#180)', (tester) async {
       var n = 0;
       await _pump(tester, SenseLinkLayer(view: _weak, onEnd: () {}, onMinimize: () => n++));
       await tester.tap(find.byKey(const Key('sense-layer-minimize')));
       expect(n, 1);
       await _pump(tester, SenseLinkLayer(view: _lost, onEnd: () {}, onMinimize: () => n++));
-      expect(find.byKey(const Key('sense-layer-minimize')), findsNothing);
+      await tester.tap(find.byKey(const Key('sense-layer-minimize')));
+      expect(n, 2);
     });
 
     testWidgets('golden c11', (tester) async {
@@ -696,14 +697,14 @@ void main() {
       expect(SenseLayerController.find('p1'), isNull, reason: 'gone with the last layer widget');
     });
 
-    testWidgets('lost card keeps showing and has no x', (tester) async {
+    testWidgets('lost card keeps showing and has an x (#180)', (tester) async {
       await _pump(tester, SenseSessionLayers(id: 'p1', controller: c, listenToInput: false));
       await seconds(tester, 1, host.healthy);
       await seconds(tester, 10);
       expect(SenseSessionHub.onMessage('p1', 'restarting-show', 'Connecting...', 'Connection in progress.'), isTrue);
       await tester.pump();
       expect(find.text(SenseLayerStrings.lostTitle), findsOneWidget);
-      expect(find.byKey(const Key('sense-layer-minimize')), findsNothing);
+      expect(find.byKey(const Key('sense-layer-minimize')), findsOneWidget);
     });
 
     testWidgets('a Host message reaches the card through the hub', (tester) async {

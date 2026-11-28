@@ -15,6 +15,7 @@ import 'layer_strings.dart';
 import 'layer_spec.dart';
 import 'layer_views.dart';
 import 'link_machine.dart';
+import 'session_end.dart' show SenseEndReason;
 
 class SenseSessionLayers extends StatefulWidget {
   const SenseSessionLayers({
@@ -26,7 +27,8 @@ class SenseSessionLayers extends StatefulWidget {
     this.shrinkTo,
   });
 
-  /// Where the weak card shrinks to: the logo area of the bar (window coordinates).
+  /// Where the cards fly to (window coordinates); null = the logo of this window
+  /// ([SenseDismissLogo], Sürüm 13 #180).
   final Offset? shrinkTo;
 
   /// Connection tab key (peer id).
@@ -43,15 +45,7 @@ class SenseSessionLayers extends StatefulWidget {
   State<SenseSessionLayers> createState() => _SenseSessionLayersState();
 }
 
-class _SenseSessionLayersState extends State<SenseSessionLayers>
-    with SingleTickerProviderStateMixin {
-  // 0 = card open, 1 = shrunk into the bar (karar #94, ~250 ms, ease).
-  late final AnimationController _shrink =
-      AnimationController(vsync: this, duration: SenseLinkTiming.shrink);
-  late final Animation<double> _shrinkCurve =
-      CurvedAnimation(parent: _shrink, curve: SenseCurves.ease);
-  bool _wasMinimized = false;
-
+class _SenseSessionLayersState extends State<SenseSessionLayers> {
   final SenseToastController _toast = SenseToastController();
   int _recoveredSeen = 0;
 
@@ -67,9 +61,6 @@ class _SenseSessionLayersState extends State<SenseSessionLayers>
     _recoveredSeen = _c.recoveredSerial;
     _wasEnded = _c.ended != null;
     SenseSessionNotes.status(widget.id).addListener(_repaint);
-    _wasMinimized = _c.minimized;
-    _shrink.value = _wasMinimized ? 1 : 0;
-    _shrink.addListener(_repaint);
     _c.addListener(_changed);
     SenseLayerController.attach(widget.id, _c);
     SenseSessionHub.register(widget.id, _c.onMessage);
@@ -84,12 +75,15 @@ class _SenseSessionLayersState extends State<SenseSessionLayers>
     _c.removeListener(_changed);
     SenseSessionNotes.status(widget.id).removeListener(_repaint);
     SenseLayerController.detach(widget.id, _c);
+    // Sürüm 13 (#180): the connection's layers are gone for good: their dots go with them.
+    if (SenseLayerController.find(widget.id) == null) {
+      SenseDismissStack.find(widget.id)?.sync((k) => !_kinds.contains(k));
+    }
     SenseSessionHub.unregister(widget.id, _c.onMessage);
     if (widget.listenToInput) {
       GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
       HardwareKeyboard.instance.removeHandler(_onKey);
     }
-    _shrink.dispose();
     _toast.dispose();
     super.dispose();
   }
@@ -126,22 +120,51 @@ class _SenseSessionLayersState extends State<SenseSessionLayers>
     if (mounted) setState(() {});
   }
 
-  void _syncShrink() {
-    final now = _c.minimized;
-    if (now == _wasMinimized) return;
-    _wasMinimized = now;
-    final off = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (off) {
-      _shrink.value = now ? 1 : 0;
-    } else if (now) {
-      _shrink.forward();
-    } else {
-      _shrink.reverse();
-    }
+  // ---- Sürüm 13 (#180): "×" on every layer; the dot on the logo while the condition holds ----
+  static const _kinds = {'weak', 'lost', 'ended', 'waiting', 'idle'};
+
+  SenseDismissStack get _stack => SenseDismissStack.of(widget.id);
+
+  void _hideLink() {
+    final lost = _c.link.phase == SenseLinkPhase.lost;
+    _c.minimize();
+    if (!_c.minimized) return;
+    _stack.dismiss(lost ? 'lost' : 'weak', lost ? SenseDismissLevel.err : SenseDismissLevel.warn, _c.restoreCard);
+  }
+
+  void _hideEnded() {
+    final r = _c.ended?.reason;
+    _c.hideEnded();
+    if (!_c.endHidden) return;
+    final mild = r == SenseEndReason.self || r == SenseEndReason.busy;
+    _stack.dismiss('ended', mild ? SenseDismissLevel.warn : SenseDismissLevel.err, _c.showEnded);
+  }
+
+  void _hideWaiting() {
+    _c.hideWaiting();
+    if (_c.waitingHidden) _stack.dismiss('waiting', SenseDismissLevel.warn, _c.showWaiting);
+  }
+
+  void _hideIdle() {
+    _c.hideIdle();
+    if (_c.idleHidden) _stack.dismiss('idle', SenseDismissLevel.warn, _c.showIdle);
+  }
+
+  /// Prototype `disSync`: a closed card whose condition went away (or that opened again from
+  /// somewhere else) loses its dot.
+  void _syncDismissed() {
+    final link = _c.link.phase;
+    final still = <String>{
+      if (_c.minimized) link == SenseLinkPhase.lost ? 'lost' : 'weak',
+      if (_c.endHidden) 'ended',
+      if (_c.waitingHidden) 'waiting',
+      if (_c.idleHidden) 'idle',
+    };
+    SenseDismissStack.find(widget.id)?.sync((k) => !_kinds.contains(k) || still.contains(k));
   }
 
   void _changed() {
-    _syncShrink();
+    _syncDismissed();
     // Sürüm 12 (FO-A4): connected again from the ended card: a new note for the new session.
     final ended = _c.ended != null;
     if (_wasEnded && !ended) {
@@ -174,9 +197,16 @@ class _SenseSessionLayersState extends State<SenseSessionLayers>
     final ended = _c.ended;
     final link = _c.link;
     final idle = _c.idle;
-    Widget Function(double appear)? layer;
+    // Sürüm 13 (#180): every card flies into the logo with "×" / Esc and back from it.
+    Widget Function(double appear, double shrink, Offset to)? layer;
+    String? layerKey;
+    var hidden = false;
+    VoidCallback? hide;
     if (ended != null) {
-      layer = (t) => SenseEndedLayer(
+      layerKey = 'ended';
+      hidden = _c.endHidden;
+      hide = _hideEnded;
+      layer = (t, s, to) => SenseEndedLayer(
             summary: ended,
             backHomeIn: _c.backHomeIn,
             reconnect: _c.reconnectState,
@@ -188,23 +218,40 @@ class _SenseSessionLayersState extends State<SenseSessionLayers>
             noteOpen: _noteOpen,
             onAddNote: SenseSessionNotes.canSend(widget.id) ? _openNote : null,
             onSaveNote: _saveNote,
+            onHide: _hideEnded,
+            shrink: s,
+            shrinkTo: widget.shrinkTo ?? to,
           );
-    } else if (link.layerUp && (_shrink.value < 1 || !_c.minimized)) {
-      final lost = link.phase == SenseLinkPhase.lost;
-      layer = (t) => SenseLinkLayer(
+    } else if (link.layerUp) {
+      // Weak → lost keeps the layer (no second fade); the lost card has its "×" too.
+      layerKey = 'link';
+      hidden = _c.minimized;
+      hide = _hideLink;
+      layer = (t, s, to) => SenseLinkLayer(
             view: link,
             onEnd: _c.endByUser,
-            onMinimize: lost ? null : _c.minimize,
+            onMinimize: _hideLink,
             appear: t,
-            shrink: lost ? 0 : _shrinkCurve.value,
-            shrinkTo: widget.shrinkTo ?? Offset(40, widget.stripTop / 2),
+            shrink: s,
+            shrinkTo: widget.shrinkTo ?? to,
           );
     } else if (_c.waitingImage) {
       // Sürüm 11 (#121): logged in, no picture yet: say so instead of a black screen.
-      layer = (t) => SenseWaitingImageLayer(direct: _c.direct, onEnd: _c.endByUser, appear: t);
+      layerKey = 'waiting';
+      hidden = _c.waitingHidden;
+      hide = _hideWaiting;
+      layer = (t, s, to) => SenseWaitingImageLayer(
+          direct: _c.direct,
+          onEnd: _c.endByUser,
+          appear: t,
+          onClose: _hideWaiting,
+          shrink: s,
+          shrinkTo: widget.shrinkTo ?? to);
     } else if (_c.infoOpen) {
-      // Sürüm 10 (#110): the card opened from the logo area while the link is good.
-      layer = (t) => SenseLinkInfoLayer(
+      // Sürüm 10 (#110): the card opened from the logo area while the link is good. It closes
+      // once (no dot): its own flight ([SenseOneShotFlight]).
+      layerKey = 'info';
+      layer = (t, s, to) => SenseLinkInfoLayer(
           view: link,
           direct: _c.direct,
           serverName: _c.serverName,
@@ -213,6 +260,7 @@ class _SenseSessionLayersState extends State<SenseSessionLayers>
           anchor: Offset(SenseQuickCardLook.left, widget.stripTop + SenseQuickCardLook.below),
           appear: t);
     }
+    final build = layer;
     return SenseToastHost(
       controller: _toast,
       child: Stack(
@@ -222,16 +270,26 @@ class _SenseSessionLayersState extends State<SenseSessionLayers>
               top: widget.stripTop,
               left: 0,
               right: 0,
-              child: SenseIdleStrip(secondsLeft: idle.secondsLeft, onContinue: _c.keepGoing),
+              child: SenseFlyToLogo(
+                key: const ValueKey('sense-fly-idle'),
+                scope: widget.id,
+                hidden: _c.idleHidden,
+                onEscape: _hideIdle,
+                child: SenseIdleStrip(secondsLeft: idle.secondsLeft, onContinue: _c.keepGoing, onClose: _hideIdle),
+              ),
             ),
-          if (layer != null)
+          if (build != null)
             Positioned.fill(
-              // Weak → lost keeps the layer (no second fade); ended fades in anew.
-              child: _FadeIn(
-                  key: ValueKey(ended != null
-                      ? 'ended'
-                      : (link.layerUp ? 'link' : (_c.waitingImage ? 'waiting' : (_c.infoOpen ? 'info' : 'link')))),
-                  builder: layer),
+              child: layerKey == 'info'
+                  ? _FadeIn(key: const ValueKey('info'), builder: (t) => build(t, 0, Offset.zero))
+                  : SenseFlyToLogo(
+                      key: ValueKey('sense-fly-$layerKey'),
+                      scope: widget.id,
+                      hidden: hidden,
+                      onEscape: hide,
+                      builder: (context, s, to) =>
+                          _FadeIn(key: ValueKey(layerKey), builder: (t) => build(t, s, to)),
+                    ),
             ),
         ],
       ),

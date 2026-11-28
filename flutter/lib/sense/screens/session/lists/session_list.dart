@@ -12,6 +12,7 @@ import '../../../components/button.dart';
 import '../../../components/inline_confirm.dart';
 import '../../../components/scrollbar.dart';
 import '../../../components/segment.dart';
+import '../../../components/sense_dismiss.dart' show SenseDismissButton;
 import '../../../components/toggle.dart';
 import '../../../diag_log.dart';
 import '../../../strings/session.dart';
@@ -35,9 +36,13 @@ class SenseSessionList extends StatefulWidget {
     required this.spec,
     this.onNotify,
     this.maxHeight,
+    this.onClose,
   });
 
   final SenseListSpec spec;
+
+  /// Sürüm 13 (#180): "×" in the title row (prototype `menuX`); null = none.
+  final VoidCallback? onClose;
 
   /// Short notification after a choice (T7 toast).
   final ValueChanged<String>? onNotify;
@@ -114,7 +119,7 @@ class _SenseSessionListState extends State<SenseSessionList> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Header(title: spec.title, chip: spec.chip, level: spec.chipLevel),
+          _Header(title: spec.title, chip: spec.chip, level: spec.chipLevel, onClose: widget.onClose),
           Flexible(
             child: SenseScrollbar(
               controller: _scroll,
@@ -132,10 +137,14 @@ class _SenseSessionListState extends State<SenseSessionList> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.title, this.chip, this.level});
+  const _Header({required this.title, this.chip, this.level, this.onClose});
   final String title;
   final String? chip;
   final SenseLevel? level;
+  final VoidCallback? onClose;
+
+  /// `.nx.in` in the title row: 24 px.
+  static const double closeSize = 24;
 
   @override
   Widget build(BuildContext context) {
@@ -151,6 +160,10 @@ class _Header extends StatelessWidget {
               style: SenseTextStyles.of(size: SenseFontSize.popupTitle, weight: SenseFontWeight.bold)),
         ),
         if (chip != null) SenseStateChip(label: chip!, level: level),
+        if (onClose != null) ...[
+          const SizedBox(width: 8),
+          SenseDismissButton(key: const ValueKey('sense-list-close'), onTap: onClose!, size: closeSize),
+        ],
       ]),
     );
   }
