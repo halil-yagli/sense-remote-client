@@ -1,29 +1,23 @@
 // Sense Remote (Sürüm 12, #164, ST 7): the connecting cards of the TCP tunnel window.
+import 'dart:async' show scheduleMicrotask;
+
 import '../session/layers/connect_cards.dart';
 /// Sense Remote (Sürüm 12, #164): the connecting cards of the tunnel window. RustDesk opens
 /// the connection only when a program uses a tunnel, so no "Bağlanılıyor" card at start or on
 /// reconnect; password, 2-step code and error cards still come when a connection is tried.
 class SenseTunnelConnectHost implements SenseConnectHost {
-  SenseTunnelConnectHost(this.inner);
+  SenseTunnelConnectHost(this.inner, {this.id});
 
   final SenseConnectHost inner;
+
+  /// The window's computer (tab key): its card controller is found with it (B-2).
+  final String? id;
 
   @override
   String get peerName => inner.peerName;
 
-  /// Sürüm 13 (B-2): "Yeniden dene" (by hand or automatic) was asked and the card turned to
-  /// "Bağlanılıyor". RustDesk's reconnect does nothing for a tunnel (it connects again when a
-  /// program uses the tunnel), so no answer comes: the next tick takes the card down and the
-  /// rule list is back. Read once, so a later error still reaches its card.
-  bool _released = false;
-
   @override
-  bool get connected {
-    if (inner.connected) return true;
-    if (!_released) return false;
-    _released = false;
-    return true;
-  }
+  bool get connected => inner.connected;
 
   @override
   bool get layerOwnsScreen => true;
@@ -37,23 +31,27 @@ class SenseTunnelConnectHost implements SenseConnectHost {
   @override
   Future<bool> remembered() => inner.remembered();
 
+  /// Sürüm 13 (B-2): "Yeniden dene" (by hand or automatic) turns the card to "Bağlanılıyor",
+  /// but RustDesk's reconnect does nothing for a tunnel (it connects again when a program uses
+  /// the tunnel): no answer would ever take that card down and the rule list stayed covered.
+  /// Right after, the card is put away with the card's own "x" ([SenseConnectController.dismiss],
+  /// #177); the next error still gets its card.
   @override
   void retry() {
     inner.retry();
-    _released = true;
+    final peer = id;
+    if (peer == null) return;
+    scheduleMicrotask(() {
+      final c = SenseConnectCards.find(peer);
+      if (c != null && c.card == SenseConnectCard.connecting) c.dismiss();
+    });
   }
 
   @override
-  void login(String password, bool remember) {
-    _released = false;
-    inner.login(password, remember);
-  }
+  void login(String password, bool remember) => inner.login(password, remember);
 
   @override
-  void send2fa(String code, bool trust) {
-    _released = false;
-    inner.send2fa(code, trust);
-  }
+  void send2fa(String code, bool trust) => inner.send2fa(code, trust);
 
   // Sense Remote (Sürüm 12, KQ): busy / offline card details from the panel.
   @override

@@ -9,12 +9,12 @@ import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
 
 import '../../sense/screens/session/layers/connect_cards.dart'
-    show SenseConnectController, SenseConnectKind, SenseConnectLayer;
+    show SenseConnectCards, SenseConnectKind;
 import '../../sense/screens/session/layers/data/session_bridge.dart'
     show SenseFfiConnectHost;
 import '../../sense/screens/session/layers/data/session_hub.dart';
 import '../../sense/screens/shared/aux_window/aux_label.dart';
-import '../../sense/screens/shared/side_cards.dart';
+import '../../sense/screens/shared/owned_get.dart';
 import '../../sense/screens/tunnel/tunnel_connect.dart';
 import '../../sense/screens/tunnel/tunnel_rules.dart';
 import '../../sense/screens/tunnel/tunnel_view.dart';
@@ -74,9 +74,6 @@ class _PortForwardPageState extends State<PortForwardPage>
   final TextEditingController remotePortController = TextEditingController();
   RxList<_PortForward> pfs = RxList.empty(growable: true);
   late FFI _ffi;
-
-  /// Sense Remote (Sürüm 13, B-1): this page's own card controller (its session's).
-  SenseConnectController? _senseCards;
 
   // Sense Remote (Sürüm 12, ST 7): the Sense TCP tunnel view (not for RDP).
   late final bool _senseOn = senseAuxFrameOn() && !widget.isRDP;
@@ -156,14 +153,14 @@ class _PortForwardPageState extends State<PortForwardPage>
             )),
       ),
       Positioned.fill(
-        // Sürüm 13 (B-1): the controller of this page's session, not the id's.
-        child: SenseConnectLayer(
-            id: widget.id,
-            controller: _senseCards ??= SenseSideCards.open(widget.id,
+        // Sürüm 13 (B-1): the controller of this page's session (its FFI), not the id's.
+        child: SenseConnectCards.attach(widget.id,
+            kind: SenseConnectKind.tunnel,
+            session: _ffi,
+            host: SenseTunnelConnectHost(SenseFfiConnectHost(widget.id, _ffi,
                 kind: SenseConnectKind.tunnel,
-                host: SenseTunnelConnectHost(SenseFfiConnectHost(widget.id, _ffi,
-                    kind: SenseConnectKind.tunnel,
-                    onClose: () => widget.tabController.closeBy(widget.id))))),
+                onClose: () => widget.tabController.closeBy(widget.id)),
+            id: widget.id)),
       ),
     ]);
   }
@@ -172,7 +169,7 @@ class _PortForwardPageState extends State<PortForwardPage>
   void dispose() {
     // Sense Remote (Sürüm 13, B-1): first line; only this page's own records go.
     if (_senseOn) {
-      SenseSideCards.close(widget.id, _senseCards);
+      SenseConnectCards.remove(widget.id, session: _ffi);
       SenseSessionHub.unregister(widget.id, _senseOnMessage);
     }
     _ffi.close();

@@ -10,11 +10,10 @@ import 'terminal_connection_manager.dart';
 import '../../models/platform_model.dart';
 import '../../consts.dart' show kPeerPlatformWindows;
 import '../../sense/screens/session/layers/connect_cards.dart'
-    show SenseConnectController, SenseConnectKind, SenseConnectLayer;
+    show SenseConnectCards, SenseConnectKind;
 import '../../sense/screens/session/layers/data/session_bridge.dart'
     show SenseFfiConnectHost;
 import '../../sense/screens/shared/aux_window/aux_label.dart';
-import '../../sense/screens/shared/side_cards.dart';
 import '../../sense/screens/terminal/terminal_admin.dart';
 import '../../sense/screens/terminal/terminal_view.dart';
 
@@ -89,8 +88,6 @@ class _TerminalPageState extends State<TerminalPage>
   /// This page started the connection: it carries the connecting cards (#164).
   bool _ownsConnection = false;
 
-  /// Sense Remote (Sürüm 13, B-1): the card controller of this page's connection (owner only).
-  SenseConnectController? _senseCards;
   SenseTermAdminController? _admin;
   bool _asking = false;
 
@@ -192,7 +189,7 @@ class _TerminalPageState extends State<TerminalPage>
       final last = TerminalConnectionManager.getTerminalCount(widget.id) <= 1;
       if (current && last) SenseTermAdminEvents.setGranted(widget.id, false);
       // A forgotten connection's page (Sürüm 13 B-4) removes nothing of the newer one.
-      if (!current || last) SenseSideCards.close(widget.id, _senseCards);
+      if (!current || last) SenseConnectCards.remove(widget.id, session: _ffi);
     }
     // Cancel tab state subscription to prevent memory leak
     _tabStateSubscription?.cancel();
@@ -354,14 +351,13 @@ class _TerminalPageState extends State<TerminalPage>
       Positioned.fill(child: body),
       if (_ownsConnection)
         Positioned.fill(
-          // Sürüm 13 (B-1): the controller of this page's connection, not the id's.
-          child: SenseConnectLayer(
-              id: widget.id,
-              controller: _senseCards ??= SenseSideCards.open(widget.id,
+          // Sürüm 13 (B-1): the controller of this page's connection (its FFI), not the id's.
+          child: SenseConnectCards.attach(widget.id,
+              kind: SenseConnectKind.terminal,
+              session: _ffi,
+              host: SenseFfiConnectHost(widget.id, _ffi,
                   kind: SenseConnectKind.terminal,
-                  host: SenseFfiConnectHost(widget.id, _ffi,
-                      kind: SenseConnectKind.terminal,
-                      onClose: widget.onSenseClose))),
+                  onClose: widget.onSenseClose)),
         ),
     ]);
   }

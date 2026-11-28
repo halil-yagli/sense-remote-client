@@ -7,8 +7,7 @@ import 'package:flutter_hbb/desktop/pages/terminal_connection_manager.dart' show
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart' show senseSamePages, senseTabPageSlot;
 import 'package:flutter_hbb/sense/components/focus_return.dart';
 import 'package:flutter_hbb/sense/screens/controller/computers/computers_page.dart' show senseConnectingAfter;
-import 'package:flutter_hbb/sense/screens/session/bar/session_popups.dart'
-    show senseDropSlot, senseForgetSessionState, senseSessionSlot;
+import 'package:flutter_hbb/sense/screens/session/bar/session_popups.dart' show senseForgetSessionState;
 import 'package:flutter_hbb/sense/screens/session/data/frame_rate.dart';
 import 'package:flutter_hbb/sense/screens/session/record_notice.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,12 +38,6 @@ class _PageState extends State<_Page> {
 
   @override
   Widget build(BuildContext context) => const SizedBox.expand();
-}
-
-class _Holder {
-  _Holder(this.session);
-  final Object session;
-  bool disposed = false;
 }
 
 void main() {
@@ -119,7 +112,7 @@ void main() {
     test('the page cleans up first, only its own card controller', () {
       final src = _read('lib/desktop/pages/terminal_page.dart');
       final dispose = src.substring(src.indexOf('  void dispose() {'));
-      expect(dispose.indexOf('SenseSideCards.close(widget.id, _senseCards)'),
+      expect(dispose.indexOf('SenseConnectCards.remove(widget.id, session: _ffi)'),
           lessThan(dispose.indexOf('_tabStateSubscription?.cancel()')));
     });
   });
@@ -129,7 +122,7 @@ void main() {
       test(f, () {
         final src = _read('lib/desktop/pages/$f.dart');
         final dispose = src.substring(src.indexOf('  void dispose() {'));
-        final close = dispose.indexOf('SenseSideCards.close(widget.id, _senseCards)');
+        final close = dispose.indexOf('SenseConnectCards.remove(widget.id, session: _ffi)');
         expect(close, isNonNegative);
         expect(close, lessThan(dispose.indexOf('_ffi.close()') < 0 ? dispose.length : dispose.indexOf('_ffi.close()')));
         expect(src, contains('SenseOwnedGet.put<FFI>('));
@@ -140,32 +133,11 @@ void main() {
   });
 
   group('B-5 session popups belong to one session', () {
-    test('a new session of the same computer gets a new holder; a closing page does not take it back', () {
-      final map = <String, _Holder>{};
-      final dropped = <_Holder>[];
-      final a = Object(), b = Object();
-      _Holder slot(Object session, {bool closed = false}) => senseSessionSlot<_Holder>(map, 'p',
-          same: (h) => identical(h.session, session),
-          requesterClosed: closed,
-          create: () => _Holder(session),
-          drop: (h) => dropped.add(h..disposed = true));
-      final ha = slot(a);
-      expect(slot(a), same(ha));
-      final hb = slot(b);
-      expect(hb.session, same(b));
-      expect(dropped, [ha]);
-      // The old page builds once more with its closed FFI: the new holder stays.
-      expect(slot(a, closed: true), same(hb));
-      // The old page's late remove does not drop the new holder.
-      expect(senseDropSlot<_Holder>(map, 'p', ha, (h) => h.disposed = true), isFalse);
-      expect(map['p'], same(hb));
-      expect(senseDropSlot<_Holder>(map, 'p', hb, (h) => h.disposed = true), isTrue);
-      expect(map, isEmpty);
-    });
-
-    test('the window and the remote page use the session rule', () {
+    test('a new session (FFI) of the same computer gets a new holder; late removes are by holder', () {
       final popups = _read('lib/sense/screens/session/bar/session_popups.dart');
-      expect(popups, contains('same: (h) => identical(h.ffi, ffi)'));
+      expect(popups, contains('static final SenseOwnerRegistry<FFI> _session'));
+      expect(popups, contains('if (cur != null && (ffi.closed || _session.owns(peerId, ffi))) return cur;'));
+      expect(popups, contains('if (cur == null || (holder != null && !identical(cur, holder))) return;'));
       final window = _read('lib/sense/screens/session/sense_remote_window.dart');
       expect(window, contains('if (live != null && !live.ffi.closed) return;'));
       expect(window, contains('senseForgetSessionState(id);'));
@@ -208,27 +180,28 @@ void main() {
   group('B-9 focus comes back', () {
     testWidgets('after the in-place question closes, the terminal has the keys again', (tester) async {
       final terminal = FocusNode(debugLabel: 'terminal');
+      final layer = FocusNode(debugLabel: 'layer');
       addTearDown(terminal.dispose);
-      var asking = true;
+      addTearDown(layer.dispose);
+      var asking = false;
       late StateSetter set;
       await tester.pumpWidget(MaterialApp(
         home: StatefulBuilder(builder: (context, setState) {
           set = setState;
           return Column(children: [
             Focus(focusNode: terminal, child: const SizedBox(width: 10, height: 10)),
-            // The layer that takes the focus (as Vazgeç of the in-place question does).
+            // The layer that takes the focus (Vazgeç of the question, the menu, the note field).
             if (asking)
-              const SenseFocusReturn(child: Focus(autofocus: true, child: SizedBox(width: 10, height: 10))),
+              SenseFocusReturn(child: Focus(focusNode: layer, child: const SizedBox(width: 10, height: 10))),
           ]);
         }),
       ));
-      // The terminal had the focus first; the strip opened over it.
-      set(() => asking = false);
-      await tester.pump();
+      // The terminal had the focus first; the layer opened over it and took the focus.
       terminal.requestFocus();
       await tester.pump();
       set(() => asking = true);
       await tester.pump();
+      layer.requestFocus();
       await tester.pump();
       expect(terminal.hasPrimaryFocus, isFalse, reason: 'the layer took the focus');
       set(() => asking = false);
@@ -240,6 +213,8 @@ void main() {
     testWidgets('a node the person focused meanwhile keeps it', (tester) async {
       final terminal = FocusNode(debugLabel: 'terminal');
       final other = FocusNode(debugLabel: 'other');
+      final layer = FocusNode(debugLabel: 'layer');
+      addTearDown(layer.dispose);
       addTearDown(terminal.dispose);
       addTearDown(other.dispose);
       var open = false;
@@ -250,7 +225,7 @@ void main() {
           return Column(children: [
             Focus(focusNode: terminal, child: const SizedBox(width: 10, height: 10)),
             Focus(focusNode: other, child: const SizedBox(width: 10, height: 10)),
-            if (open) const SenseFocusReturn(child: Focus(autofocus: true, child: SizedBox(width: 10, height: 10))),
+            if (open) SenseFocusReturn(child: Focus(focusNode: layer, child: const SizedBox(width: 10, height: 10))),
           ]);
         }),
       ));
@@ -258,6 +233,7 @@ void main() {
       await tester.pump();
       set(() => open = true);
       await tester.pump();
+      layer.requestFocus();
       await tester.pump();
       other.requestFocus();
       await tester.pump();

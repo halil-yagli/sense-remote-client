@@ -2,14 +2,14 @@
 // terminal, tunnel) belong to the page's own session. For every window kind:
 // "başarısız deneme → Kapat → aynı bilgisayara yeniden aç" and "aynı bilgisayara art arda iki
 // oturum". The page below is built like file_manager_page / terminal_page / port_forward_page:
-// the controller is opened in build (SenseSideCards.open) and closed on the first line of
-// dispose (SenseSideCards.close). A new page replacing the old one at the same place is built
+// the card layer is attached in build with the page's own session (`session:`, its FFI) and
+// removed on the first line of dispose with that session (`SenseConnectCards.remove`). A new page replacing the old one at the same place is built
 // BEFORE the old one is disposed (Flutter's order), the race of the scan (tarama B, B-1).
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/sense/diag_log.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/connect_cards.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/data/session_hub.dart';
-import 'package:flutter_hbb/sense/screens/shared/side_cards.dart';
+import 'package:flutter_hbb/sense/screens/shared/owned_get.dart';
 import 'package:flutter_hbb/sense/screens/tunnel/tunnel_connect.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -20,40 +20,46 @@ const _id = '123456789';
 
 /// A side window page: one session per page object.
 class _SidePage extends StatefulWidget {
-  const _SidePage({super.key, required this.host, required this.kind});
+  const _SidePage({super.key, required this.host, required this.kind, required this.session});
 
   final SenseConnectHost host;
   final SenseConnectKind kind;
+
+  /// The page's FFI stand-in.
+  final Object session;
 
   @override
   State<_SidePage> createState() => _SidePageState();
 }
 
 class _SidePageState extends State<_SidePage> {
-  SenseConnectController? _cards;
-
   @override
   void dispose() {
-    SenseSideCards.close(_id, _cards);
+    SenseConnectCards.remove(_id, session: widget.session);
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => SenseConnectLayer(
-        id: _id,
-        controller: _cards ??= SenseSideCards.open(_id, kind: widget.kind, host: widget.host),
-      );
+  Widget build(BuildContext context) =>
+      SenseConnectCards.attach(_id, kind: widget.kind, session: widget.session, host: widget.host);
 }
 
 /// The window's host as the page builds it (the tunnel wraps it).
 SenseConnectHost _host(FakeConnectHost inner, SenseConnectKind kind) =>
-    kind == SenseConnectKind.tunnel ? SenseTunnelConnectHost(inner) : inner;
+    kind == SenseConnectKind.tunnel ? SenseTunnelConnectHost(inner, id: _id) : inner;
 
+final _sessions = <String, Object>{};
+
+/// Page [key] (a new key = a new page object = a new session).
 Future<void> _page(WidgetTester tester, String key, SenseConnectHost host, SenseConnectKind kind) =>
-    pumpCard(tester, _SidePage(key: ValueKey(key), host: host, kind: kind));
+    pumpCard(tester,
+        _SidePage(key: ValueKey(key), host: host, kind: kind, session: _sessions.putIfAbsent(key, () => Object())));
 
 void main() {
-  setUp(() => senseDiagEventTestSink = (_, __, ___) {});
+  setUp(() {
+    _sessions.clear();
+    senseDiagEventTestSink = (_, __, ___) {};
+  });
   tearDown(() => senseDiagEventTestSink = null);
 
   const kinds = [SenseConnectKind.file, SenseConnectKind.terminal, SenseConnectKind.tunnel];
@@ -87,7 +93,7 @@ void main() {
         }
 
         // The old page's late close does not take the new page's controller.
-        SenseSideCards.close(_id, old);
+        SenseConnectCards.remove(_id, session: _sessions['a']);
         expect(identical(SenseConnectCards.find(_id), now), isTrue);
 
         // Messages reach the new page (its hub record survived the old dispose).
@@ -133,19 +139,19 @@ void main() {
     });
   }
 
-  group('SenseSideCards', () {
-    test('open always gives the asking session a fresh controller; close removes only its own', () {
+  group('SenseConnectCards with the page session', () {
+    test('a new session gets a fresh controller; an old session removes only its own', () {
       final a = FakeConnectHost(), b = FakeConnectHost();
-      final ca = SenseSideCards.open('x', kind: SenseConnectKind.file, host: a);
-      final cb = SenseSideCards.open('x', kind: SenseConnectKind.file, host: b);
+      final sa = Object(), sb = Object();
+      final ca = SenseConnectCards.controllerFor('x', kind: SenseConnectKind.file, host: a, session: sa);
+      final cb = SenseConnectCards.controllerFor('x', kind: SenseConnectKind.file, host: b, session: sb);
       expect(identical(ca, cb), isFalse);
       expect(cb.host, same(b));
-      SenseSideCards.close('x', ca);
+      SenseConnectCards.remove('x', session: sa);
       expect(SenseConnectCards.find('x'), same(cb));
-      SenseSideCards.close('x', null);
-      expect(SenseConnectCards.find('x'), same(cb));
-      SenseSideCards.close('x', cb);
+      SenseConnectCards.remove('x', session: sb);
       expect(SenseConnectCards.find('x'), isNull);
+      ca.dispose();
     });
   });
 
@@ -165,48 +171,49 @@ void main() {
   });
 
   group('B-2 tunnel "Yeniden dene"', () {
-    test('automatic retry: the card goes back to the rule list, a later error still gets its card', () {
+    SenseConnectController tunnel(FakeConnectHost inner) => SenseConnectCards.controllerFor('t',
+        kind: SenseConnectKind.tunnel, host: SenseTunnelConnectHost(inner, id: 't'), session: inner);
+    tearDown(() => SenseConnectCards.remove('t'));
+
+    test('automatic retry: the card goes back to the rule list, a later error still gets its card', () async {
       final inner = FakeConnectHost();
-      final c = SenseConnectController(
-          host: SenseTunnelConnectHost(inner), kind: SenseConnectKind.tunnel, autoStart: false);
+      final c = tunnel(inner);
       expect(c.onMessage('error', 'Connection Error', 'Timeout', true), isTrue);
       expect(c.card, SenseConnectCard.timeout);
       c.tick(); // retryIn 1 → automatic retry
       expect(inner.calls, ['retry']);
-      expect(c.card, SenseConnectCard.connecting);
-      c.tick();
+      await Future<void>.delayed(Duration.zero);
       expect(c.card, isNull, reason: 'RustDesk does not reconnect a tunnel on retry: no endless "Bağlanılıyor"');
+      c.tick();
+      expect(c.card, isNull);
       expect(c.onMessage('error', 'Connection Error', 'Timeout', true), isTrue);
       expect(c.card, SenseConnectCard.timeout);
-      c.dispose();
     });
 
-    test('by hand (offline card): Yeniden dene → list again', () {
+    test('by hand (offline card): Yeniden dene → list again', () async {
       final inner = FakeConnectHost();
-      final c = SenseConnectController(
-          host: SenseTunnelConnectHost(inner), kind: SenseConnectKind.tunnel, autoStart: false);
+      final c = tunnel(inner);
       c.onMessage('error', 'Connection Error', 'Remote desktop is offline', false);
       expect(c.card, SenseConnectCard.offline);
       c.retryNow();
-      expect(c.card, SenseConnectCard.connecting);
-      c.tick();
+      await Future<void>.delayed(Duration.zero);
       expect(c.card, isNull);
-      c.dispose();
+      // The tunnel used again: a password asked still gets its card.
+      expect(c.onMessage('input-password', 'Password Required', '', false), isTrue);
+      expect(c.card, SenseConnectCard.password);
     });
 
-    test('a password sent keeps "Bağlanılıyor" until the tunnel is really up', () {
+    test('a password sent keeps "Bağlanılıyor" until the tunnel is really up', () async {
       final inner = FakeConnectHost();
-      final c = SenseConnectController(
-          host: SenseTunnelConnectHost(inner), kind: SenseConnectKind.tunnel, autoStart: false);
-      c.retryNow();
+      final c = tunnel(inner);
       c.onMessage('input-password', 'Password Required', '', false);
       c.submitPassword('abc');
+      await Future<void>.delayed(Duration.zero);
       c.tick();
       expect(c.card, SenseConnectCard.connecting);
       inner.connected = true;
       c.tick();
       expect(c.card, isNull);
-      c.dispose();
     });
   });
 }

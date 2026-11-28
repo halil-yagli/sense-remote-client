@@ -30,11 +30,11 @@ import '../../common/sense_theme.dart' show senseRoleInstalled;
 import '../../sense/screens/files/files_format.dart' show senseOsName;
 import '../../sense/screens/files/files_view.dart';
 import '../../sense/screens/session/layers/connect_cards.dart'
-    show SenseConnectController, SenseConnectKind, SenseConnectLayer;
+    show SenseConnectCards, SenseConnectKind;
 import '../../sense/screens/session/layers/data/session_bridge.dart'
     show SenseFfiConnectHost;
 import '../../sense/screens/shared/aux_window/aux_label.dart';
-import '../../sense/screens/shared/side_cards.dart';
+import '../../sense/screens/shared/owned_get.dart';
 import '../../sense/tokens/sense_tokens.dart' show SenseColors;
 
 /// status of location bar
@@ -101,9 +101,6 @@ class _FileManagerPageState extends State<FileManagerPage>
 
   late FFI _ffi;
 
-  /// Sense Remote (Sürüm 13, B-1): this page's own card controller (its session's).
-  SenseConnectController? _senseCards;
-
   FileModel get model => _ffi.fileModel;
   JobController get jobController => model.jobController;
 
@@ -147,7 +144,7 @@ class _FileManagerPageState extends State<FileManagerPage>
   void dispose() {
     // Sense Remote (#164, Sürüm 13 B-1): first line: the page's own card controller goes
     // with it (a newer page of the same computer keeps its own).
-    SenseSideCards.close(widget.id, _senseCards);
+    SenseConnectCards.remove(widget.id, session: _ffi);
     final ffi = _ffi;
     model.close().whenComplete(() {
       ffi.close();
@@ -197,14 +194,13 @@ class _FileManagerPageState extends State<FileManagerPage>
             Positioned.fill(child: _senseView()),
             // Sense Remote (#164): connecting / offline / wrong password / busy cards.
             Positioned.fill(
-              // Sürüm 13 (B-1): the controller of this page's session, not the id's.
-              child: SenseConnectLayer(
-                  id: widget.id,
-                  controller: _senseCards ??= SenseSideCards.open(widget.id,
+              // Sürüm 13 (B-1): the controller of this page's session (its FFI), not the id's.
+              child: SenseConnectCards.attach(widget.id,
+                  kind: SenseConnectKind.file,
+                  session: _ffi,
+                  host: SenseFfiConnectHost(widget.id, _ffi,
                       kind: SenseConnectKind.file,
-                      host: SenseFfiConnectHost(widget.id, _ffi,
-                          kind: SenseConnectKind.file,
-                          onClose: () => widget.tabController?.closeBy(widget.id)))),
+                      onClose: () => widget.tabController?.closeBy(widget.id))),
             ),
           ]));
         }

@@ -83,12 +83,11 @@ void main() {
         isTrue,
       );
       expect(
-        // Sürüm 13 (B-1): side windows open their own session's controller (SenseSideCards).
-        RegExp(r'SenseSideCards\.open\(widget\.id,\s*kind: SenseConnectKind\.terminal').hasMatch(_read('lib/desktop/pages/terminal_page.dart')),
+        RegExp(r'SenseConnectCards\.attach\(widget\.id,\s*kind: SenseConnectKind\.terminal').hasMatch(_read('lib/desktop/pages/terminal_page.dart')),
         isTrue,
       );
       expect(
-        RegExp(r'SenseSideCards\.open\(widget\.id,\s*kind: SenseConnectKind\.tunnel').hasMatch(_read('lib/desktop/pages/port_forward_page.dart')),
+        RegExp(r'SenseConnectCards\.attach\(widget\.id,\s*kind: SenseConnectKind\.tunnel').hasMatch(_read('lib/desktop/pages/port_forward_page.dart')),
         isTrue,
       );
     });
@@ -97,7 +96,7 @@ void main() {
       expect(_read('lib/desktop/pages/remote_page.dart'), contains('SenseConnectCards.remove('));
       // Sürüm 13 (B-1): side windows remove only their own controller.
       for (final f in ['terminal_page', 'port_forward_page', 'file_manager_page']) {
-        expect(_read('lib/desktop/pages/$f.dart'), contains('SenseSideCards.close(widget.id, _senseCards)'), reason: f);
+        expect(_read('lib/desktop/pages/$f.dart'), contains('SenseConnectCards.remove(widget.id, session: _ffi)'), reason: f);
       }
     });
 
@@ -105,8 +104,7 @@ void main() {
     // window still opens with the stock "Connecting..." loading box, so a failed login there
     // (offline, wrong password, busy) reaches the stock box instead of a Sense card. The test
     // switches itself on the day the window attaches the card.
-    final filesAttach = _read('lib/desktop/pages/file_manager_page.dart').contains('SenseConnectCards.attach') ||
-        _read('lib/desktop/pages/file_manager_page.dart').contains('SenseSideCards.open');
+    final filesAttach = _read('lib/desktop/pages/file_manager_page.dart').contains('SenseConnectCards.attach');
     test('the file transfer window mounts the card layer (SenseConnectKind.file)', () {
       expect(_read('lib/desktop/pages/file_manager_page.dart'), contains('SenseConnectKind.file'));
       expect(_read('lib/desktop/pages/file_manager_page.dart'), isNot(contains("showLoading(translate('Connecting...')")));

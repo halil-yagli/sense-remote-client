@@ -9,9 +9,9 @@ void main() {
   final src = File('lib/desktop/pages/file_manager_page.dart').readAsStringSync().replaceAll('\r\n', '\n');
 
   test('the window attaches the file card layer and removes it on close', () {
-    // Sürüm 13 (B-1): the page's own controller (SenseSideCards), removed only if still its own.
-    expect(RegExp(r'SenseSideCards\.open\(widget\.id,\s*kind: SenseConnectKind\.file').hasMatch(src), isTrue);
-    expect(src, contains('SenseSideCards.close(widget.id, _senseCards)'));
+    expect(RegExp(r'SenseConnectCards\.attach\(widget\.id,\s*kind: SenseConnectKind\.file,\s*session: _ffi').hasMatch(src), isTrue);
+    // Sürüm 13 (B-1): removed only while its own session still owns the controller.
+    expect(src, contains('SenseConnectCards.remove(widget.id, session: _ffi)'));
   });
 
   test('the stock "Connecting..." box shows only without the Sense window', () {
