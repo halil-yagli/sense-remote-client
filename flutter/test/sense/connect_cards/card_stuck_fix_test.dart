@@ -226,7 +226,7 @@ void main() {
       expect(events.lastWhere((e) => e.$2 == 'card_dismiss').$3['kind'], 'connecting');
       expect(SenseDismissStack.find('s13-x')!.dot, SenseDismissLevel.warn);
       c.showConnecting();
-      expect(c.hidden, isTrue, reason: 'RustDesk's own retry leaves it in the logo');
+      expect(c.hidden, isTrue, reason: "RustDesk's own retry leaves it in the logo");
       // A card that needs an answer still comes.
       c.onMessage('input-password', 'Password Required', '', false);
       expect(c.card, SenseConnectCard.password);
