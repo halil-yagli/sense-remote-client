@@ -89,6 +89,8 @@ class SenseAuxTabWindow extends StatelessWidget {
       return SenseAuxWindowFrame(
         title: title,
         subject: key == null ? null : senseAuxPeerLabel(key),
+        // Sürüm 13 (#180): the selected connection's cards fly into the logo.
+        dismissScope: key,
         live: key == null ? null : liveFor?.call(key),
         badges: key == null ? const [] : (badgesFor?.call(key) ?? const []),
         tabs: [

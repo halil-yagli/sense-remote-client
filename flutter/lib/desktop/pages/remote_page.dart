@@ -32,6 +32,8 @@ import '../../sense/screens/session/layers/connect_cards.dart'
     show SenseConnectCards, SenseConnectKind;
 import '../../sense/screens/session/layers/data/session_bridge.dart'
     show SenseFfiConnectHost;
+import '../../sense/screens/shared/owned_get.dart' show SenseOwnedGet;
+import '../../sense/screens/shared/page_churn.dart' show SenseMountedPages, senseIsTreeChurn;
 import '../widgets/kb_layout_type_chooser.dart';
 import '../widgets/tabbar_widget.dart';
 import 'macos_full_screen_focus_recovery.dart';
@@ -48,7 +50,8 @@ final Map<String, bool> closeSessionOnDispose = {};
 // down while its tab is still in the controller (tree churn) keeps its session; if no page
 // of that id is mounted again after [senseOrphanGrace] the session is an orphan (ghost
 // connection) and is closed.
-final Set<String> _mountedRemotePages = {};
+// Sürüm 13 (#166 review O-1): counted, so an old page of the same id does not hide a new one.
+final SenseMountedPages _mountedRemotePages = SenseMountedPages();
 Duration senseOrphanGrace = const Duration(seconds: 10);
 
 class RemotePage extends StatefulWidget {
@@ -177,7 +180,8 @@ class _RemotePageState extends State<RemotePage>
       _tabStateSubscription =
           widget.tabController?.state.listen(_onMacOSTabStateChanged);
     }
-    Get.put<FFI>(_ffi, tag: widget.id);
+    // Sense Remote (Sürüm 13, #166 review O-1): the new page's FFI replaces an old page's record.
+    SenseOwnedGet.put<FFI>(widget.id, _ffi);
     _ffi.imageModel.addCallbackOnFirstImage((String peerId) {
       _ffi.canvasModel.activateLocalCursor();
       showKBLayoutTypeChooserIfNeeded(
@@ -679,9 +683,12 @@ class _RemotePageState extends State<RemotePage>
     // tab move is only being rebuilt by the tree (not closed): keep the session and its
     // shared state for the next instance instead of deleting them.
     final explicitClose = closeSessionOnDispose.remove(widget.id);
-    final treeChurn = explicitClose == null &&
-        (widget.tabController?.state.value.tabs.any((t) => t.key == widget.id) ??
-            false);
+    // Sense Remote (Sürüm 13, #166 review O-1): the page object, not the tab key: a new page of
+    // the same computer under the same key must not keep this (old) page's session open.
+    final treeChurn = senseIsTreeChurn(
+        explicitClose: explicitClose,
+        tabPages: widget.tabController?.state.value.tabs.map((t) => t.page) ?? const [],
+        page: widget);
     final closeSession = explicitClose ?? !treeChurn;
     _mountedRemotePages.remove(widget.id);
 
@@ -749,10 +756,14 @@ class _RemotePageState extends State<RemotePage>
       });
       return;
     }
-    await Get.delete<FFI>(tag: widget.id);
-    removeSharedStates(widget.id);
-    // Sense Remote: drop the connection window's Sense state (timers, data).
-    SenseRemoteSession.remove(widget.id);
+    // Sense Remote (Sürüm 13, #166 review O-1): a newer page of the same computer may be up
+    // already: its FFI record and shared state stay.
+    SenseOwnedGet.delete<FFI>(widget.id, _ffi);
+    if (!_mountedRemotePages.contains(widget.id)) {
+      removeSharedStates(widget.id);
+      // Sense Remote: drop the connection window's Sense state (timers, data).
+      SenseRemoteSession.remove(widget.id);
+    }
     // Sense Remote: stop the connection layers' timers (O13–O15).
     // Sense Remote (Sürüm 13, #177 B-1): only this page's own (a new page of the same
     // computer may be up already; this clean-up runs after the awaits above).

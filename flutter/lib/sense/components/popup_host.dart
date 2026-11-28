@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 
 import '../diag_log.dart';
 import '../tokens/sense_tokens.dart';
+import 'sense_dismiss.dart' show SenseFlyToLogo;
 import 'popup_shell.dart';
 
 /// Which corner a popup is pinned to.
@@ -111,6 +112,20 @@ class SensePopupHost extends StatefulWidget {
 }
 
 class _SensePopupHostState extends State<SensePopupHost> {
+  // Sürüm 13 (#180): a context inside the open popup's flight (Esc flies it away).
+  BuildContext? _slot;
+
+  void _closeFlying() {
+    final slot = _slot;
+    final c = widget.controller;
+    if (slot == null || !slot.mounted || c.builder == null) {
+      c.close();
+      return;
+    }
+    final id = c.openId;
+    SenseFlyToLogo.flyAway(slot, () => c.close(id));
+  }
+
   @override
   Widget build(BuildContext context) {
     final windowWidth = MediaQuery.maybeSizeOf(context)?.width ?? SenseSizes.windowWidth;
@@ -120,7 +135,7 @@ class _SensePopupHostState extends State<SensePopupHost> {
       child: CallbackShortcuts(
         bindings: {
           if (widget.closeOnEscape)
-            const SingleActivator(LogicalKeyboardKey.escape): () => widget.controller.close(),
+            const SingleActivator(LogicalKeyboardKey.escape): _closeFlying,
         },
         child: LayoutBuilder(builder: (context, constraints) {
           return Stack(fit: StackFit.expand, children: [
@@ -146,9 +161,15 @@ class _SensePopupHostState extends State<SensePopupHost> {
                     constraints: BoxConstraints(maxHeight: maxHeight),
                     child: KeyedSubtree(
                       key: ValueKey('sense-popup-${c.openId}-${c.generation}'),
-                      child: _PopupDirection(
-                        from: top ? SensePopupFrom.top : SensePopupFrom.bottom,
-                        child: Builder(builder: builder),
+                      // Sürüm 13 (#180): "×" and Esc fly the popup into the logo, then it closes.
+                      child: SenseFlyToLogo(
+                        child: Builder(builder: (context) {
+                          _slot = context;
+                          return _PopupDirection(
+                            from: top ? SensePopupFrom.top : SensePopupFrom.bottom,
+                            child: Builder(builder: builder),
+                          );
+                        }),
                       ),
                     ),
                   ),

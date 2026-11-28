@@ -10,6 +10,12 @@ abstract final class SenseCommonStrings {
   static const String minimize = 'Küçült';
   static const String expand = 'Aç';
 
+  /// Sürüm 13 (#180): "×" of every card, popup and notice (prototype `.nx` title).
+  static const String closeToLogo = 'Kapat (sol üstteki logoya küçülür) · Esc';
+
+  /// Sürüm 13 (#180): the logo while a closed warning waits there (click opens it again).
+  static const String reopenFromLogo = 'Kapatılan kartı yeniden aç';
+
   // In-place second step (T7).
   static const String cancel = 'Vazgeç';
 

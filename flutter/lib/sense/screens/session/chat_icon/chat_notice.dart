@@ -29,7 +29,11 @@ class SenseChatNotice extends StatelessWidget {
     required this.computer,
     required this.line,
     required this.onTap,
+    this.onClose,
   });
+
+  /// Sürüm 13 (#180): "×" in the top right; the notice flies into the logo.
+  final VoidCallback? onClose;
 
   /// Name of the remote computer ("Giriş Salonu PC-2").
   final String computer;
@@ -40,6 +44,19 @@ class SenseChatNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final card = _card();
+    if (onClose == null) return card;
+    return Stack(children: [
+      card,
+      Positioned(
+        top: SenseDismissLook.closeInset,
+        right: SenseDismissLook.closeInset,
+        child: SenseDismissButton(key: const Key('sense-chat-notice-close'), onTap: onClose!),
+      ),
+    ]);
+  }
+
+  Widget _card() {
     return SenseInteractive(
       key: const Key('sense-chat-notice'),
       onTap: onTap,

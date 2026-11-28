@@ -79,10 +79,10 @@ class SenseLayerCard extends StatelessWidget {
 
   final List<Widget> children;
 
-  /// Tooltip of the "x"; default: the weak card's "Kapat (durum alanına küçülür)".
+  /// Tooltip of the "x"; default "Kapat (sol üstteki logoya küçülür) · Esc" (#180).
   final String? closeLabel;
 
-  /// "x" in the top right corner (weak card only, karar #94); null = none.
+  /// "x" in the top right corner (Sürüm 13, #180: every card); null = none.
   final VoidCallback? onClose;
 
   @override
@@ -119,20 +119,11 @@ class SenseLayerCard extends StatelessWidget {
         Positioned(
           top: SenseLayerLook.closeInset,
           right: SenseLayerLook.closeInset,
-          child: SenseInteractive(
+          // Sürüm 13 (#180): the one "×" of every card (components/sense_dismiss.dart).
+          child: SenseDismissButton(
             key: const Key('sense-layer-minimize'),
-            onTap: onClose,
-            semanticLabel: closeLabel ?? SenseLayerStrings.minimize,
-            tooltip: closeLabel ?? SenseLayerStrings.minimize,
-            builder: (context, s) => SizedBox(
-              width: SenseLayerLook.closeSize,
-              height: SenseLayerLook.closeSize,
-              child: Center(
-                child: SenseGlyph(SenseGlyphKind.cross,
-                    size: SenseFontSize.body,
-                    color: s.hovered ? SenseColors.text : SenseColors.textMuted),
-              ),
-            ),
+            onTap: onClose!,
+            tooltip: closeLabel ?? SenseCommonStrings.closeToLogo,
           ),
         ),
       ],
@@ -232,7 +223,7 @@ class SenseLinkLayer extends StatelessWidget {
   final SenseLinkView view;
   final VoidCallback onEnd;
 
-  /// "x": only while the link is not lost (karar #94).
+  /// "x" (karar #94; Sürüm 13, #180: the lost card has one too).
   final VoidCallback? onMinimize;
   final double appear;
   final double shrink;
@@ -296,7 +287,7 @@ class SenseLinkLayer extends StatelessWidget {
       appear: appear,
       shrink: shrink,
       shrinkTo: shrinkTo,
-      child: SenseLayerCard(onClose: lost ? null : onMinimize, children: [
+      child: SenseLayerCard(onClose: onMinimize, children: [
         _logo(breathe: true),
         _title(lost ? SenseLayerStrings.lostTitle : SenseLayerStrings.weakTitle,
             lost ? SenseColors.dangerText : SenseColors.warn),
@@ -479,12 +470,29 @@ class SenseLinkInfoLayer extends StatelessWidget {
         top: anchor.dy,
         child: Opacity(
           opacity: appear,
-          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () {}, child: card),
+          // Sürüm 13 (#180): "×" and Esc fly the card into the logo, then it closes.
+          child: SenseOneShotFlight(
+            onClose: onClose,
+            builder: (close) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {},
+              child: Stack(children: [
+                card,
+                Positioned(
+                  top: SenseLayerLook.closeInset,
+                  right: SenseLayerLook.closeInset,
+                  child: SenseDismissButton(
+                      key: const Key('sense-layer-info-close'), onTap: close, size: SenseLayerLook.closeSize),
+                ),
+              ]),
+            ),
+          ),
         ),
       ),
     ]);
   }
 }
+
 
 /// Sürüm 11 (#121): logged in, no picture yet — the O13 card's look with the connection type
 /// and "Bağlantıyı bitir", instead of a black screen.
@@ -494,12 +502,20 @@ class SenseWaitingImageLayer extends StatelessWidget {
     required this.direct,
     required this.onEnd,
     this.appear = 1,
+    this.onClose,
+    this.shrink = 0,
+    this.shrinkTo = Offset.zero,
   });
 
   /// true = direct, false = relay, null = not known yet.
   final bool? direct;
   final VoidCallback onEnd;
   final double appear;
+
+  /// Sürüm 13 (#180): "×" — the card flies into the logo, the connection stays.
+  final VoidCallback? onClose;
+  final double shrink;
+  final Offset shrinkTo;
 
   @override
   Widget build(BuildContext context) {
@@ -513,7 +529,9 @@ class SenseWaitingImageLayer extends StatelessWidget {
       blur: SenseLayerLook.weakBlur,
       brightness: SenseLayerLook.weakBrightness,
       appear: appear,
-      child: SenseLayerCard(children: [
+      shrink: shrink,
+      shrinkTo: shrinkTo,
+      child: SenseLayerCard(onClose: onClose, children: [
         _logo(breathe: true),
         _title(SenseLayerStrings.waitingTitle, SenseColors.text),
         _sub(path),
@@ -554,9 +572,17 @@ class SenseEndedLayer extends StatelessWidget {
     this.noteOpen = false,
     this.onAddNote,
     this.onSaveNote,
+    this.onHide,
+    this.shrink = 0,
+    this.shrinkTo = Offset.zero,
   });
 
   final double appear;
+
+  /// Sürüm 13 (#180): "×" — the card flies into the logo, the count back home waits.
+  final VoidCallback? onHide;
+  final double shrink;
+  final Offset shrinkTo;
 
   /// Sürüm 11 (O7): the last "Yeniden bağlan" got no answer.
   final bool failed;
@@ -632,7 +658,9 @@ class SenseEndedLayer extends StatelessWidget {
       blur: SenseLayerLook.weakBlur,
       brightness: SenseLayerLook.weakBrightness,
       appear: appear,
-      child: SenseLayerCard(children: [
+      shrink: shrink,
+      shrinkTo: shrinkTo,
+      child: SenseLayerCard(onClose: onHide, children: [
         _logo(breathe: false, opacity: SenseLayerLook.endLogoOpacity),
         _title(SenseLayerStrings.endedTitle, SenseColors.text),
         _sub(summary.reasonText),
@@ -726,10 +754,13 @@ class _EndNoteFieldState extends State<_EndNoteField> {
 /// O15 — the orange strip under the top bar, content on the left (the Sense island
 /// sits in the middle of the bar edge).
 class SenseIdleStrip extends StatelessWidget {
-  const SenseIdleStrip({super.key, required this.secondsLeft, required this.onContinue});
+  const SenseIdleStrip({super.key, required this.secondsLeft, required this.onContinue, this.onClose});
 
   final int secondsLeft;
   final VoidCallback onContinue;
+
+  /// Sürüm 13 (#180): "×" at the right end — the strip flies into the logo, the count goes on.
+  final VoidCallback? onClose;
 
   static Color get textColor =>
       Color.lerp(SenseColors.warn, SenseColors.text, SenseLayerLook.idleTextLighten)!;
@@ -775,6 +806,10 @@ class SenseIdleStrip extends StatelessWidget {
             size: SenseButtonSize.small,
             onPressed: onContinue,
           ),
+          if (onClose != null) ...[
+            const Spacer(),
+            SenseDismissButton(key: const Key('sense-idle-close'), onTap: onClose!),
+          ],
         ],
       ),
     );

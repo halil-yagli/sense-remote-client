@@ -28,6 +28,7 @@ import '../../../../common/widgets/toolbar.dart'
 import '../../../../consts.dart';
 import '../../../diag_log.dart';
 import '../../../components/popup_host.dart' show SensePopupHost;
+import '../../../components/sense_dismiss.dart' show SenseDismissStack;
 import '../../../strings/terminal.dart' show SenseTerminalStrings;
 import '../../terminal/terminal_admin.dart' show senseRequestAdminTerminal;
 import '../bar/session_popups.dart' show SenseSessionPopups;
@@ -446,7 +447,12 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
     }
   }
 
-  void _openLinkCard() => SenseLayerController.find(ffi.id)?.openCard();
+  // Sürüm 13 (#180): a card closed into the logo comes back first (prototype `#qual`: `popBack`).
+  void _openLinkCard() {
+    final closed = SenseDismissStack.find(ffi.id);
+    if (closed != null && closed.restoreLast()) return;
+    SenseLayerController.find(ffi.id)?.openCard();
+  }
 
   @override
   Future<void> refresh() async {

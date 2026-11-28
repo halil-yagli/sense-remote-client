@@ -110,6 +110,7 @@ class _SenseCameraTabFrameState extends State<SenseCameraTabFrame> {
       return Column(children: [
         SenseCameraBar(
           state: state,
+          scope: ffi?.id,
           onPick: ffi == null
               ? null
               : (i) {

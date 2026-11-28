@@ -59,11 +59,16 @@ void main() {
       expect(find.byType(SenseStatusBox), findsOneWidget);
       await tester.tap(find.byKey(const Key('elevate')));
       expect(calls, ['elevate']);
+      // Sürüm 13 (#180): Esc and "×" fly the dialog into the logo first, then cancel.
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect(calls, ['elevate', 'cancel', 'submit']);
       await tester.tap(find.byKey(const Key('sense-popup-close')));
+      await tester.pump(const Duration(milliseconds: 300));
       expect(calls.last, 'cancel');
+      await tester.pump();
     });
 
     testWidgets('choices: the tapped row is chosen', (tester) async {

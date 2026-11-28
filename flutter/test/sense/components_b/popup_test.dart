@@ -193,7 +193,9 @@ void main() {
       c.open('status', (_) => pane('Bilgisayar durumu'));
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      // Sürüm 13 (#180): the popup flies into the logo (~250 ms), then closes.
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(c.isOpen, isFalse);
     });
 

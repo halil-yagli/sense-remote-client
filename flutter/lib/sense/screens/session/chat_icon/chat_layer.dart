@@ -215,6 +215,11 @@ class SenseChatLayerState extends State<SenseChatLayer> {
     if (_noticeVisible && mounted) setState(() => _noticeVisible = false);
   }
 
+  void _closeNotice() {
+    _hideNotice();
+    if (mounted) setState(() => _notice = null);
+  }
+
   void _noticeTap() {
     widget.onBringToFront?.call();
     _hideNotice();
@@ -270,10 +275,15 @@ class SenseChatLayerState extends State<SenseChatLayer> {
             bottom: SenseChatLayerSize.noticeInset + SenseSizes.chatIcon,
             child: SenseChatNoticeSlide(
               visible: _noticeVisible,
-              child: SenseChatNotice(
-                computer: widget.computerName,
-                line: _notice!.text,
-                onTap: _noticeTap,
+              // Sürüm 13 (#180): "×" / Esc fly the notice into the logo; it is gone then.
+              child: SenseOneShotFlight(
+                onClose: _closeNotice,
+                builder: (close) => SenseChatNotice(
+                  computer: widget.computerName,
+                  line: _notice!.text,
+                  onTap: _noticeTap,
+                  onClose: close,
+                ),
               ),
             ),
           ),

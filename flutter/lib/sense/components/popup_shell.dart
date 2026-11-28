@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 
 import '../strings/common.dart';
 import '../tokens/sense_tokens.dart';
+import 'sense_dismiss.dart' show SenseFlyToLogo;
 import 'popup_host.dart' show sensePopupFromOf;
 
 /// Where the popup grows from: the top ones slide down, the chat slides up.
@@ -306,7 +307,8 @@ class _Header extends StatelessWidget {
             key: const Key('sense-popup-close'),
             glyph: '×',
             tooltip: SenseCommonStrings.close,
-            onPressed: onClose!,
+            // Sürüm 13 (#180): inside a host (or a dialog) the popup flies into the logo first.
+            onPressed: () => SenseFlyToLogo.flyAway(context, onClose!),
           ),
         ],
       ]),

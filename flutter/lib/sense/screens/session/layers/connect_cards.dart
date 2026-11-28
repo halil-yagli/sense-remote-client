@@ -26,7 +26,6 @@ import 'layer_spec.dart';
 import '../../tunnel/tunnel_connect.dart' show SenseTunnelConnectHost;
 import 'data/owner_registry.dart';
 import 'data/session_bridge.dart' show SenseFfiConnectHost;
-import 'layer_strings.dart' show SenseLayerStrings;
 import 'layer_views.dart' show SenseLayerCard, SenseLayerVeil;
 
 /// What the window connects for.
@@ -228,9 +227,19 @@ class SenseConnectController extends ChangeNotifier {
   bool _flowing = false;
   Timer? _safety;
 
-  // Sürüm 13 (#177): "x" took the card down; "Bağlanılıyor" does not come back by itself until a
-  // new card or the session is up.
-  bool _dismissed = false;
+  // Sürüm 13 (#177, #180): "×" / Esc flew the card into the window's logo. The card stays (a dot
+  // on the logo, a click there brings it back); "Bağlanılıyor" and the Host's accept stay there
+  // through RustDesk's own retries, a card that needs an answer comes out again.
+  bool _hidden = false;
+
+  /// Sürüm 13 (#180): the connection id whose logo the card flies to ([SenseDismissStack]).
+  String? scope;
+
+  // #166 review O-3: the kind the user closed; the same kind again stays in the logo.
+  SenseConnectCard? _closedCard;
+
+  // #166 review K-1: a waiting card set while the old session still read as connected.
+  bool _staleConnected = false;
 
   // Sürüm 13 (#177): ticks left while "Yeniden dene" stays disabled after a press.
   int _retryHold = 0;
@@ -290,8 +299,8 @@ class SenseConnectController extends ChangeNotifier {
     _step = host.step;
     if (_retryHold > 0) _retryHold--;
     final c = _card;
-    if (host.connected) _dismissed = false;
-    if (_waiting(c) && host.connected) {
+    if (!host.connected) _staleConnected = false;
+    if (_waiting(c) && host.connected && !_staleConnected) {
       _set(null, why: 'connected');
       _loginSent = false;
       _backoff = 1;
@@ -311,7 +320,7 @@ class SenseConnectController extends ChangeNotifier {
 
   /// "Bağlanılıyor" (page start, RustDesk's reconnect).
   void showConnecting() {
-    if (host.layerOwnsScreen || _dismissed) return;
+    if (host.layerOwnsScreen) return;
     _retryIn = null;
     _set(SenseConnectCard.connecting);
   }
@@ -328,7 +337,6 @@ class SenseConnectController extends ChangeNotifier {
         card == SenseConnectCard.waitingAccept;
     if (host.connected && !loginCard) return false;
     _loginSent = false;
-    _dismissed = false;
     busySince = card == SenseConnectCard.busy ? senseBusySinceOf(text) : null;
     if (card == SenseConnectCard.busy || card == SenseConnectCard.offline) _loadPanel();
     final retryable = hasRetry &&
@@ -380,21 +388,65 @@ class SenseConnectController extends ChangeNotifier {
     if (!auto) _backoff = 1;
     _retryIn = null;
     if (!auto) _retryHold = SenseLinkTiming.retryLockTicks;
-    _dismissed = false;
+    // A press shows the card again; RustDesk's own retry leaves a closed card in the logo.
+    if (!auto) _unhide();
     host.retry();
     _set(SenseConnectCard.connecting);
   }
 
-  /// Sürüm 13 (#177): the "Bağlanılıyor" cards have an "x" ([dismissible]); it takes the card
-  /// down and leaves the connection as it is. One place for every card (#180's shrink to the
-  /// logo comes here).
-  bool get dismissible => _waiting(_card);
+  /// Sürüm 13 (#177, #180): every card has an "×" ([dismiss]); it flies the card into the logo
+  /// and leaves the connection as it is.
+  bool get dismissible => _card != null;
 
+  /// The card sits in the logo ([dismiss]).
+  bool get hidden => _hidden && _card != null;
+
+  /// Dot colour of a closed card: red for an error, orange otherwise (prototype `data-lvl`).
+  static SenseDismissLevel levelOf(SenseConnectCard c) => switch (c) {
+        SenseConnectCard.passwordWrong ||
+        SenseConnectCard.otpWrong ||
+        SenseConnectCard.denied ||
+        SenseConnectCard.noPermission ||
+        SenseConnectCard.timeout ||
+        SenseConnectCard.network ||
+        SenseConnectCard.failed =>
+          SenseDismissLevel.err,
+        _ => SenseDismissLevel.warn,
+      };
+
+  /// "×" / Esc: the card flies into the logo (`ui/card_dismiss`). Nothing is closed or cancelled.
   void dismiss() {
+    final c = _card;
+    if (c == null || _hidden) return;
+    _hidden = true;
+    _closedCard = c;
+    final id = scope;
+    if (id != null) SenseDismissStack.of(id).dismiss(senseConnectCardName(c), levelOf(c), restore);
+    _notify();
+  }
+
+  /// The card goes away for good (no dot): the tunnel's "Bağlanılıyor" after its retry, which
+  /// RustDesk does not reconnect (`ui/card_hide why=user`).
+  void putAway() {
     if (_card == null) return;
-    _dismissed = true;
     _retryIn = null;
     _set(null, why: 'user');
+  }
+
+  /// A click on the logo: the card comes back (reverse flight).
+  void restore() {
+    if (!_hidden) return;
+    _hidden = false;
+    _closedCard = null;
+    _notify();
+  }
+
+  void _unhide() {
+    if (!_hidden) return;
+    _hidden = false;
+    _closedCard = null;
+    final c = _card, id = scope;
+    if (c != null && id != null) SenseDismissStack.find(id)?.clear(senseConnectCardName(c));
   }
 
   /// Sürüm 13 (#177): the window's picture is flowing (peer info and the first picture came).
@@ -403,6 +455,8 @@ class SenseConnectController extends ChangeNotifier {
   void setFlowing(bool flowing) {
     if (_disposed || flowing == _flowing) return;
     _flowing = flowing;
+    // The picture stopped: the next "flowing" is the new session's (K-1).
+    if (!flowing) _staleConnected = false;
     _armSafety();
   }
 
@@ -419,7 +473,8 @@ class SenseConnectController extends ChangeNotifier {
     _safety = Timer(SenseLinkTiming.cardStuck, () {
       _safety = null;
       final c = _card;
-      if (_disposed || !_flowing || !_waiting(c)) return;
+      // K-1: only when the picture really flows (not the old session's flag while reconnecting).
+      if (_disposed || !_flowing || !_waiting(c) || _staleConnected) return;
       senseUiEvent('card_stuck', {
         'kind': senseConnectCardName(c!),
         'ms': _shown.elapsedMilliseconds,
@@ -457,6 +512,25 @@ class SenseConnectController extends ChangeNotifier {
 
   void _set(SenseConnectCard? c, {String why = 'other'}) {
     final was = _card;
+    // Sürüm 13 (#180): a closed card. Gone → its dot goes. Replaced by "Bağlanılıyor" (RustDesk's
+    // own retry) or by the same kind the user closed (the retry failed the same way, #166 review
+    // O-3) → it stays in the logo, only the dot follows. Any other kind (a password or code
+    // asked, the Host's accept, another error) comes out.
+    if (_hidden && c != was) {
+      final stack = scope == null ? null : SenseDismissStack.find(scope!);
+      if (was != null) stack?.clear(senseConnectCardName(was));
+      if (c != null && (c == SenseConnectCard.connecting || c == _closedCard)) {
+        stack?.retag(senseConnectCardName(c), levelOf(c), restore);
+      } else {
+        _hidden = false;
+        _closedCard = null;
+      }
+    }
+    if (c == null) _closedCard = null;
+    // #166 review K-1: "Kabul bekleniyor" while reconnecting comes with the old session still
+    // marked connected: it is not taken down for that (nor by the safety) until the session was
+    // seen down once or the picture really flows again.
+    if (c != was) _staleConnected = c == SenseConnectCard.waitingAccept && host.connected;
     _card = c;
     if (c != null && c != was) {
       senseUiEvent('card', {'kind': senseConnectCardName(c), 'win': kind.name, 'ctl': serial});
@@ -527,12 +601,15 @@ abstract final class SenseConnectCards {
     final old = _byId[id];
     if (old != null && !old._disposed && (owner == null || _session.owns(id, owner) || _session[id] == null)) {
       old.host = host;
+      old.scope ??= id;
       if (owner != null) _session.put(id, owner);
       return old;
     }
     // The old controller (another session) is left to its own page: that page stops its tick
     // and removes only what it owns ([remove] with its session).
-    final c = SenseConnectController(host: host, kind: kind, autoStart: false)..showConnecting();
+    final c = SenseConnectController(host: host, kind: kind, autoStart: false)
+      ..scope = id
+      ..showConnecting();
     _byId[id] = c;
     if (owner != null) {
       _session.put(id, owner);
@@ -556,7 +633,11 @@ abstract final class SenseConnectCards {
   static void remove(String id, {Object? session}) {
     if (session != null && _session[id] != null && !_session.owns(id, session)) return;
     _session.drop(id);
-    _byId.remove(id)?.dispose();
+    final c = _byId.remove(id);
+    // Sürüm 13 (#180): a card closed into the logo goes with its page (no dot left behind).
+    final card = c?.card;
+    if (c != null && c.hidden && card != null) SenseDismissStack.find(id)?.clear(senseConnectCardName(card));
+    c?.dispose();
   }
 
   /// A stock RustDesk box is about to show instead of a Sense card: counted and recorded.
@@ -586,6 +667,7 @@ class _SenseConnectLayerState extends State<SenseConnectLayer> {
   @override
   void initState() {
     super.initState();
+    _c.scope ??= widget.id;
     _c.addListener(_changed);
     _c.start();
     SenseSessionHub.registerConnect(widget.id, _c.onMessage, onConnecting: _c.showConnecting);
@@ -599,6 +681,7 @@ class _SenseConnectLayerState extends State<SenseConnectLayer> {
       old.controller.removeListener(_changed);
       old.controller.stop();
       SenseSessionHub.unregisterConnect(old.id, old.controller.onMessage);
+      _c.scope ??= widget.id;
       _c.addListener(_changed);
       _c.start();
       SenseSessionHub.registerConnect(widget.id, _c.onMessage, onConnecting: _c.showConnecting);
@@ -622,7 +705,15 @@ class _SenseConnectLayerState extends State<SenseConnectLayer> {
   Widget build(BuildContext context) {
     final card = _c.card;
     if (card == null) return const SizedBox.shrink();
-    return SenseConnectCardView(key: ValueKey('sense-connect-${senseConnectCardName(card)}'), controller: _c);
+    // Sürüm 13 (#180): "×" / Esc fly the card into the window's logo; a click there brings it back.
+    return SenseFlyToLogo(
+      key: const ValueKey('sense-connect-flight'),
+      scope: _c.scope ?? widget.id,
+      hidden: _c.hidden,
+      onEscape: _c.dismiss,
+      builder: (context, s, to) => SenseConnectCardView(
+          key: ValueKey('sense-connect-${senseConnectCardName(card)}'), controller: _c, shrink: s, shrinkTo: to),
+    );
   }
 }
 
@@ -641,10 +732,15 @@ abstract final class SenseConnectLook {
 
 /// One card on its veil. Stateful for the field.
 class SenseConnectCardView extends StatefulWidget {
-  const SenseConnectCardView({super.key, required this.controller, this.appear = 1});
+  const SenseConnectCardView(
+      {super.key, required this.controller, this.appear = 1, this.shrink = 0, this.shrinkTo = Offset.zero});
 
   final SenseConnectController controller;
   final double appear;
+
+  /// Sürüm 13 (#180): 0..1 while the card flies into the logo at [shrinkTo].
+  final double shrink;
+  final Offset shrinkTo;
 
   @override
   State<SenseConnectCardView> createState() => _SenseConnectCardViewState();
@@ -832,10 +928,11 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
       blur: SenseLayerLook.weakBlur,
       brightness: SenseLayerLook.weakBrightness,
       appear: widget.appear,
-      // Sürüm 13 (#177): "x" takes the card down, the connection stays.
+      shrink: widget.shrink,
+      shrinkTo: widget.shrinkTo,
+      // Sürüm 13 (#177, #180): "×" on every card flies it into the logo; the connection stays.
       child: SenseLayerCard(
           onClose: _c.dismissible ? _c.dismiss : null,
-          closeLabel: SenseLayerStrings.hideCard,
           children: [
         breathe ? SenseBreathe(spec: SenseMotion.breathe, child: mark) : mark,
         SizedBox(

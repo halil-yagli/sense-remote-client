@@ -21,6 +21,7 @@ import '../tokens/theme.dart';
 import 'button.dart';
 import 'glyph.dart';
 import 'popup_shell.dart';
+import 'sense_dismiss.dart' show SenseDismissButton, SenseFlyToLogo, SenseOneShotFlight;
 import 'status_box.dart';
 import 'toast.dart';
 
@@ -145,18 +146,24 @@ class SenseDialog extends StatelessWidget {
       body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: body),
       footer: footer,
     );
-    return CallbackShortcuts(
-      bindings: {
-        if (onCancel != null) const SingleActivator(LogicalKeyboardKey.escape): onCancel!,
-        if (onSubmit != null) const SingleActivator(LogicalKeyboardKey.enter): onSubmit!,
-        if (onSubmit != null) const SingleActivator(LogicalKeyboardKey.numpadEnter): onSubmit!,
-      },
-      child: Focus(
-        autofocus: true,
-        child: ConstrainedBox(
-          key: const Key('sense-dialog'),
-          constraints: BoxConstraints(maxWidth: width, minWidth: width),
-          child: shell,
+    // Sürüm 13 (#180): "×" and Esc fly the dialog into the logo, then [onCancel] runs.
+    return SenseFlyToLogo(
+      child: Builder(
+        builder: (context) => CallbackShortcuts(
+          bindings: {
+            if (onCancel != null)
+              const SingleActivator(LogicalKeyboardKey.escape): () => SenseFlyToLogo.flyAway(context, onCancel!),
+            if (onSubmit != null) const SingleActivator(LogicalKeyboardKey.enter): onSubmit!,
+            if (onSubmit != null) const SingleActivator(LogicalKeyboardKey.numpadEnter): onSubmit!,
+          },
+          child: Focus(
+            autofocus: true,
+            child: ConstrainedBox(
+              key: const Key('sense-dialog'),
+              constraints: BoxConstraints(maxWidth: width, minWidth: width),
+              child: shell,
+            ),
+          ),
         ),
       ),
     );
@@ -325,7 +332,10 @@ class SenseDialogChoices extends StatelessWidget {
 
 /// Top notice with one button (`.recnote`): "Bu bilgisayara kaydedildi · Klasörü aç".
 class SenseNotice extends StatelessWidget {
-  const SenseNotice({super.key, required this.text, this.level, this.actionLabel, this.onAction});
+  const SenseNotice({super.key, required this.text, this.level, this.actionLabel, this.onAction, this.onClose});
+
+  /// Sürüm 13 (#180): "×" at the end; the notice flies into the logo.
+  final VoidCallback? onClose;
 
   final String text;
 
@@ -335,6 +345,9 @@ class SenseNotice extends StatelessWidget {
   final VoidCallback? onAction;
 
   static const double top = 54;
+
+  /// `.nx.in` in the notice row.
+  static const double closeSize = 24;
   static const Duration hold = Duration(seconds: 8);
   static const Duration holdError = Duration(seconds: 6);
 
@@ -349,7 +362,7 @@ class SenseNotice extends StatelessWidget {
     };
     return Container(
       key: const Key('sense-notice'),
-      padding: EdgeInsets.fromLTRB(14, 7, actionLabel == null ? 14 : 8, 7),
+      padding: EdgeInsets.fromLTRB(14, 7, actionLabel == null && onClose == null ? 14 : 8, 7),
       decoration: BoxDecoration(
         color: SenseColors.surface,
         border: Border.all(color: hot ? SenseColors.hot.withOpacity(0.55) : SenseColors.line),
@@ -369,6 +382,10 @@ class SenseNotice extends StatelessWidget {
             size: SenseButtonSize.small,
             onPressed: onAction,
           ),
+        ],
+        if (onClose != null) ...[
+          const SizedBox(width: 4),
+          SenseDismissButton(key: const Key('sense-notice-close'), onTap: onClose!, size: closeSize),
         ],
       ]),
     );
@@ -405,16 +422,21 @@ void senseShowNotice(
       left: 0,
       right: 0,
       child: Center(
-        child: SenseNotice(
-          text: text,
-          level: level,
-          actionLabel: actionLabel,
-          onAction: onAction == null
-              ? null
-              : () {
-                  hide();
-                  onAction();
-                },
+        // Sürüm 13 (#180): "×" / Esc fly the notice into the logo, then it is gone.
+        child: SenseOneShotFlight(
+          onClose: hide,
+          builder: (close) => SenseNotice(
+            text: text,
+            level: level,
+            actionLabel: actionLabel,
+            onAction: onAction == null
+                ? null
+                : () {
+                    hide();
+                    onAction();
+                  },
+            onClose: close,
+          ),
         ),
       ),
     ),
