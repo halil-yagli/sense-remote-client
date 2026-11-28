@@ -228,6 +228,9 @@ class _ViewCameraPageState extends State<ViewCameraPage>
 
   @override
   Future<void> dispose() async {
+    // Sense Remote (Sürüm 13, B-1): the card goes first, and only this page's own: the clean-up
+    // below awaits, and a new camera window of the same computer may be up by then.
+    SenseConnectCards.remove(widget.id, session: _ffi);
     final closeSession = closeSessionOnDispose.remove(widget.id) ?? true;
 
     // https://github.com/flutter/flutter/issues/64935
@@ -253,7 +256,6 @@ class _ViewCameraPageState extends State<ViewCameraPage>
     WakelockManager.disable(_uniqueKey);
     await Get.delete<FFI>(tag: widget.id);
     removeSharedStates(widget.id);
-    SenseConnectCards.remove(widget.id); // Sense Remote (#164)
   }
 
   Widget emptyOverlay() => BlockableOverlay(
@@ -323,12 +325,17 @@ class _ViewCameraPageState extends State<ViewCameraPage>
             ],
           ),
           // Sense Remote (Sürüm 12, #164): connecting cards over everything.
+          // Sürüm 13 (#177): fixed key, own session, "picture flows" for the card's safety.
           if (kSenseRemoteWindow)
             Positioned.fill(
+                key: const ValueKey('sense-connect-cards'),
                 child: SenseConnectCards.attach(widget.id,
                     kind: SenseConnectKind.camera,
                     host: SenseFfiConnectHost(widget.id, _ffi,
-                        kind: SenseConnectKind.camera))),
+                        kind: SenseConnectKind.camera),
+                    session: _ffi,
+                    flowing: _ffi.ffiModel.pi.isSet.isTrue &&
+                        _ffi.ffiModel.waitForFirstImage.isFalse)),
         ],
       );
     }

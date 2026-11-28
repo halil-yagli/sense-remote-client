@@ -14,6 +14,9 @@ abstract final class SenseLayerStrings {
   /// "x" on the weak card; the card shrinks into the logo area (karar #94).
   static const String minimize = 'Kapat (durum alanına küçülür)';
 
+  /// Sürüm 13 (#177): "x" on the connecting card; the card goes away, the connection stays.
+  static const String hideCard = 'Kartı kapat (bağlantı sürer)';
+
   /// Loss is estimated, not measured (TK7, #69).
   static const String lossEstimated = 'tahmini kayıp';
   static const String frames = 'görüntü';

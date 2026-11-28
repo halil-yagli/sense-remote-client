@@ -10,6 +10,8 @@
 // Sürüm 12 (FO-A12): [reconnect] carries the lost card's attempt count to the top bar.
 import 'package:flutter/foundation.dart';
 
+import 'owner_registry.dart';
+
 typedef SenseMessageHandler = bool Function(String type, String title, String text);
 
 /// Sürüm 12 (#164): the connecting cards also need RustDesk's own retry flag.
@@ -35,23 +37,25 @@ class SenseReconnectInfo {
 }
 
 abstract final class SenseSessionHub {
-  static final Map<String, SenseMessageHandler> _handlers = {};
-  static final Map<String, SenseConnectHandler> _connect = {};
+  // Sürüm 13 (#177): a layer widget is mounted anew with the same handler when the window
+  // rebuilds its body (the new one registers before the old one is disposed). The entries count
+  // their holders; one goes away only when the last holder of the same handler left.
+  static final SenseOwnerRegistry<SenseMessageHandler> _handlers = SenseOwnerRegistry();
+  static final SenseOwnerRegistry<SenseConnectHandler> _connect = SenseOwnerRegistry();
   static final Map<String, VoidCallback> _connecting = {};
   static final Map<String, ValueNotifier<SenseReconnectInfo?>> _reconnect = {};
 
-  static void register(String peerId, SenseMessageHandler handler) =>
-      _handlers[peerId] = handler;
+  static void register(String peerId, SenseMessageHandler handler) => _handlers.hold(peerId, handler);
 
   static void unregister(String peerId, SenseMessageHandler handler) {
     // P3 (B10): a method torn off twice is `==` but not `identical`.
-    if (_handlers[peerId] == handler) _handlers.remove(peerId);
+    _handlers.release(peerId, handler);
   }
 
   /// Sürüm 12 (#164): the connecting cards of a window; [onConnecting] shows "Bağlanılıyor"
   /// where RustDesk would open its "Connecting…" box (reconnect).
   static void registerConnect(String peerId, SenseConnectHandler handler, {VoidCallback? onConnecting}) {
-    _connect[peerId] = handler;
+    _connect.hold(peerId, handler);
     if (onConnecting != null) {
       _connecting[peerId] = onConnecting;
     } else {
@@ -60,10 +64,15 @@ abstract final class SenseSessionHub {
   }
 
   static void unregisterConnect(String peerId, SenseConnectHandler handler) {
-    if (_connect[peerId] != handler) return;
-    _connect.remove(peerId);
+    if (!_connect.release(peerId, handler)) return;
     _connecting.remove(peerId);
   }
+
+  /// Sürüm 13 (#177): a connecting-card handler is registered for [peerId] (tests, diagnosis).
+  static bool hasConnect(String peerId) => _connect[peerId] != null;
+
+  /// Sürüm 13 (#177): a session-layer handler is registered for [peerId].
+  static bool hasLayers(String peerId) => _handlers[peerId] != null;
 
   /// True = Sense took the message; RustDesk shows nothing.
   static bool onMessage(String peerId, String type, String title, String text, {bool hasRetry = false}) {
