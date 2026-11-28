@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'data/link_meter.dart';
+import 'data/owner_registry.dart';
 import 'data/session_hub.dart';
 import 'idle_watch.dart';
 import 'layer_spec.dart';
@@ -122,29 +123,28 @@ class SenseLayerController extends ChangeNotifier {
   // mounted anew with the same controller: the new one attaches before the old one is
   // disposed. Without the count the old dispose removed the entry for good, `find` gave
   // null and the logo area stayed disabled (forbidden cursor) for the whole session.
-  static final Map<String, int> _holders = {};
+  // Sürüm 13 (#177): the same count, shared with the hub and the connecting cards
+  // (data/owner_registry.dart).
+  static final SenseOwnerRegistry<SenseLayerController> _holders = SenseOwnerRegistry();
 
   static void attach(String id, SenseLayerController c) {
-    if (!identical(_byId[id], c)) _holders.remove(id);
+    _holders.hold(id, c);
     _byId[id] = c;
     // Sürüm 12 (FO-A12): the attempt count goes to the top bar under this id.
     c._hubId = id;
-    _holders[id] = (_holders[id] ?? 0) + 1;
   }
 
   static void detach(String id, SenseLayerController c) {
     if (!identical(_byId[id], c)) return;
-    final left = (_holders[id] ?? 1) - 1;
-    if (left > 0) {
-      _holders[id] = left;
-      return;
-    }
-    _holders.remove(id);
+    if (!_holders.release(id, c)) return;
     _byId.remove(id);
     SenseSessionHub.forget(id);
   }
 
-  final SenseLayerHost host;
+  /// Sürüm 13 (#177, B5): the session this controller reads. A window that is built again with a
+  /// new FFI (tree churn) gets the new one here ([SenseConnectionLayers.controllerFor]); the
+  /// cards, timers and the ended state stay.
+  SenseLayerHost host;
 
   // Sürüm 12 (FO-A12): the connection id the reconnect count is published under ([attach]).
   String? _hubId;

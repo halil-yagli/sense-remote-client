@@ -9,6 +9,13 @@ abstract final class SenseLinkTiming {
   /// The machine's own tick: no event arrives while the link is frozen (TK7).
   static const Duration tick = Duration(seconds: 1);
 
+  /// Sürüm 13 (#177): the picture flows but a "Bağlanılıyor" card is still up this long after:
+  /// the card goes away by itself (`ui/card_stuck`), even if the tick does not run.
+  static const Duration cardStuck = Duration(seconds: 2);
+
+  /// Sürüm 13 (#177 B6): ticks "Yeniden dene" stays disabled after a press.
+  static const int retryLockTicks = 2;
+
   /// Frame rate below [weakFpsBelow] without a break for this long: "Bağlantı zayıf"
   /// (karar #94). High delay or loss alone never opens the card; the bar reports them.
   static const Duration showWeak = Duration(seconds: 15);
