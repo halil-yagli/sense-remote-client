@@ -252,7 +252,8 @@ void main() {
       await tester.pumpWidget(_window('w', SenseConnectLayer(id: 'w', controller: c), animate: true));
       await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.byKey(const Key('sense-layer-minimize')));
-      await tester.pump();
+      await tester.pump(); // the flight starts after this frame
+      await tester.pump(); // the ticker's first frame
       await tester.pump(const Duration(milliseconds: 120));
       final flight = tester.state<SenseFlyToLogoState>(find.byType(SenseFlyToLogo));
       expect(flight.progress, inExclusiveRange(0.2, 0.8));
@@ -260,6 +261,7 @@ void main() {
       expect(flight.progress, 1);
       expect(find.text(SenseConnectStrings.timeoutTitle), findsNothing);
       await tester.tap(find.byKey(_logoKey));
+      await tester.pump();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
       expect(flight.progress, inExclusiveRange(0.2, 0.8));
@@ -429,6 +431,7 @@ void main() {
       c.open('status', (_) => SensePopupShell(title: 'Bilgisayar durumu', onClose: () => c.close(), body: const SizedBox(height: 40)));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(); // the ticker's first frame
       await tester.pump(const Duration(milliseconds: 100));
       expect(c.isOpen, isTrue, reason: 'still flying');
       await tester.pump(const Duration(milliseconds: 200));
@@ -436,6 +439,7 @@ void main() {
       c.open('status', (_) => SensePopupShell(title: 'Bilgisayar durumu', onClose: () => c.close(), body: const SizedBox(height: 40)));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const Key('sense-popup-close')));
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(c.isOpen, isFalse);
       expect(find.byKey(_dotKey), findsNothing, reason: 'a popup leaves no dot');

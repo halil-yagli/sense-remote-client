@@ -34,7 +34,7 @@ class SenseTunnelConnectHost implements SenseConnectHost {
   /// Sürüm 13 (B-2): "Yeniden dene" (by hand or automatic) turns the card to "Bağlanılıyor",
   /// but RustDesk's reconnect does nothing for a tunnel (it connects again when a program uses
   /// the tunnel): no answer would ever take that card down and the rule list stayed covered.
-  /// Right after, the card is put away with the card's own "x" ([SenseConnectController.dismiss],
+  /// Right after, the card is put away with the card's own "x" ([SenseConnectController.putAway],
   /// #177); the next error still gets its card.
   @override
   void retry() {
@@ -43,7 +43,7 @@ class SenseTunnelConnectHost implements SenseConnectHost {
     if (peer == null) return;
     scheduleMicrotask(() {
       final c = SenseConnectCards.find(peer);
-      if (c != null && c.card == SenseConnectCard.connecting) c.dismiss();
+      if (c != null && c.card == SenseConnectCard.connecting) c.putAway();
     });
   }
 

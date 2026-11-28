@@ -417,6 +417,14 @@ class SenseConnectController extends ChangeNotifier {
     _notify();
   }
 
+  /// The card goes away for good (no dot): the tunnel's "Bağlanılıyor" after its retry, which
+  /// RustDesk does not reconnect (`ui/card_hide why=user`).
+  void putAway() {
+    if (_card == null) return;
+    _retryIn = null;
+    _set(null, why: 'user');
+  }
+
   /// A click on the logo: the card comes back (reverse flight).
   void restore() {
     if (!_hidden) return;
