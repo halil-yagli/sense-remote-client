@@ -743,8 +743,8 @@ class _RemotePageState extends State<RemotePage>
           await Get.delete<FFI>(tag: id);
           removeSharedStates(id);
           SenseRemoteSession.remove(id);
-          SenseConnectionLayers.remove(id);
-          SenseConnectCards.remove(id);
+          SenseConnectionLayers.remove(id, session: ffi);
+          SenseConnectCards.remove(id, session: ffi);
         }
       });
       return;
@@ -754,8 +754,10 @@ class _RemotePageState extends State<RemotePage>
     // Sense Remote: drop the connection window's Sense state (timers, data).
     SenseRemoteSession.remove(widget.id);
     // Sense Remote: stop the connection layers' timers (O13–O15).
-    SenseConnectionLayers.remove(widget.id);
-    SenseConnectCards.remove(widget.id);
+    // Sense Remote (Sürüm 13, #177 B-1): only this page's own (a new page of the same
+    // computer may be up already; this clean-up runs after the awaits above).
+    SenseConnectionLayers.remove(widget.id, session: _ffi);
+    SenseConnectCards.remove(widget.id, session: _ffi);
   }
 
   Widget emptyOverlay() => BlockableOverlay(
@@ -857,15 +859,23 @@ class _RemotePageState extends State<RemotePage>
           ),
           // Sense Remote: connection problem, connection ended and idle warning
           // (O13–O15) over everything, the top bar included.
+          // Sense Remote (Sürüm 13, #177): fixed keys, so the cards are not mounted anew when
+          // the layers come in front of them (the counts in the layers cover the rest).
           if (kSenseRemoteWindow && _ffi.ffiModel.pi.isSet.isTrue)
             Positioned.fill(
+                key: const ValueKey('sense-session-layers'),
                 child: SenseConnectionLayers(id: widget.id, ffi: _ffi)),
           // Sense Remote (Sürüm 12, #164): connecting cards, also before the peer info came.
+          // Sürüm 13 (#177): the card's own session and "picture flows" for its safety.
           if (kSenseRemoteWindow)
             Positioned.fill(
+                key: const ValueKey('sense-connect-cards'),
                 child: SenseConnectCards.attach(widget.id,
                     kind: SenseConnectKind.screen,
-                    host: SenseFfiConnectHost(widget.id, _ffi))),
+                    host: SenseFfiConnectHost(widget.id, _ffi),
+                    session: _ffi,
+                    flowing: _ffi.ffiModel.pi.isSet.isTrue &&
+                        _ffi.ffiModel.waitForFirstImage.isFalse)),
         ],
       );
     }

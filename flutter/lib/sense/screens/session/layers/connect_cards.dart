@@ -23,6 +23,10 @@ import '../../../sense.dart';
 import '../../../strings/connect.dart';
 import 'data/session_hub.dart';
 import 'layer_spec.dart';
+import '../../tunnel/tunnel_connect.dart' show SenseTunnelConnectHost;
+import 'data/owner_registry.dart';
+import 'data/session_bridge.dart' show SenseFfiConnectHost;
+import 'layer_strings.dart' show SenseLayerStrings;
 import 'layer_views.dart' show SenseLayerCard, SenseLayerVeil;
 
 /// What the window connects for.
@@ -187,10 +191,12 @@ class SenseConnectController extends ChangeNotifier {
   SenseConnectController(
       {required this.host, this.kind = SenseConnectKind.screen, bool autoStart = true, DateTime Function()? now})
       : now = now ?? DateTime.now {
-    if (autoStart) start();
+    if (autoStart) _run();
   }
 
-  final SenseConnectHost host;
+  /// The session the cards read. Sürüm 13 (#177 B4): the page hands its current bridge on every
+  /// build ([SenseConnectCards.controllerFor]), so a controller never keeps a closed session.
+  SenseConnectHost host;
   final SenseConnectKind kind;
 
   /// Clock for "12 dk'dır" and "son görülme" (tests: fixed).
@@ -212,6 +218,31 @@ class SenseConnectController extends ChangeNotifier {
   Timer? _timer;
   bool _disposed = false;
 
+  // Sürüm 13 (#177): how many mounted layer widgets run the tick. The window mounts the layer
+  // anew when its body is rebuilt (peer info, first picture); the new widget starts before the
+  // old one stops, so the tick stops only when the last one left.
+  int _holds = 0;
+
+  // Sürüm 13 (#177): the window says its picture is flowing ([setFlowing]); the safety timer then
+  // takes a "Bağlanılıyor" card down even if the tick does not run.
+  bool _flowing = false;
+  Timer? _safety;
+
+  // Sürüm 13 (#177): "x" took the card down; "Bağlanılıyor" does not come back by itself until a
+  // new card or the session is up.
+  bool _dismissed = false;
+
+  // Sürüm 13 (#177): ticks left while "Yeniden dene" stays disabled after a press.
+  int _retryHold = 0;
+
+  // Sürüm 13 (#177): how long the card has been up (`ui/card_hide ms`).
+  final Stopwatch _shown = Stopwatch();
+
+  // Sürüm 13 (#177): which controller wrote a record event (`ctl`), to tell an old controller
+  // from a new one in the diagnosis.
+  static int _serials = 0;
+  final int serial = ++_serials;
+
   /// RustDesk's stock retry starts at 1 s and doubles; the card keeps it, at most this long.
   static const int maxBackoff = 64;
 
@@ -221,13 +252,29 @@ class SenseConnectController extends ChangeNotifier {
   /// Seconds until RustDesk's automatic retry (null = none planned).
   int? get retryIn => _retryIn;
 
-  /// Stops the one-second tick (the layer widget left the tree; it starts again when mounted).
+  /// One layer widget left the tree. The one-second tick stops when the last one left
+  /// (Sürüm 13, #177: a widget mounted anew starts before the old one stops).
   void stop() {
+    if (_holds > 0) _holds--;
+    if (_holds > 0) return;
     _timer?.cancel();
     _timer = null;
   }
 
+  /// One layer widget was mounted: the tick runs.
   void start() {
+    if (_disposed) return;
+    _holds++;
+    _run();
+  }
+
+  /// Mounted layer widgets running the tick (tests, diagnosis).
+  int get holders => _holds;
+
+  /// The tick is running.
+  bool get ticking => _timer != null;
+
+  void _run() {
     if (_disposed) return;
     _timer ??= Timer.periodic(SenseLinkTiming.tick, (_) => tick());
     host.remembered().then((v) {
@@ -241,9 +288,11 @@ class SenseConnectController extends ChangeNotifier {
   void tick() {
     if (_disposed) return;
     _step = host.step;
+    if (_retryHold > 0) _retryHold--;
     final c = _card;
-    if ((c == SenseConnectCard.connecting || c == SenseConnectCard.waitingAccept) && host.connected) {
-      _set(null);
+    if (host.connected) _dismissed = false;
+    if (_waiting(c) && host.connected) {
+      _set(null, why: 'connected');
       _loginSent = false;
       _backoff = 1;
       return;
@@ -262,7 +311,7 @@ class SenseConnectController extends ChangeNotifier {
 
   /// "Bağlanılıyor" (page start, RustDesk's reconnect).
   void showConnecting() {
-    if (host.layerOwnsScreen) return;
+    if (host.layerOwnsScreen || _dismissed) return;
     _retryIn = null;
     _set(SenseConnectCard.connecting);
   }
@@ -279,6 +328,7 @@ class SenseConnectController extends ChangeNotifier {
         card == SenseConnectCard.waitingAccept;
     if (host.connected && !loginCard) return false;
     _loginSent = false;
+    _dismissed = false;
     busySince = card == SenseConnectCard.busy ? senseBusySinceOf(text) : null;
     if (card == SenseConnectCard.busy || card == SenseConnectCard.offline) _loadPanel();
     final retryable = hasRetry &&
@@ -321,17 +371,77 @@ class SenseConnectController extends ChangeNotifier {
     _set(SenseConnectCard.connecting);
   }
 
+  /// Sürüm 13 (#177 B6): "Yeniden dene" is disabled while a try is on its way (pressed again
+  /// 100 ms later it started the core's round again).
+  bool get retrying => _retryHold > 0;
+
   void retryNow({bool auto = false}) {
+    if (!auto && retrying) return;
     if (!auto) _backoff = 1;
     _retryIn = null;
+    if (!auto) _retryHold = SenseLinkTiming.retryLockTicks;
+    _dismissed = false;
     host.retry();
     _set(SenseConnectCard.connecting);
+  }
+
+  /// Sürüm 13 (#177): the "Bağlanılıyor" cards have an "x" ([dismissible]); it takes the card
+  /// down and leaves the connection as it is. One place for every card (#180's shrink to the
+  /// logo comes here).
+  bool get dismissible => _waiting(_card);
+
+  void dismiss() {
+    if (_card == null) return;
+    _dismissed = true;
+    _retryIn = null;
+    _set(null, why: 'user');
+  }
+
+  /// Sürüm 13 (#177): the window's picture is flowing (peer info and the first picture came).
+  /// Not tied to the tick: a "Bağlanılıyor" card still up [SenseLinkTiming.cardStuck] later
+  /// goes away and `ui/card_stuck` is written.
+  void setFlowing(bool flowing) {
+    if (_disposed || flowing == _flowing) return;
+    _flowing = flowing;
+    _armSafety();
+  }
+
+  bool get flowing => _flowing;
+
+  static bool _waiting(SenseConnectCard? c) =>
+      c == SenseConnectCard.connecting || c == SenseConnectCard.waitingAccept;
+
+  void _armSafety() {
+    if (_safety != null && _flowing && _waiting(_card)) return;
+    _safety?.cancel();
+    _safety = null;
+    if (_disposed || !_flowing || !_waiting(_card)) return;
+    _safety = Timer(SenseLinkTiming.cardStuck, () {
+      _safety = null;
+      final c = _card;
+      if (_disposed || !_flowing || !_waiting(c)) return;
+      senseUiEvent('card_stuck', {
+        'kind': senseConnectCardName(c!),
+        'ms': _shown.elapsedMilliseconds,
+        'step': _step,
+        'ticking': _timer != null,
+        'holders': _holds,
+        'win': kind.name,
+        'ctl': serial,
+      });
+      _loginSent = false;
+      _backoff = 1;
+      _retryIn = null;
+      _set(null, why: 'stuck');
+    });
   }
 
   void close() {
     _retryIn = null;
     _timer?.cancel();
     _timer = null;
+    _safety?.cancel();
+    _safety = null;
     host.close();
   }
 
@@ -345,10 +455,26 @@ class SenseConnectController extends ChangeNotifier {
     _notify();
   }
 
-  void _set(SenseConnectCard? c) {
+  void _set(SenseConnectCard? c, {String why = 'other'}) {
     final was = _card;
     _card = c;
-    if (c != null && c != was) senseUiEvent('card', {'kind': senseConnectCardName(c)});
+    if (c != null && c != was) {
+      senseUiEvent('card', {'kind': senseConnectCardName(c), 'win': kind.name, 'ctl': serial});
+      _shown
+        ..reset()
+        ..start();
+    } else if (c == null && was != null) {
+      // Sürüm 13 (#177 B8): the card went away, how long it was up and why.
+      senseUiEvent('card_hide', {
+        'kind': senseConnectCardName(was),
+        'ms': _shown.elapsedMilliseconds,
+        'why': why,
+        'win': kind.name,
+        'ctl': serial,
+      });
+      _shown.stop();
+    }
+    _armSafety();
     _notify();
   }
 
@@ -360,6 +486,7 @@ class SenseConnectController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    _safety?.cancel();
     super.dispose();
   }
 }
@@ -369,23 +496,68 @@ class SenseConnectController extends ChangeNotifier {
 abstract final class SenseConnectCards {
   static final Map<String, SenseConnectController> _byId = {};
 
+  // Sürüm 13 (#177 B4, B-1): the session (FFI) each controller belongs to. A new session under
+  // the same id gets a new controller; an old page that goes away late removes only its own.
+  static final SenseOwnerRegistry<Object> _session = SenseOwnerRegistry();
+
   /// Stock RustDesk boxes shown since start (target 0; `ui/dialog`).
   static int stockDialogs = 0;
 
   /// §2.5: the card layer for [id] (tab key = peer id). [host] is the session's bridge
   /// (data/session_bridge.dart `SenseFfiConnectHost`). The controller lives until [remove].
-  static Widget attach(String id, {required SenseConnectKind kind, required SenseConnectHost host, Key? key}) =>
-      SenseConnectLayer(key: key, id: id, controller: controllerFor(id, kind: kind, host: host));
+  ///
+  /// Sürüm 13 (#177): [session] is the page's own session object (its FFI); [flowing] is true
+  /// once its picture flows (peer info + first picture), for the card's safety.
+  static Widget attach(String id,
+          {required SenseConnectKind kind,
+          required SenseConnectHost host,
+          Object? session,
+          bool flowing = false,
+          Key? key}) =>
+      SenseConnectLayer(
+          key: key, id: id, controller: controllerFor(id, kind: kind, host: host, session: session), flowing: flowing);
 
+  /// The controller of [id]. The layer widget runs the tick while it is mounted (no timer
+  /// outlives the page). Sürüm 13 (#177 B4): the controller always reads the [host] of the
+  /// latest build; a different [session] (a new FFI under the same id while the old page has not
+  /// gone yet) gets a new controller instead of the old one.
   static SenseConnectController controllerFor(String id,
-          {required SenseConnectKind kind, required SenseConnectHost host}) =>
-      // The layer widget runs the tick while it is mounted (no timer outlives the page).
-      _byId.putIfAbsent(id, () => SenseConnectController(host: host, kind: kind, autoStart: false)..showConnecting());
+      {required SenseConnectKind kind, required SenseConnectHost host, Object? session}) {
+    final owner = session ?? _sessionOf(host);
+    final old = _byId[id];
+    if (old != null && !old._disposed && (owner == null || _session.owns(id, owner) || _session[id] == null)) {
+      old.host = host;
+      if (owner != null) _session.put(id, owner);
+      return old;
+    }
+    // The old controller (another session) is left to its own page: that page stops its tick
+    // and removes only what it owns ([remove] with its session).
+    final c = SenseConnectController(host: host, kind: kind, autoStart: false)..showConnecting();
+    _byId[id] = c;
+    if (owner != null) {
+      _session.put(id, owner);
+    } else {
+      _session.drop(id);
+    }
+    return c;
+  }
+
+  /// The FFI of a bridge, when the bridge says it (pages that do not pass `session`).
+  static Object? _sessionOf(SenseConnectHost host) => switch (host) {
+        SenseFfiConnectHost h => h.ffi,
+        SenseTunnelConnectHost(inner: SenseFfiConnectHost h) => h.ffi,
+        _ => null,
+      };
 
   static SenseConnectController? find(String id) => _byId[id];
 
-  /// The page closed.
-  static void remove(String id) => _byId.remove(id)?.dispose();
+  /// The page closed. Sürüm 13 (#177 B-1): with [session], only when that session still owns
+  /// the controller (an old page whose clean-up runs late leaves the new page's card alone).
+  static void remove(String id, {Object? session}) {
+    if (session != null && _session[id] != null && !_session.owns(id, session)) return;
+    _session.drop(id);
+    _byId.remove(id)?.dispose();
+  }
 
   /// A stock RustDesk box is about to show instead of a Sense card: counted and recorded.
   static void noteStockDialog(String type, {String? title}) {
@@ -396,10 +568,13 @@ abstract final class SenseConnectCards {
 }
 
 class SenseConnectLayer extends StatefulWidget {
-  const SenseConnectLayer({super.key, required this.id, required this.controller});
+  const SenseConnectLayer({super.key, required this.id, required this.controller, this.flowing = false});
 
   final String id;
   final SenseConnectController controller;
+
+  /// Sürüm 13 (#177): the window's picture flows ([SenseConnectController.setFlowing]).
+  final bool flowing;
 
   @override
   State<SenseConnectLayer> createState() => _SenseConnectLayerState();
@@ -414,6 +589,7 @@ class _SenseConnectLayerState extends State<SenseConnectLayer> {
     _c.addListener(_changed);
     _c.start();
     SenseSessionHub.registerConnect(widget.id, _c.onMessage, onConnecting: _c.showConnecting);
+    _c.setFlowing(widget.flowing);
   }
 
   @override
@@ -427,6 +603,7 @@ class _SenseConnectLayerState extends State<SenseConnectLayer> {
       _c.start();
       SenseSessionHub.registerConnect(widget.id, _c.onMessage, onConnecting: _c.showConnecting);
     }
+    _c.setFlowing(widget.flowing);
   }
 
   @override
@@ -525,7 +702,8 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
         onPressed: f,
         kind: primary ? SenseButtonKind.primary : SenseButtonKind.normal);
     final close = btn('close', SenseConnectStrings.close, _c.close);
-    final retry = btn('retry', SenseConnectStrings.retry, _c.retryNow, primary: true);
+    // Sürüm 13 (#177 B6): disabled while a try is on its way.
+    final retry = btn('retry', SenseConnectStrings.retry, _c.retrying ? null : _c.retryNow, primary: true);
     List<Widget> buttons = const [];
     final what = switch (_c.kind) {
       SenseConnectKind.screen => name,
@@ -654,7 +832,11 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
       blur: SenseLayerLook.weakBlur,
       brightness: SenseLayerLook.weakBrightness,
       appear: widget.appear,
-      child: SenseLayerCard(children: [
+      // Sürüm 13 (#177): "x" takes the card down, the connection stays.
+      child: SenseLayerCard(
+          onClose: _c.dismissible ? _c.dismiss : null,
+          closeLabel: SenseLayerStrings.hideCard,
+          children: [
         breathe ? SenseBreathe(spec: SenseMotion.breathe, child: mark) : mark,
         SizedBox(
           width: SenseConnectLook.innerWidth,
