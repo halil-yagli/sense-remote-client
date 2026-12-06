@@ -13,16 +13,28 @@ fn vector() -> Value {
 
 #[test]
 fn first_fetch_failures_are_retried_three_times_in_about_ten_seconds() {
-    // Nothing stored: 3 quick retries after the first failure, then the usual 10 s poll.
+    // Nothing stored: 3 quick retries after the first failure, then the poll (Sürüm 14, #191:
+    // growing while the panel stays away).
     let waits: Vec<Duration> = (0..=5).map(|n| next_wait(n, false)).collect();
     assert_eq!(waits[0], POLL_INTERVAL);
     assert_eq!(&waits[1..=3], &[FIRST_FETCH_RETRY; 3]);
-    assert_eq!(&waits[4..], &[POLL_INTERVAL; 2]);
+    assert_eq!(&waits[4..], &[POLL_INTERVAL * 2, POLL_INTERVAL * 4]);
     let total = FIRST_FETCH_RETRY * FIRST_FETCH_RETRIES;
     assert!(total >= Duration::from_secs(9) && total <= Duration::from_secs(11));
     // With a checked envelope stored (its own `exp` covers a short outage): no quick retries.
-    for n in 0..=5 {
+    for n in 0..=3 {
         assert_eq!(next_wait(n, true), POLL_INTERVAL);
+    }
+}
+
+// Sürüm 14 (#191): a panel that keeps failing is asked 20, 40, 80 … s apart, at most every
+// 5 minutes (was every 10 s without end).
+#[test]
+fn a_failing_panel_is_asked_less_and_less_often() {
+    for stored in [true, false] {
+        let waits: Vec<u64> = (4..=12).map(|n| next_wait(n, stored).as_secs()).collect();
+        assert_eq!(waits, vec![20, 40, 80, 160, 300, 300, 300, 300, 300]);
+        assert_eq!(next_wait(u32::MAX, stored), MAX_FAILURE_WAIT);
     }
 }
 

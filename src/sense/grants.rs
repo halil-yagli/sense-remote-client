@@ -70,13 +70,22 @@ pub const FIRST_FETCH_RETRIES: u32 = 3;
 /// How long the poller waits after a fetch. `failures` = fetches in a row that got no answer
 /// from the panel; `has_grants` = a checked envelope is stored (then its own `exp` covers a
 /// short outage and the plain poll is enough).
+/// Sense Remote (Sürüm 14, #191): a panel that keeps not answering is asked less often: after
+/// `FIRST_FETCH_RETRIES` failures the wait doubles (20, 40, 80 … s) up to `MAX_FAILURE_WAIT`
+/// (was every 10 s without end). The window getting focus still asks at once
+/// (`ffi_grants_refresh`).
 pub(crate) fn next_wait(failures: u32, has_grants: bool) -> Duration {
     if !has_grants && (1..=FIRST_FETCH_RETRIES).contains(&failures) {
         FIRST_FETCH_RETRY
+    } else if failures > FIRST_FETCH_RETRIES {
+        let doublings = (failures - FIRST_FETCH_RETRIES).min(8);
+        (POLL_INTERVAL * 2u32.pow(doublings)).min(MAX_FAILURE_WAIT)
     } else {
         POLL_INTERVAL
     }
 }
+/// Sense Remote (Sürüm 14, #191): longest wait between two fetches while the panel does not answer.
+pub const MAX_FAILURE_WAIT: Duration = Duration::from_secs(5 * 60);
 const GRANTS_PATH: &str = "/api/sense/grants";
 const STORE_FILE: &str = "grants.json";
 const MAX_PAYLOAD_CHARS: usize = 65_536;

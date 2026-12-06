@@ -62,9 +62,23 @@ const VALUE_NAMES: [&str; 8] = ["eski", "yeni", "deger", "value", "old", "new", 
 /// Reserved names: a field cannot overwrite them.
 const RESERVED: [&str; 5] = ["t", "c", "k", "p", "s"];
 
+/// Sense Remote (Sürüm 14, E9; denetim S9 öneri 5): parts of a field name that point at content
+/// wherever they stand (`clipboard_text`, `chat_message`, `typed_keys`, `pano_icerigi` ...). A field
+/// named like this keeps a number or yes/no (counts like `chat_messages: 2`); text, a list or an
+/// object is dropped.
+const CONTENT_PARTS: [&str; 9] = [
+    "clip", "chat", "sohbet", "typed", "keystroke", "content", "icerik", "pano", "mesaj",
+];
+
 pub fn is_content_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     CONTENT_NAMES.contains(&lower.as_str())
+}
+
+/// Sense Remote (Sürüm 14, E9): the name contains one of `CONTENT_PARTS`.
+pub fn has_content_part(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    CONTENT_PARTS.iter().any(|part| lower.contains(part))
 }
 
 /// `c`: lower-case letters and `_`, 1–16 (panel `CategoryParam`).
@@ -115,6 +129,10 @@ fn clean_name(name: &str) -> Option<String> {
 /// A field value as written. `None` drops the field.
 pub fn clean_value(name: &str, value: &Value, max_chars: usize, depth: usize) -> Option<Value> {
     if is_content_name(name) {
+        return None;
+    }
+    // Sense Remote (Sürüm 14, E9): a content-like name keeps only a number or yes/no.
+    if has_content_part(name) && !matches!(value, Value::Null | Value::Bool(_) | Value::Number(_)) {
         return None;
     }
     if is_secret_name(name) {
@@ -350,6 +368,47 @@ mod tests {
         let m = parse(&line);
         assert_eq!(m["sayi"], json!(2));
         assert_eq!(m["ic"]["sayi"], json!(3));
+    }
+
+    // Sürüm 14 (E9): a name that only contains a content word (`clipboard_text`, `chat_message`)
+    // is caught too; counts and flags with such a name stay.
+    #[test]
+    fn content_like_names_are_caught_by_their_parts() {
+        let line = build_line(
+            1,
+            "ui",
+            "chat",
+            "cm",
+            None,
+            &json!({
+                "clipboard_text": "kopyalanan metin",
+                "chat_message": "selam",
+                "typed_keys": ["q", "w"],
+                "pano_icerigi": "pano",
+                "ClipData": {"a": "gizli"},
+                "son_mesaj": "naber",
+                "chat_messages": 2,
+                "chat_visible": true,
+                "clip_bytes": 512,
+                "ms": 40,
+            }),
+        )
+        .unwrap();
+        for word in ["kopyalanan metin", "selam", "\"q\"", "pano\"", "gizli", "naber"] {
+            assert!(!line.contains(word), "{word} in {line}");
+        }
+        let m = parse(&line);
+        for gone in ["clipboard_text", "chat_message", "typed_keys", "pano_icerigi", "ClipData", "son_mesaj"] {
+            assert!(!m.contains_key(gone), "{gone} in {line}");
+        }
+        assert_eq!(m["chat_messages"], json!(2));
+        assert_eq!(m["chat_visible"], json!(true));
+        assert_eq!(m["clip_bytes"], json!(512));
+        assert_eq!(m["ms"], json!(40));
+        // Names that are not content stay as they were.
+        assert!(!has_content_part("first_image"));
+        assert!(!has_content_part("render_drop"));
+        assert!(!has_content_part("sonraki_sn"));
     }
 
     #[test]

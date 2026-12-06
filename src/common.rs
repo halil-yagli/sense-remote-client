@@ -1797,6 +1797,67 @@ pub async fn post_request_with_status(
     http_result
 }
 
+// Sense Remote (Sürüm 14, #191, P3): a new `reqwest::Client` per request means a full TCP + TLS
+// handshake for every heartbeat (connection pool and TLS sessions live in the client). On a
+// thread that asked for it (`sense_share_http_clients_on_this_thread`) the POST requests reuse
+// one client per TLS setting and proxy, so the connection is kept alive between heartbeats. Only
+// for a thread with one long-lived runtime (the heartbeat loop): a pooled connection belongs to
+// the runtime that opened it, and callers with a runtime per request (`post_request_sync`)
+// would find it gone. Every other thread builds a client per request, as upstream.
+type SenseClientKey = (String, bool, Option<hbb_common::config::Socks5Server>);
+
+thread_local! {
+    static SENSE_SHARED_HTTP: std::cell::RefCell<Option<Vec<(SenseClientKey, reqwest::Client)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Sense Remote (Sürüm 14, #191): POST requests on this thread share their HTTP clients.
+pub fn sense_share_http_clients_on_this_thread() {
+    SENSE_SHARED_HTTP.with(|cell| *cell.borrow_mut() = Some(Vec::new()));
+}
+
+fn sense_client_key(tls_type: TlsType, danger_accept_invalid_cert: bool) -> SenseClientKey {
+    (
+        format!("{tls_type:?}"),
+        danger_accept_invalid_cert,
+        Config::get_socks(),
+    )
+}
+
+/// The client for one request: the shared one of this thread (built once per key), or a new one.
+fn sense_http_client(tls_type: TlsType, danger_accept_invalid_cert: bool) -> reqwest::Client {
+    let shared = SENSE_SHARED_HTTP
+        .try_with(|cell| {
+            let mut cell = cell.borrow_mut();
+            let list = cell.as_mut()?;
+            let key = sense_client_key(tls_type, danger_accept_invalid_cert);
+            if let Some((_, client)) = list.iter().find(|(k, _)| *k == key) {
+                return Some(client.clone());
+            }
+            let client = create_http_client_async(tls_type, danger_accept_invalid_cert);
+            // A changed proxy or TLS fallback adds a key; the oldest goes.
+            if list.len() >= 4 {
+                list.remove(0);
+            }
+            list.push((key, client.clone()));
+            Some(client)
+        })
+        .ok()
+        .flatten();
+    shared.unwrap_or_else(|| create_http_client_async(tls_type, danger_accept_invalid_cert))
+}
+
+/// A request on a shared client failed: the next one builds a new client (a connection the
+/// server closed, a changed network), so one bad connection never stays in the pool.
+fn sense_forget_http_client(tls_type: TlsType, danger_accept_invalid_cert: bool) {
+    let _ = SENSE_SHARED_HTTP.try_with(|cell| {
+        if let Some(list) = cell.borrow_mut().as_mut() {
+            let key = sense_client_key(tls_type, danger_accept_invalid_cert);
+            list.retain(|(k, _)| *k != key);
+        }
+    });
+}
+
 #[async_recursion]
 async fn post_request_(
     url: &str,
@@ -1807,7 +1868,8 @@ async fn post_request_(
     danger_accept_invalid_cert: Option<bool>,
     original_danger_accept_invalid_cert: Option<bool>,
 ) -> ResultType<reqwest::Response> {
-    let mut req = create_http_client_async(
+    // Sense Remote (Sürüm 14, #191): shared client on the heartbeat thread.
+    let mut req = sense_http_client(
         tls_type.unwrap_or(TlsType::Rustls),
         danger_accept_invalid_cert.unwrap_or(false),
     )
@@ -1832,7 +1894,13 @@ async fn post_request_(
                 );
                 Ok(resp)
             }
-            Err(e) => Err(anyhow!("{:?}", e)),
+            Err(e) => {
+                sense_forget_http_client(
+                    tls_type.unwrap_or(TlsType::Rustls),
+                    danger_accept_invalid_cert.unwrap_or(false),
+                );
+                Err(anyhow!("{:?}", e))
+            }
         }
     } else {
         match req.body(body.clone()).timeout(to).send().await {
@@ -1845,6 +1913,10 @@ async fn post_request_(
                 Ok(resp)
             }
             Err(e) => {
+                sense_forget_http_client(
+                    tls_type.unwrap_or(TlsType::Rustls),
+                    danger_accept_invalid_cert.unwrap_or(false),
+                );
                 if (tls_type.is_none() || danger_accept_invalid_cert.is_none()) && e.is_request() {
                     if danger_accept_invalid_cert.is_none() {
                         api_log!(
@@ -3736,5 +3808,36 @@ mod tests {
         // `decode_id_pk` is the same blob minus the fingerprint, so the field is invisible to
         // non-WebRTC handshakes.
         assert_eq!(decode_id_pk(&signed, &pk).unwrap(), (id, their_pk));
+    }
+}
+
+// Sense Remote (Sürüm 14, #191, P3): the heartbeat thread keeps one HTTP client per TLS setting
+// (connection kept alive, no TLS handshake per heartbeat); other threads build one per request.
+#[cfg(test)]
+mod sense_shared_http_tests {
+    use super::*;
+
+    fn shared_count() -> Option<usize> {
+        SENSE_SHARED_HTTP.with(|cell| cell.borrow().as_ref().map(|list| list.len()))
+    }
+
+    #[test]
+    fn the_heartbeat_thread_reuses_one_client_per_setting() {
+        std::thread::spawn(|| {
+            let _ = sense_http_client(TlsType::Rustls, false);
+            assert_eq!(shared_count(), None, "other threads: a new client per request");
+            sense_share_http_clients_on_this_thread();
+            let _ = sense_http_client(TlsType::Rustls, false);
+            let _ = sense_http_client(TlsType::Rustls, false);
+            assert_eq!(shared_count(), Some(1), "same setting: one client");
+            let _ = sense_http_client(TlsType::Rustls, true);
+            assert_eq!(shared_count(), Some(2));
+            sense_forget_http_client(TlsType::Rustls, false);
+            assert_eq!(shared_count(), Some(1), "a failed request drops its client");
+        })
+        .join()
+        .unwrap();
+        // The test thread itself never shared.
+        assert_eq!(shared_count(), None);
     }
 }
