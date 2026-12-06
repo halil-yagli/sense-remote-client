@@ -83,7 +83,7 @@ mod tests {
 
     #[test]
     fn newer_versions_extra_files_are_the_leftovers() {
-        let installed = names(&["SenseRemote.exe", "data\flutter_assets\a.bin", "new_plugin.dll", "Z.dll"]);
+        let installed = names(&["SenseRemote.exe", "data\\flutter_assets\\a.bin", "new_plugin.dll", "Z.dll"]);
         let package = names(&["senseremote.exe", "data/flutter_assets/a.bin"]);
         assert_eq!(leftover_files(&installed, &package), names(&["Z.dll", "new_plugin.dll"]));
         // Nothing extra, nothing left.
