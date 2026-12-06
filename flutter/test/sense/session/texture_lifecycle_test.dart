@@ -34,7 +34,7 @@ class _FakeFFI implements FFI {
   String id = 'test-peer';
 
   @override
-  SessionID get sessionId => _session;
+  UuidValue get sessionId => _session;
 
   final _model = _FakeFfiModel();
 
@@ -73,7 +73,7 @@ class _FakeBackend implements SenseTextureBackend {
   Future<void> closeRgba(int key) async => closed.add('rgba $key');
 
   @override
-  void bindRgba(SessionID sessionId, int display, int ptr) =>
+  void bindRgba(UuidValue sessionId, int display, int ptr) =>
       binds.add('rgba d$display $ptr');
 
   @override
@@ -94,7 +94,7 @@ class _FakeBackend implements SenseTextureBackend {
   Future<void> closeGpu(int id) async => closed.add('gpu $id');
 
   @override
-  void bindGpu(SessionID sessionId, int display, int output) =>
+  void bindGpu(UuidValue sessionId, int display, int output) =>
       binds.add('gpu d$display $output');
 }
 

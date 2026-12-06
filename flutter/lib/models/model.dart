@@ -308,36 +308,28 @@ class FfiModel with ChangeNotifier {
           waitForFirstImage.isTrue &&
           !isRefreshing &&
           parent.target?.closed == false,
-      onStep: (step, ms) => _senseFirstImageStep(step, ms, source: 'arayuz'),
+      onStep: _senseFirstImageStep,
     );
     _senseFirstImageWatch = watch;
     watch.start();
   }
 
-  Future<void> _senseFirstImageStep(String step, int ms,
-      {required String source, int? display}) async {
+  Future<void> _senseFirstImageStep(String step, int ms) async {
     final ffi = parent.target;
     if (ffi == null || ffi.closed) return;
-    final d = display ?? _pi.currentDisplay;
+    final d = _pi.currentDisplay;
     senseUiEvent('draw_watch', {
       'adim': step,
       'sn': (ms / 1000).toStringAsFixed(1),
       'ekran': d,
       'doku_id': ffi.textureModel.getTextureId(d < 0 ? 0 : d).value,
-      'kaynak': source,
     });
     try {
-      // Only the shown display(s) get new textures; another display is only refreshed.
-      final shown = _pi.currentDisplay == kAllDisplayValue || d == _pi.currentDisplay;
-      if (step == kSenseDrawWatchRebind && shown) {
+      if (step == kSenseDrawWatchRebind) {
         await ffi.textureModel.rebind(d);
       }
       if (ffi.closed) return;
-      if (d == _pi.currentDisplay) {
-        await sessionRefreshVideo(sessionId, _pi);
-      } else if (d >= 0) {
-        await bind.sessionRefresh(sessionId: sessionId, display: d);
-      }
+      await sessionRefreshVideo(sessionId, _pi);
     } catch (e) {
       debugPrint('Sense draw watch $step failed: $e');
     }
@@ -507,15 +499,6 @@ class FfiModel with ChangeNotifier {
         parent.target?.chatModel.onVoiceCallIncoming();
       } else if (name == 'update_voice_call_state') {
         parent.target?.serverModel.updateVoiceCallState(evt);
-      } else if (name == 'sense_rebind_texture') {
-        // Sense Remote (Sürüm 14, SB-D <-> SB-R, Ç-4): the core saw frames come but none drawn:
-        // make the texture again (the new binding then gets a fresh frame).
-        if (isDesktop && parent.target?.connType == ConnType.defaultConn) {
-          final d = int.tryParse(evt['display']?.toString() ?? '');
-          unawaited(_senseFirstImageStep(kSenseDrawWatchRebind,
-              int.tryParse(evt['ms']?.toString() ?? '') ?? 0,
-              source: 'cekirdek', display: d));
-        }
       } else if (name == 'sense_recording') {
         // Sense Remote (YH H3, H4): the Controller started / stopped recording.
         final id = int.tryParse(evt['id']?.toString() ?? '');
