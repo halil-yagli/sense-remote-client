@@ -38,35 +38,40 @@ class _SenseInstallPageState extends State<SenseInstallPage>
   bool _upgradeRead = false;
   SenseUpgrade? _upgrade;
 
-  // Sense Remote (Mac M3): on macOS the window keeps its native close button and closing
-  // the last window does not end the app (AppDelegate). So the close is handled here: after
-  // installing it leaves through `finish` like the wizard's own buttons (a Host drops the
-  // sign-in, K-KAYIT-b); before installing the app quits; never in the middle of installing.
+  // Sense Remote (Mac M3; Sürüm 14 #190 also Windows): the window close (macOS close button,
+  // Windows Alt+F4 / taskbar "Kapat") is handled here: after installing and registering it leaves
+  // through `finish` like the wizard's own buttons (a Host drops the sign-in, K-KAYIT-b); before
+  // installing the app quits; never in the middle of a step and never while an installed computer
+  // is not registered yet (no unregistered install, YH K5).
   @override
   void initState() {
     super.initState();
     unawaited(_readUpgrade());
     // Sense Remote (YH K1, B6, S7 #89): the window size is set by [senseInstallSizeWindow]
     // from runInstallPage, before the window is shown (it used to race with the first 800 × 600).
-    if (isMacOS) {
-      windowManager.addListener(this);
-      windowManager.setPreventClose(true);
-    }
+    windowManager.addListener(this);
+    windowManager.setPreventClose(true);
   }
 
   @override
   void dispose() {
-    if (isMacOS) windowManager.removeListener(this);
+    windowManager.removeListener(this);
     super.dispose();
   }
 
   @override
   void onWindowClose() {
-    if (!isMacOS || _backend.working) return;
-    if (_backend.installed) {
-      _backend.finish(false);
-    } else {
-      exit(0);
+    switch (senseInstallCloseAction(
+        working: _backend.working,
+        installed: _backend.installed,
+        registered: _backend.registered,
+        upgrade: _upgrade != null)) {
+      case SenseInstallClose.ignore:
+        return;
+      case SenseInstallClose.finish:
+        _backend.finish(false);
+      case SenseInstallClose.quit:
+        exit(0);
     }
   }
 
@@ -113,7 +118,7 @@ class _SenseInstallPageState extends State<SenseInstallPage>
           initialPrinter: _options['PRINTER'] == '1',
           backend: _backend,
           onPickPath: _pickPath,
-          // Sense Remote (Mac M3): with the close prevented this arrives in `onWindowClose`.
+          // Sense Remote (Mac M3, #190): with the close prevented this arrives in `onWindowClose`.
           onClose: () => windowManager.close(),
           mac: isMacOS,
           onDragStart: () => windowManager.startDragging(),
@@ -124,6 +129,24 @@ class _SenseInstallPageState extends State<SenseInstallPage>
       ),
     );
   }
+}
+
+/// What the window close does on the setup page (Sürüm 14 #190, YH K5).
+enum SenseInstallClose { ignore, finish, quit }
+
+/// Pure: [working] = a step runs (precheck, install, registration, upgrade) → nothing; installed
+/// but not registered → nothing (the wizard keeps "Yeniden dene"); installed and registered →
+/// `finish`; nothing installed (or the upgrade page) → quit.
+SenseInstallClose senseInstallCloseAction(
+    {required bool working,
+    required bool installed,
+    required bool registered,
+    bool upgrade = false}) {
+  if (working) return SenseInstallClose.ignore;
+  if (installed) {
+    return registered || upgrade ? SenseInstallClose.finish : SenseInstallClose.ignore;
+  }
+  return SenseInstallClose.quit;
 }
 
 /// Sense Remote: the Sense version of this build (`sense-version` built-in option, then the

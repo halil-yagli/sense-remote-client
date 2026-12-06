@@ -49,6 +49,8 @@ import 'sense/components/button.dart' show SenseButtonKind;
 import 'sense/components/spinner.dart' show SenseSpinner;
 import 'sense/strings/connect.dart';
 import 'sense/screens/controller/data/tray_link.dart'; // Sense Remote (D3e)
+import 'sense/router.dart' show senseMayOpenConnection; // Sense Remote (Sürüm 14, K-1)
+import 'sense/screens/controller/sense_home_strings.dart' show senseHomeRoleFrom; // Sense Remote (K-1)
 
 import 'package:flutter_hbb/native/win32.dart'
     if (dart.library.html) 'package:flutter_hbb/web/win32.dart';
@@ -2289,6 +2291,21 @@ setEnvTerminalAdmin() {
   bind.mainSetEnv(key: 'IS_TERMINAL_ADMIN', value: 'Y');
 }
 
+/// Sense Remote (Sürüm 14, K-1): this computer's role and its Sense sign-in (the panel token is
+/// kept in the local options; it never reaches the UI). Any read error refuses.
+bool _senseLinkAllowed() {
+  try {
+    return senseMayOpenConnection(
+        role: senseHomeRoleFrom(
+            incomingOnly: bind.isIncomingOnly(),
+            outgoingOnly: bind.isOutgoingOnly(),
+            settingsDisabled: bind.isDisableSettings()),
+        signedIn: bind.mainGetLocalOption(key: 'access_token').isNotEmpty);
+  } catch (_) {
+    return false;
+  }
+}
+
 // uri link handler
 bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
   // Sense Remote (YH C5, D3e): the tray menu's "Çıkış yap" (would otherwise be
@@ -2389,6 +2406,13 @@ bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
   }
   if (loginMethod == 'request-approval') {
     password = null;
+  }
+  // Sense Remote (Sürüm 14, K-1 "Tamamen kaldır", #190): `--connect`, `senseremote://` and the
+  // other connection links open nothing without a signed-in Sense Controller (the window shows
+  // instead: the sign-in or the "kurulmamış" screen).
+  if (type != null && id != null && !_senseLinkAllowed()) {
+    debugPrint('Sense Remote: connection link refused (no signed-in Sense Controller)');
+    return false;
   }
   if (type != null && id != null) {
     switch (type) {

@@ -64,6 +64,53 @@ SenseEnrollAction senseEnrollAction(String code) {
   }
 }
 
+/// What the employee can do about a refused permission check before the install (Sürüm 14 #190,
+/// `POST /api/enroll/precheck`). [stop]: the panel says no (nothing to do here but tell an admin).
+enum SensePrecheckAction { retry, relogin, wait, foreign, stop }
+
+SensePrecheckAction sensePrecheckAction(String code) {
+  switch (code) {
+    case 'token_invalid':
+    case 'install_scope':
+    case 'device_mismatch':
+      return SensePrecheckAction.relogin;
+    case 'rate_limited':
+      return SensePrecheckAction.wait;
+    case 'domain_denied':
+      return SensePrecheckAction.foreign;
+    case 'permission_denied':
+    case 'device_closed':
+    case 'uuid_mismatch':
+      return SensePrecheckAction.stop;
+    default:
+      // network, retry, validation, not_ready, anything new: try again; never install.
+      return SensePrecheckAction.retry;
+  }
+}
+
+/// Answer of the permission check before the install (`main_sense_enroll_precheck`, panel
+/// contract `EnrollPrecheckResponse`): `{"ok": true, "projects": [...], "existing": bool}` or
+/// `{"ok": false, "code": "permission_denied" | "device_closed" | "domain_denied" | …}`. The
+/// placeholder `{"error": "not_ready"}` and anything unreadable are refusals (fail closed).
+class SensePrecheck {
+  const SensePrecheck.ok() : code = '';
+  const SensePrecheck.refused(this.code);
+
+  factory SensePrecheck.fromJson(String json) {
+    try {
+      final map = jsonDecode(json) as Map<String, dynamic>;
+      if (map['ok'] == true) return const SensePrecheck.ok();
+      final code = map['code'] ?? map['error'];
+      return SensePrecheck.refused(code is String && code.isNotEmpty ? code : 'other');
+    } catch (_) {
+      return const SensePrecheck.refused('other');
+    }
+  }
+
+  final String code;
+  bool get ok => code.isEmpty;
+}
+
 /// Whether a signed-in e-mail may install (company domain, any letter case).
 bool senseCompanyEmail(String email) =>
     email.trim().toLowerCase().endsWith(kSenseCompanyDomain);
@@ -228,6 +275,13 @@ class SenseInstallRequest {
   final bool desktopIcon;
   final bool printer;
 
+  /// Value for `main_sense_enroll_precheck` (`host` | `ctrl` | `both`, flutter_ffi.rs).
+  String get precheckRole => host && controller
+      ? 'both'
+      : host
+          ? 'host'
+          : 'ctrl';
+
   /// Value for `install_sense_install` (src/sense.rs `SenseRole::parse`).
   String get role => host && controller
       ? 'both'
@@ -289,6 +343,10 @@ abstract class SenseInstallBackend {
   /// Whether installing into [path] could overwrite other files (folder exists, not empty and
   /// not this app's own install folder). Shown in place, never as a window (YH K5).
   Future<bool> folderNotEmpty(String path);
+
+  /// Sürüm 14 (#190): asks the panel whether this account may install this computer with this
+  /// role, BEFORE anything is installed ([role] = [SenseInstallRequest.precheckRole]).
+  Future<SensePrecheck> enrollPrecheck(String role);
 
   /// "" on success, "cancelled" when the administrator prompt was declined, otherwise an error.
   Future<String> install(SenseInstallRequest request);

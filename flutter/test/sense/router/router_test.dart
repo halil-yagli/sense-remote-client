@@ -8,6 +8,7 @@ import 'package:flutter_hbb/utils/multi_window_manager.dart' show WindowType;
 import 'package:flutter_hbb/sense/router.dart';
 import 'package:flutter_hbb/sense/screens/controller/sense_home_strings.dart';
 import 'package:flutter_hbb/sense/screens/splash/sense_splash.dart';
+import 'package:flutter_hbb/sense/screens/unconfigured/sense_unconfigured_page.dart';
 import 'package:flutter_hbb/sense/strings/common.dart';
 import 'package:flutter_hbb/sense/tokens/sense_tokens.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,9 +27,14 @@ Future<void> _waitSplashOut(WidgetTester tester) async {
 }
 
 void main() {
+  // The bound screen listens to the window; tests draw the pure page.
+  final savedUnconfigured = senseUnconfiguredBuilder;
+  setUp(() => senseUnconfiguredBuilder =
+      (reason) => SenseUnconfiguredPage(reason: reason, onStartSetup: () {}));
   tearDown(() {
     senseClearEntries();
     senseSplashRequest.value = null;
+    senseUnconfiguredBuilder = savedUnconfigured;
   });
 
   group('role → home screen', () {
@@ -41,21 +47,68 @@ void main() {
       expect(senseHomeEntryFor(SenseHomeRole.none), isNull);
     });
 
-    testWidgets('missing entry falls back to the existing screens',
+    // Sürüm 14 (#190, YH K8): inverted. A missing entry (or no role) used to fall back to the
+    // stock RustDesk pages; now it is the locked "kurulmamış" screen (fail closed).
+    testWidgets('missing entry: the "kurulmamış" screen, never the stock pages',
         (tester) async {
       for (final role in SenseHomeRole.values) {
-        await tester.pumpWidget(_app(senseHomeFor(role,
-            fallback: () => const Text('stock'))));
-        expect(find.text('stock'), findsOneWidget, reason: '$role');
+        await tester.pumpWidget(_app(senseHomeFor(role)));
+        expect(find.byType(SenseUnconfiguredPage), findsOneWidget, reason: '$role');
       }
+    });
+
+    testWidgets('no role: the "kurulmamış" screen with "Rol kaydı yok" (SR-ROL-00)',
+        (tester) async {
+      senseRegisterScreens();
+      await tester.pumpWidget(_app(senseHomeFor(SenseHomeRole.none)));
+      final page = tester.widget<SenseUnconfiguredPage>(find.byType(SenseUnconfiguredPage));
+      expect(page.reason, SenseUnconfiguredReason.noRole);
+    });
+
+    testWidgets('native state wins over a role read from the hard settings', (tester) async {
+      senseRegisterEntry(SenseEntry.hostHome, () => const Text('host'));
+      await tester.pumpWidget(_app(senseHomeFor(SenseHomeRole.host,
+          unconfigured: SenseUnconfiguredReason.unreadable)));
+      expect(find.text('host'), findsNothing);
+      expect(tester.widget<SenseUnconfiguredPage>(find.byType(SenseUnconfiguredPage)).reason,
+          SenseUnconfiguredReason.unreadable);
+    });
+
+    test('state reading: native first, then the role; fail closed', () {
+      SenseUnconfiguredReason? f(SenseHomeRole role, String json) =>
+          senseUnconfiguredReasonFor(role: role, stateJson: json);
+      // The placeholder of the bridge before GUV-Ç: the role decides.
+      expect(f(SenseHomeRole.host, '{"error":"not_ready"}'), isNull);
+      expect(f(SenseHomeRole.none, '{"error":"not_ready"}'), SenseUnconfiguredReason.noRole);
+      expect(f(SenseHomeRole.none, ''), SenseUnconfiguredReason.noRole);
+      expect(f(SenseHomeRole.both, '{"unconfigured":false}'), isNull);
+      expect(f(SenseHomeRole.host, '{"unconfigured":true,"reason":"no_role"}'),
+          SenseUnconfiguredReason.noRole);
+      expect(f(SenseHomeRole.host, '{"unconfigured":true,"reason":"role_unreadable"}'),
+          SenseUnconfiguredReason.unreadable);
+      expect(f(SenseHomeRole.controller, '{"unconfigured":true,"reason":"role_invalid"}'),
+          SenseUnconfiguredReason.invalid);
+      // Unknown reason: locked anyway.
+      expect(f(SenseHomeRole.host, '{"unconfigured":true,"reason":"something_new"}'),
+          SenseUnconfiguredReason.unreadable);
+      expect(f(SenseHomeRole.host, 'not json'), isNull);
+    });
+
+    test('K-1: links open a connection only for a signed-in Controller', () {
+      for (final role in SenseHomeRole.values) {
+        expect(senseMayOpenConnection(role: role, signedIn: false), isFalse, reason: '$role');
+      }
+      expect(senseMayOpenConnection(role: SenseHomeRole.controller, signedIn: true), isTrue);
+      expect(senseMayOpenConnection(role: SenseHomeRole.both, signedIn: true), isTrue);
+      expect(senseMayOpenConnection(role: SenseHomeRole.host, signedIn: true), isFalse);
+      expect(senseMayOpenConnection(role: SenseHomeRole.none, signedIn: true), isFalse);
     });
 
     testWidgets('registered entry is used for its role only', (tester) async {
       senseRegisterEntry(SenseEntry.hostHome, () => const Text('host'));
       senseRegisterEntry(
           SenseEntry.controllerHome, () => const Text('controller'));
-      Widget home(SenseHomeRole r) =>
-          _app(senseHomeFor(r, fallback: () => const Text('stock')));
+      Widget home(SenseHomeRole r) => _app(senseHomeFor(r));
 
       await tester.pumpWidget(home(SenseHomeRole.host));
       expect(find.text('host'), findsOneWidget);
@@ -64,7 +117,9 @@ void main() {
       await tester.pumpWidget(home(SenseHomeRole.both));
       expect(find.text('controller'), findsOneWidget);
       await tester.pumpWidget(home(SenseHomeRole.none));
-      expect(find.text('stock'), findsOneWidget);
+      expect(find.byType(SenseUnconfiguredPage), findsOneWidget);
+      expect(find.text('host'), findsNothing);
+      expect(find.text('controller'), findsNothing);
     });
 
     test('senseRegisterScreens registers the four B screens (B3)', () {
