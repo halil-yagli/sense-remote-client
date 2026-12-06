@@ -81,7 +81,7 @@ void main() {
   group('page', () {
     testWidgets('a05: title, lead, Google button, hints', (tester) async {
       final c = SenseLoginController(FakeLogin(), interval: const Duration(hours: 1));
-      await tester.pumpWidget(app(page(SenseLoginPage(controller: c, onConnect: (_) {}))));
+      await tester.pumpWidget(app(page(SenseLoginPage(controller: c))));
       expect(find.text('Google ile giriş yap'), findsOneWidget);
       expect(find.textContaining('Listede yalnız o kişinin panelde üyesi olduğu projeler görünür'), findsOneWidget);
       expect(find.text('Tarayıcıda açılır · eşleştirme kodu karşılaştırılır · iki adımlı doğrulama'), findsOneWidget);
@@ -101,17 +101,17 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('without an account: connect by ID in place', (tester) async {
+    // Sürüm 14 K-1 (Halil: "Tamamen kaldır"): inverted. Signed out, there is no way to connect
+    // by ID — no link, no ID box, no connect button.
+    testWidgets('K-1: without an account there is no connecting by ID', (tester) async {
       final c = SenseLoginController(FakeLogin(), interval: const Duration(hours: 1));
-      final ids = <String>[];
-      await tester.pumpWidget(app(page(SenseLoginPage(controller: c, onConnect: ids.add))));
+      await tester.pumpWidget(app(page(SenseLoginPage(controller: c))));
+      expect(find.byKey(const Key('sense-login-id')), findsNothing);
+      expect(find.textContaining('kimlikle bağlan'), findsNothing);
       expect(find.byKey(const Key('sense-id-box')), findsNothing);
-      await tester.tap(find.byKey(const Key('sense-login-id')));
-      await tester.pump();
-      final field = find.descendant(of: find.byKey(const Key('sense-id-field')), matching: find.byType(TextField));
-      await tester.enterText(field, '482913207');
-      await tester.tap(find.byKey(const Key('sense-id-connect')));
-      expect(ids, ['482913207']);
+      expect(find.byKey(const Key('sense-id-field')), findsNothing);
+      expect(find.byKey(const Key('sense-id-connect')), findsNothing);
+      expect(find.byType(TextField), findsNothing);
       c.dispose();
     });
   });

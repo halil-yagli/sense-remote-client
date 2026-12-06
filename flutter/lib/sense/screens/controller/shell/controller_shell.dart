@@ -7,7 +7,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
-import '../../../../common.dart' show connect, gFFI, isMacOS;
+import '../../../../common.dart' show gFFI, isMacOS;
 import '../../../components/sense_version_chip.dart' show senseAppVersion;
 import '../../../diag_log.dart';
 import '../../../sense.dart';
@@ -175,11 +175,8 @@ class _SenseControllerShellState extends State<SenseControllerShell> with Widget
             openConnections: widget.accountBackend.openConnections,
             child: signedIn
                 ? _page(email)
-                : _scroll(SenseLoginPage(
-                    controller: _login,
-                    onConnect: (id) => connect(context, id),
-                    onConnectRelay: (id) => connect(context, id, forceRelay: true),
-                  )),
+                // K-1 (Sürüm 14): signed out = sign in only, no connecting by ID.
+                : _scroll(SenseLoginPage(controller: _login)),
           ),
         );
       });

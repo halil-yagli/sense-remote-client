@@ -124,30 +124,13 @@ void main() {
       expect(r.relay, isEmpty);
     });
 
-    testWidgets('the sign-in page has the same row', (tester) async {
-      final relay = <String>[];
+    // Sürüm 14 K-1: the sign-in page has no ID box any more (so no relay row either).
+    testWidgets('the sign-in page has no ID box (K-1)', (tester) async {
       final c = SenseLoginController(FakeLogin());
       setWindow(tester, const Size(1180, 900));
-      await tester.pumpWidget(app(SenseLoginPage(controller: c, onConnect: (_) {}, onConnectRelay: relay.add)));
-      await tester.tap(find.byKey(const Key('sense-login-id')));
+      await tester.pumpWidget(app(SenseLoginPage(controller: c)));
       await tester.pump();
-      expect(find.byKey(const Key('sense-id-relay')), findsOneWidget);
-      await tester.enterText(find.byKey(const Key('sense-id-field')), '482913207');
-      await tester.tap(find.byKey(const Key('sense-id-relay')));
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('sense-id-connect')));
-      await tester.pump();
-      expect(relay, ['482913207']);
-      c.dispose();
-    });
-
-    testWidgets('the sign-in page without the callback has no row', (tester) async {
-      final c = SenseLoginController(FakeLogin());
-      setWindow(tester, const Size(1180, 900));
-      await tester.pumpWidget(app(SenseLoginPage(controller: c, onConnect: (_) {})));
-      await tester.tap(find.byKey(const Key('sense-login-id')));
-      await tester.pump();
-      expect(find.byKey(const Key('sense-id-field')), findsOneWidget);
+      expect(find.byKey(const Key('sense-id-field')), findsNothing);
       expect(find.byKey(const Key('sense-id-relay')), findsNothing);
       c.dispose();
     });
