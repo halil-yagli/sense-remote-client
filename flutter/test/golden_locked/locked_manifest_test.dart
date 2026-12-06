@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Repository-relative path with forward slashes.
 String _rel(String path) {
-  final p = path.replaceAll('\', '/');
+  final p = path.replaceAll(r'\', '/');
   final i = p.indexOf('flutter/test/');
   return i < 0 ? p : p.substring(i);
 }
