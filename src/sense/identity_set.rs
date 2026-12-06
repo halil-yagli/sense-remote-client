@@ -104,6 +104,9 @@ pub enum SenseIdentityIpc {
     },
     /// Root daemon → user `--server`: stored or not.
     Stored(bool),
+    /// Sürüm 14 (YŞ, #58): uninstaller → `--server`, which holds the device key: send the signed
+    /// `POST /api/device/uninstalled`. Answered with `Answer` (`lifecycle::answer_json`).
+    Uninstalled { remove_from_panel: bool },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -590,6 +593,9 @@ pub async fn on_main_ipc(message: SenseIdentityIpc) -> Option<SenseIdentityIpc> 
         SenseIdentityIpc::RecentQuery => {
             Some(SenseIdentityIpc::Answer(super::host_recent::list_json()))
         }
+        SenseIdentityIpc::Uninstalled { remove_from_panel } => Some(SenseIdentityIpc::Answer(
+            super::lifecycle::uninstalled_here(remove_from_panel).await,
+        )),
         SenseIdentityIpc::Answer(_) | SenseIdentityIpc::Store { .. } | SenseIdentityIpc::Stored(_) => {
             None
         }
@@ -679,7 +685,7 @@ async fn set_in_server(name: &str, location_id: &str) -> String {
 }
 
 /// `ts` of the next request: the clock, always above the last one sent (stored before sending).
-fn next_ts() -> i64 {
+pub(super) fn next_ts() -> i64 {
     let last = super::report_sig::parse_reservation(&config::LocalConfig::get_option(OPTION_INFO_TS));
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -697,7 +703,7 @@ fn next_ts() -> i64 {
 /// UI → `--server`. Windows: only a SYSTEM-owned main pipe (the service's `--server`), as for
 /// the permanent password; macOS: the user `--server`.
 #[tokio::main(flavor = "current_thread")]
-async fn ipc_call(message: SenseIdentityIpc, timeout_ms: u64) -> Option<String> {
+pub(super) async fn ipc_call(message: SenseIdentityIpc, timeout_ms: u64) -> Option<String> {
     #[cfg(windows)]
     let mut conn = match crate::ipc::connect_main_system(1_000).await {
         Ok(conn) => conn,
@@ -1100,6 +1106,9 @@ mod tests {
                 location_id: String::new(),
             },
             SenseIdentityIpc::Stored(true),
+            SenseIdentityIpc::Uninstalled {
+                remove_from_panel: true,
+            },
         ] {
             let data = crate::ipc::Data::SenseIdentitySet(message.clone());
             let text = serde_json::to_string(&data).unwrap();

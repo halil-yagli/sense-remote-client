@@ -91,6 +91,9 @@ pub mod guard;
 // Sense Remote (#77): a session without an IPC listener has no connection (macOS updater).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub mod idle_ipc;
+// Sense Remote (YŞ, D13-6): files a newer version left behind after a rollback (report only).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod leftover;
 pub mod keys;
 pub mod manifest;
 pub mod manual;
@@ -101,6 +104,9 @@ pub mod order;
 pub mod rollback;
 pub mod rollback_seen;
 // Sense Remote (B1): open Controller session marker for the macOS root updater.
+// Sense Remote (YŞ, #193): reopen the app in the background (macOS).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub mod restore_mac;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub mod outgoing;
 #[cfg_attr(target_os = "macos", allow(dead_code))]

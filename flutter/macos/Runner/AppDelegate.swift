@@ -19,9 +19,30 @@ class AppDelegate: FlutterAppDelegate {
     
     override func applicationDidFinishLaunching(_ aNotification: Notification) {
         launched = true;
-        NSApplication.shared.activate(ignoringOtherApps: true);
+        // Sense Remote (YS, #193): a background process or a window reopened by an update never takes
+        // the focus: nothing may come in front of the application on a kiosk screen.
+        if !senseStartedInBackground() {
+            NSApplication.shared.activate(ignoringOtherApps: true);
+        }
         // Sense Remote (H5, MAC-SONRA-15): the Sense icon stays above the maintenance curtain.
         SenseCurtainIcon.shared.start()
+    }
+
+    // Sense Remote (YS, #193): true for the processes that only work in the background, and for a
+    // launch an update made on purpose in the background (marker file of this user, written by
+    // the update, `src/sense/update/restore_mac.rs`; the name and the 60 s limit are the same there).
+    private func senseStartedInBackground() -> Bool {
+        let background = ["--server", "--service", "--tray", "--update", "--check-hwcodec-config"]
+        if CommandLine.arguments.dropFirst().contains(where: { background.contains($0) }) {
+            return true
+        }
+        let path = "/tmp/.sense-remote-bg-open-\(getuid())"
+        if let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+           let modified = attributes[.modificationDate] as? Date,
+           Date().timeIntervalSince(modified) < 60 {
+            return true
+        }
+        return false
     }
 
     // Sense Remote (D3f): the app menu's "Sense Remote Hakkında" opens the Sense About page in

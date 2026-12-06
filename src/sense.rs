@@ -830,6 +830,9 @@ pub mod grants;
 pub mod host_recent;
 #[allow(dead_code)]
 pub mod identity_set;
+// Sense Remote (Sürüm 14, YŞ): the uninstall notice and the tray sign-out (`/api/device/*`).
+#[allow(dead_code)]
+pub mod lifecycle;
 #[allow(dead_code)]
 pub mod option_lock;
 #[allow(dead_code)]

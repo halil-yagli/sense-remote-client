@@ -1182,11 +1182,13 @@ async fn handle(data: Data, stream: &mut Connection) {
                     {
                         // our launchagent interval is 1 second
                         hbb_common::sleep(1.5).await;
-                        std::process::Command::new("open")
-                            .arg("-n")
-                            .arg(&format!("/Applications/{}.app", crate::get_app_name()))
-                            .spawn()
-                            .ok();
+                        // Sense Remote (YŞ, #193): the window that was open comes back behind the
+                        // application on screen (`open -g`, no focus grab).
+                        crate::sense::update::restore_mac::open_in_background(&format!(
+                            "/Applications/{}.app",
+                            crate::get_app_name()
+                        ))
+                        .ok();
                     }
                     // leave above open a little time
                     hbb_common::sleep(0.3).await;

@@ -259,9 +259,16 @@ pub fn ffi_notify(title: &str, body: &str) -> String {
 fn show_notification(title: &str, body: &str) -> Result<(), &'static str> {
     use tauri_winrt_notification::{Duration, Sound, Toast};
     let pressed = title.to_owned();
-    // Sense Remote: no AppUserModelID of our own is registered yet (installer shortcut), so the
-    // PowerShell id is used, as RustDesk does for its install toasts.
-    Toast::new(Toast::POWERSHELL_APP_ID)
+    // Sense Remote (YŞ, #62): the notification carries Sense Remote's own AppUserModelID, so
+    // Windows names it "Sense Remote" and not "Windows PowerShell" (the registration is the
+    // per-user registry key below; no shortcut needed). When it can not be written the
+    // PowerShell id is the fallback (a notification with the wrong name beats none).
+    let app_id = if register_app_id() {
+        NOTIFY_APP_ID
+    } else {
+        Toast::POWERSHELL_APP_ID
+    };
+    Toast::new(app_id)
         .title(title)
         .text1(body)
         .sound(Some(Sound::Default))
@@ -275,6 +282,43 @@ fn show_notification(title: &str, body: &str) -> Result<(), &'static str> {
             hbb_common::log::warn!("Sense Remote: notification not shown: {err}");
             "failed"
         })
+}
+
+/// Sense Remote (YŞ, #62): AppUserModelID of our notifications (Windows).
+pub const NOTIFY_APP_ID: &str = "SenseDepartment.SenseRemote";
+
+/// Pure: registry key (under HKCU) and values that make Windows show `display_name` as the
+/// sender of a notification with `NOTIFY_APP_ID`.
+pub fn app_id_registration(display_name: &str) -> (String, Vec<(&'static str, String)>) {
+    (
+        format!(r"Software\Classes\AppUserModelId\{NOTIFY_APP_ID}"),
+        vec![
+            ("DisplayName", display_name.to_owned()),
+            // No "show in settings" entry of its own: the app has its own notification choices.
+            ("ShowInSettings", "0".to_owned()),
+        ],
+    )
+}
+
+/// Writes the registration once per start; `false` when the key can not be written.
+#[cfg(windows)]
+fn register_app_id() -> bool {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    static DONE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DONE.get_or_init(|| {
+        let (key_path, values) = app_id_registration(&crate::common::get_app_display_name());
+        let Ok((key, _)) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(key_path) else {
+            return false;
+        };
+        let wrote = |name: &str, value: &String| {
+            if name == "ShowInSettings" {
+                key.set_value(name, &value.parse::<u32>().unwrap_or(0)).is_ok()
+            } else {
+                key.set_value(name, value).is_ok()
+            }
+        };
+        values.iter().all(|(name, value)| wrote(name, value))
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -473,6 +517,14 @@ mod tests {
     #[test]
     fn sign_out_link_is_the_bare_authority() {
         assert!(sign_out_link().ends_with("://sense-signout"));
+    }
+
+    #[test]
+    fn notification_has_its_own_app_id_and_name() {
+        let (key, values) = app_id_registration("Sense Remote");
+        assert_eq!(key, r"Software\Classes\AppUserModelId\SenseDepartment.SenseRemote");
+        assert_eq!(values[0], ("DisplayName", "Sense Remote".to_owned()));
+        assert!(values.iter().any(|(name, value)| *name == "ShowInSettings" && value == "0"));
     }
 
     #[test]

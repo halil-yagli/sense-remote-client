@@ -53,6 +53,94 @@ pub fn uninstall_pre_commands(exe: Option<&str>) -> String {
     out
 }
 
+/// One program start after an update or a rollback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RestoreStep {
+    pub session: u32,
+    /// `true` = the tray (`--tray`), `false` = the main window (minimized, no focus).
+    pub tray: bool,
+}
+
+/// Sürüm 14 (YŞ, #193): what starts again after an update or a rollback: the tray in every
+/// session it ran in (the tray first: it is what keeps the service reachable from the screen)
+/// and the main window only in a session where it was open, never in session 0, each session
+/// once. Nothing is started that was not running before.
+pub fn restore_plan(tray: &[u32], main_window: &[u32]) -> Vec<RestoreStep> {
+    let mut steps = Vec::new();
+    for (sessions, is_tray) in [(tray, true), (main_window, false)] {
+        let mut seen = Vec::new();
+        for session in sessions.iter().copied().filter(|session| *session != 0) {
+            if !seen.contains(&session) {
+                seen.push(session);
+                steps.push(RestoreStep { session, tray: is_tray });
+            }
+        }
+    }
+    steps
+}
+
+/// Sürüm 14 (YŞ, #190, B4): a real uninstall also removes this computer's identity (ID + device
+/// key pair) and the unpacked copy, so a copy started afterwards can not show up in the panel
+/// and the ID server with the old identity. Lines for the elevated uninstall script, run after
+/// the program and the service are gone:
+/// - the invoking user's config folder (`%APPDATA%\<app>`, computed by the caller: the elevated
+///   cmd may belong to another administrator) and the unpacked copy (`%LOCALAPPDATA%\<app>`);
+/// - the service profiles' config folders (`LocalService`, where the service's `--server` keeps
+///   the key pair, and `systemprofile`), by `%WINDIR%` in the script itself.
+/// A computed folder is used only when it is absolute, free of the characters that break a
+/// command line, deep enough not to be a drive or a profile root, and named exactly like the
+/// app: anything else is left alone. Session recordings (`ProgramData`) stay, as before.
+pub fn clean_identity_commands(
+    user_config: Option<&std::path::Path>,
+    local_copy: Option<&std::path::Path>,
+    app_name: &str,
+) -> String {
+    let mut out = String::new();
+    for dir in [user_config, local_copy].into_iter().flatten() {
+        if let Some(dir) = removable_app_dir(dir, app_name) {
+            out.push_str(&format!("if exist \"{dir}\" rd /s /q \"{dir}\"\r\n"));
+        }
+    }
+    if is_plain_app_name(app_name) {
+        for root in [
+            r"ServiceProfiles\LocalService\AppData\Roaming",
+            r"System32\config\systemprofile\AppData\Roaming",
+        ] {
+            out.push_str(&format!(
+                "if exist \"%WINDIR%\\{root}\\{app_name}\" rd /s /q \"%WINDIR%\\{root}\\{app_name}\"\r\n"
+            ));
+        }
+    }
+    out
+}
+
+/// An app name that is safe inside a path in a command line.
+fn is_plain_app_name(app_name: &str) -> bool {
+    !app_name.is_empty()
+        && app_name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ' ')
+}
+
+/// The folder as a string for the script, when it passes the rules of `clean_identity_commands`.
+fn removable_app_dir(dir: &std::path::Path, app_name: &str) -> Option<String> {
+    let text = dir.to_str()?;
+    let bytes = text.as_bytes();
+    let absolute = bytes.len() > 3
+        && bytes[0].is_ascii_alphabetic()
+        && text.get(1..3) == Some(r":\");
+    let clean = !text.contains(['"', '%', '\r', '\n', '\0', '&', '|', '^', '<', '>']);
+    let depth = text
+        .get(3..)
+        .map_or(0, |rest| rest.split('\\').filter(|part| !part.is_empty()).count());
+    let named = dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case(app_name));
+    (absolute && clean && depth >= 3 && named && is_plain_app_name(app_name))
+        .then(|| text.trim_end_matches('\\').to_owned())
+}
+
 /// Whether the uninstall may delete under `<ProgramData>\SenseRemote`: only a real folder with
 /// the updater's protected security (`apply_win::is_expected_sddl`).
 pub fn cleanup_allowed(top: DirKind, sddl: Option<&str>) -> bool {
@@ -449,6 +537,73 @@ mod tests {
             uninstall_pre_commands(None),
             "schtasks /Delete /TN \"SenseRemoteUpdateGuard\" /F > nul 2>&1\r\n"
         );
+    }
+
+    #[test]
+    fn restore_starts_only_what_ran_before_and_never_in_session_0() {
+        // Nothing ran: nothing starts (no window comes up on its own).
+        assert!(restore_plan(&[], &[]).is_empty());
+        // A tray only: just the tray.
+        assert_eq!(
+            restore_plan(&[1], &[]),
+            vec![RestoreStep { session: 1, tray: true }]
+        );
+        // Both: the tray first, the window after; session 0 and repeats are dropped.
+        assert_eq!(
+            restore_plan(&[0, 2, 2], &[2, 0, 2]),
+            vec![
+                RestoreStep { session: 2, tray: true },
+                RestoreStep { session: 2, tray: false },
+            ]
+        );
+        // A window without a tray (the tray was closed by the person) gets no tray from us.
+        assert_eq!(
+            restore_plan(&[], &[3]),
+            vec![RestoreStep { session: 3, tray: false }]
+        );
+    }
+
+    #[test]
+    fn clean_identity_removes_only_app_named_deep_folders() {
+        use std::path::Path;
+        let lines = clean_identity_commands(
+            Some(Path::new(r"C:\Users\Ece\AppData\Roaming\SenseRemote")),
+            Some(Path::new(r"C:\Users\Ece\AppData\Local\senseremote")),
+            "SenseRemote",
+        );
+        assert!(lines.contains(
+            "if exist \"C:\\Users\\Ece\\AppData\\Roaming\\SenseRemote\" rd /s /q \"C:\\Users\\Ece\\AppData\\Roaming\\SenseRemote\"\r\n"
+        ));
+        assert!(lines.contains("\"C:\\Users\\Ece\\AppData\\Local\\senseremote\"\r\n"));
+        // The service profiles come by %WINDIR% (the SYSTEM service keeps the key pair there).
+        assert!(lines.contains(
+            "\"%WINDIR%\\ServiceProfiles\\LocalService\\AppData\\Roaming\\SenseRemote\""
+        ));
+        assert!(lines.contains(
+            "\"%WINDIR%\\System32\\config\\systemprofile\\AppData\\Roaming\\SenseRemote\""
+        ));
+    }
+
+    #[test]
+    fn clean_identity_refuses_odd_folders() {
+        use std::path::Path;
+        let only_fixed = |dir: &str| {
+            let lines = clean_identity_commands(Some(Path::new(dir)), None, "SenseRemote");
+            // Only the two fixed service profile lines remain.
+            assert_eq!(lines.lines().count(), 2, "{dir}: {lines}");
+        };
+        // Not named like the app, a drive or profile root, too shallow, relative, empty (no
+        // config folder), or with a character that breaks the command line.
+        only_fixed(r"C:\Users\Ece\AppData\Roaming");
+        only_fixed(r"C:\");
+        only_fixed(r"C:\SenseRemote");
+        only_fixed(r"C:\Users\SenseRemote");
+        only_fixed("SenseRemote");
+        only_fixed("");
+        only_fixed(r"C:\Users\Ece\Roaming\Sense%Remote");
+        only_fixed(r"C:\Users\Ece & calc\Roaming\SenseRemote");
+        // An odd app name leaves even the service profile lines out.
+        assert_eq!(clean_identity_commands(None, None, "Sense\" Remote"), "");
     }
 
     #[test]

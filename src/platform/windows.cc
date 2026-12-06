@@ -260,7 +260,9 @@ extern "C"
             if (show)
             {
                 si.lpDesktop = (LPWSTR)L"winsta0\\default";
-                si.wShowWindow = SW_SHOW;
+                // Sense Remote (YS, #193): show mode 2 = minimized, not activated (an update puts the
+                // window back behind the application on screen, not in front of it).
+                si.wShowWindow = (show == 2) ? SW_SHOWMINNOACTIVE : SW_SHOW;
             }
             wchar_t buf[MAX_PATH];
             wcscpy_s(buf, MAX_PATH, cmd);
