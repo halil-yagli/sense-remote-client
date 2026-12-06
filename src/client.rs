@@ -4164,6 +4164,8 @@ impl LoginConfigHandler {
         if self.skips_saved_password() {
             lr.password.clear();
         }
+        // Sense Remote (Surum 14, G4): the Host admits only a Controller signed in to the panel.
+        lr.sense_actor = crate::sense::actor::login_proof();
         match self.conn_type {
             ConnType::FILE_TRANSFER => lr.set_file_transfer(FileTransfer {
                 dir: self.get_remote_dir(),

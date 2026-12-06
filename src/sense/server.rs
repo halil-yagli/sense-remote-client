@@ -27,9 +27,10 @@ const fn env_or(value: Option<&'static str>, default: &'static str) -> &'static 
     }
 }
 
-/// ID server (hbbs), `host` or `host:port` (port 21116 when missing).
+/// ID server (hbbs), `host` or `host:port` (port 21116 when missing). Sürüm 14 (GUV-Ç): the
+/// default is our own server in Türkiye; the old test server abroad is no longer built in.
 pub const RENDEZVOUS_SERVER: &str =
-    env_or(option_env!("SENSE_RENDEZVOUS_SERVER"), "130.210.66.22");
+    env_or(option_env!("SENSE_RENDEZVOUS_SERVER"), "tr1.snsdpt.com");
 
 /// Relay server (hbbr), `host` or `host:port` (port 21117 when missing). Same host by default.
 pub const RELAY_SERVER: &str = env_or(option_env!("SENSE_RELAY_SERVER"), RENDEZVOUS_SERVER);
@@ -37,7 +38,7 @@ pub const RELAY_SERVER: &str = env_or(option_env!("SENSE_RELAY_SERVER"), RENDEZV
 /// Public key of our hbbs (base64 of the 32-byte Ed25519 key). Not secret.
 pub const RS_PUB_KEY: &str = env_or(
     option_env!("SENSE_RS_PUB_KEY"),
-    "4NFLedghh3cvGMgdCyIS5uKWRZVl3WHK7NZEHjxbNrw=",
+    "oR6vnaF5CpHN1orsbE4qZoTD3pXJ0wRPxilcIlJOnaE=",
 );
 
 /// Sense Remote (Sürüm 11, SRV): how the built-in server is shown on the connection card
@@ -257,13 +258,22 @@ mod tests {
     fn defaults_are_our_server_and_key() {
         // The CI builds and tests run without the variables: the defaults are what ships.
         if var_unset(option_env!("SENSE_RENDEZVOUS_SERVER")) {
-            assert_eq!(RENDEZVOUS_SERVER, "130.210.66.22");
+            assert_eq!(RENDEZVOUS_SERVER, "tr1.snsdpt.com");
         }
         if var_unset(option_env!("SENSE_RELAY_SERVER")) {
             assert_eq!(RELAY_SERVER, RENDEZVOUS_SERVER);
         }
         if var_unset(option_env!("SENSE_RS_PUB_KEY")) {
-            assert_eq!(RS_PUB_KEY, "4NFLedghh3cvGMgdCyIS5uKWRZVl3WHK7NZEHjxbNrw=");
+            assert_eq!(RS_PUB_KEY, "oR6vnaF5CpHN1orsbE4qZoTD3pXJ0wRPxilcIlJOnaE=");
+        }
+    }
+
+    #[test]
+    fn old_server_abroad_is_not_built_in() {
+        // Sürüm 14 (GUV-Ç): the old default (a test server abroad) is gone, also as a fallback.
+        for value in [RENDEZVOUS_SERVER, RELAY_SERVER, RS_PUB_KEY] {
+            assert!(!value.contains("130.210.66.22"), "{value}");
+            assert_ne!(value, "4NFLedghh3cvGMgdCyIS5uKWRZVl3WHK7NZEHjxbNrw=");
         }
     }
 
@@ -376,11 +386,12 @@ mod tests {
     #[test]
     fn default_ip_server_allow_list() {
         if var_unset(option_env!("SENSE_RENDEZVOUS_SERVER")) {
-            assert_eq!(rendezvous_server_with_port(), "130.210.66.22:21116");
-            assert!(is_our_server("130.210.66.22"));
-            assert!(is_our_server("130.210.66.22:21116"));
-            assert!(!is_our_server("130.210.66.23"));
-            assert!(!is_our_server("130.210.66.22:21115"));
+            assert_eq!(rendezvous_server_with_port(), "tr1.snsdpt.com:21116");
+            assert!(is_our_server("tr1.snsdpt.com"));
+            assert!(is_our_server("TR1.snsdpt.com:21116"));
+            assert!(!is_our_server("tr2.snsdpt.com"));
+            assert!(!is_our_server("130.210.66.22"));
+            assert!(!is_our_server("tr1.snsdpt.com:21115"));
         }
     }
 

@@ -162,6 +162,20 @@ pub fn session_add_sync(
     conn_token: Option<String>,
     login_method: String,
 ) -> SyncReturn<String> {
+    // Sense Remote (Sürüm 14, K-1): only a Controller signed in to the panel, with `connect` in
+    // its signed grants, opens a session (no "connect without an account" left).
+    if let Err(code) = crate::sense::conn_policy::controller_admits_now() {
+        if is_terminal {
+            std::env::remove_var("IS_TERMINAL_ADMIN");
+        }
+        log::warn!("Sense Remote: outgoing session refused: {code}");
+        return SyncReturn(format!(
+            "Failed to add session with id {}, {} {}",
+            &id,
+            crate::sense::conn_policy::REFUSED,
+            serde_json::json!({ "neden": code })
+        ));
+    }
     let add_res = session_add(
         &session_id,
         &id,
@@ -2563,14 +2577,26 @@ fn set_cur_session_id_(session_id: SessionID, _keyboard_mode: &str) {
 }
 
 pub fn install_show_run_without_install() -> SyncReturn<bool> {
-    SyncReturn(show_run_without_install())
+    // Sense Remote (Sürüm 14, #190 K1): no portable run ("kurmadan çalıştır").
+    let _ = show_run_without_install;
+    SyncReturn(false)
 }
 
 pub fn install_run_without_install() {
-    run_without_install();
+    // Sense Remote (Sürüm 14, #190 K1): no portable run; an uninstalled computer takes no
+    // connection.
+    let _ = run_without_install;
+    log::warn!("Sense Remote: run without install refused");
 }
 
 pub fn install_install_me(options: String, path: String) {
+    // Sense Remote (Sürüm 14, #190 K3): RustDesk's install page bypassed the Sense sign-in;
+    // installing goes only through `install_sense_install` (sign-in + panel precheck), which
+    // prepares `pending_install_commands`; without them nothing is installed here.
+    if crate::sense::pending_install_commands().is_empty() {
+        log::warn!("Sense Remote: install_install_me refused, use the Sense setup screen");
+        return;
+    }
     install_me(options, path, false, false);
 }
 
@@ -2909,7 +2935,7 @@ const SENSE_NOT_READY_JSON: &str = r#"{"error":"not_ready"}"#;
 /// "kurulmamış" screen reads it at start. Later `{"unconfigured": bool, "reason": "no_role" |
 /// "no_envelope" | "signed_out" | …}`.
 pub fn main_sense_unconfigured_state() -> String {
-    SENSE_NOT_READY_JSON.to_owned()
+    crate::sense::conn_policy::unconfigured_state_now()
 }
 
 /// GUV-Ç (body) / GUV-A (wizard) · K2 K5 K8 G1 (#190): `POST /api/enroll/precheck` before the
@@ -2917,8 +2943,7 @@ pub fn main_sense_unconfigured_state() -> String {
 /// `role` = `host` | `ctrl` | `both`. Later `{"ok": true, "projects": [...]}` or `{"ok": false,
 /// "code": "permission_denied" | "device_closed" | "domain_denied" | …}`.
 pub fn main_sense_enroll_precheck(role: String) -> String {
-    let _ = role;
-    SENSE_NOT_READY_JSON.to_owned()
+    crate::sense::enroll::precheck(&role)
 }
 
 /// YŞ (body) / UY14 (tray item) · C5 H6 (7b, #64): "Oturumu kapat" in the tray; `POST

@@ -10,8 +10,9 @@
 //!   (`mac_apply::keep_root_options`, the macOS daemon's list);
 //! - the `--password` command line prints `CLI_PASSWORD_REFUSED`.
 //!
-//! `RoleState` is `sense::installed_role_state()`: `Ok(None)` = not installed, RustDesk behaves
-//! as before. A role that can not be read (`Err`) is never less strict than an installed one.
+//! `RoleState` is `sense::installed_role_state()`. Sürüm 14 (#190 G1, fail-closed): no role
+//! (`Ok(None)`) and a role that can not be read (`Err`) are as strict as a Host; RustDesk's open
+//! defaults never come back because the role is missing.
 
 use crate::sense::{mac_apply, SenseRole};
 use std::collections::HashMap;
@@ -22,9 +23,10 @@ pub type RoleState = Result<Option<SenseRole>, String>;
 /// Main IPC `Config` names that write the permanent password or the identity.
 pub const GUARDED_CONFIG_NAMES: [&str; 3] = ["permanent-password", "salt", "id"];
 
-/// A role is installed, or one is there that can not be read.
-pub fn locked(state: &RoleState) -> bool {
-    !matches!(state, Ok(None))
+/// Always: an installed role, no role and an unreadable role are all locked (Sürüm 14, #190 G1;
+/// before, "no role" was unlocked).
+pub fn locked(_state: &RoleState) -> bool {
+    true
 }
 
 /// Whether a main IPC `Config(name, Some(_))` write is refused. Pure.
@@ -39,12 +41,12 @@ pub fn protects_sync_config(state: &RoleState) -> bool {
 }
 
 /// Whether protected options are kept: as `mac_apply::sync_protected` on macOS, a role that
-/// takes incoming connections (Host, Host + Controller) or an unreadable one. A Controller only
-/// connects out; its own settings stay its own.
+/// takes incoming connections (Host, Host + Controller), an unreadable one and no role (Sürüm 14,
+/// #190 G1). A Controller only connects out; its own settings stay its own.
 pub fn protects_options(state: &RoleState) -> bool {
     match state {
-        Ok(None) | Ok(Some(SenseRole::Controller)) => false,
-        Ok(Some(_)) | Err(_) => true,
+        Ok(Some(SenseRole::Controller)) => false,
+        Ok(Some(_)) | Ok(None) | Err(_) => true,
     }
 }
 
@@ -96,13 +98,9 @@ mod tests {
     #[test]
     fn config_write_decision_table() {
         for state in states() {
-            let installed = !matches!(state, Ok(None));
+            // Sürüm 14 (#190 G1): no role is refused like an installed one.
             for name in GUARDED_CONFIG_NAMES {
-                assert_eq!(
-                    refuses_config_write(name, &state),
-                    installed,
-                    "{state:?} {name}"
-                );
+                assert!(refuses_config_write(name, &state), "{state:?} {name}");
             }
             for name in [
                 "temporary-password",
@@ -120,16 +118,16 @@ mod tests {
     }
 
     #[test]
-    fn locks_follow_the_role_state() {
+    fn every_role_state_is_locked() {
+        // Sürüm 14 (#190 G1): before, `Ok(None)` (no role) was unlocked = stock RustDesk.
         for state in states() {
-            let installed = !matches!(state, Ok(None));
-            assert_eq!(locked(&state), installed, "{state:?}");
-            assert_eq!(protects_sync_config(&state), installed, "{state:?}");
-            assert_eq!(refuses_cli_password(&state), installed, "{state:?}");
+            assert!(locked(&state), "{state:?}");
+            assert!(protects_sync_config(&state), "{state:?}");
+            assert!(refuses_cli_password(&state), "{state:?}");
         }
-        // Options: as on macOS, the incoming roles and an unreadable role.
+        // Options: no role, the incoming roles and an unreadable role; a Controller keeps its own.
         let options: Vec<bool> = states().iter().map(protects_options).collect();
-        assert_eq!(options, [false, true, true, false, true]);
+        assert_eq!(options, [true, true, true, false, true]);
     }
 
     fn own() -> Value {
@@ -155,9 +153,12 @@ mod tests {
     }
 
     #[test]
-    fn sync_config_without_a_role_is_untouched() {
-        let merged = sync_config_for(&Ok(None), incoming(), || panic!("own config read"));
-        assert_eq!(merged, incoming());
+    fn sync_config_without_a_role_keeps_password_and_id() {
+        // Sürüm 14 (#190 G1): before, a UI process could overwrite id / password with no role.
+        let merged = sync_config_for(&Ok(None), incoming(), own);
+        for field in mac_apply::PROTECTED_CONFIG_FIELDS {
+            assert_eq!(merged[field], own()[field], "{field}");
+        }
     }
 
     #[test]
@@ -201,6 +202,7 @@ mod tests {
             ])
         };
         for state in [
+            Ok(None),
             Ok(Some(SenseRole::Host)),
             Ok(Some(SenseRole::Both)),
             Err("unreadable".to_owned()),
@@ -219,7 +221,7 @@ mod tests {
                 "{state:?}"
             );
         }
-        for state in [Ok(None), Ok(Some(SenseRole::Controller))] {
+        for state in [Ok(Some(SenseRole::Controller))] {
             let mut incoming = ui();
             keep_options(&state, &mut incoming, || panic!("own options read"));
             assert_eq!(incoming, ui(), "{state:?}");

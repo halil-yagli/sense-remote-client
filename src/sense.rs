@@ -18,8 +18,12 @@
 //! `/Library/Application Support/SenseRemote/state.json` (`mac_state`). Only root writes it:
 //! the privileged installer step (`install_mac`) and the daemon when it applies a signed panel
 //! envelope (`mac_apply`). Every process reads it at start like the registry on Windows; a
-//! missing file means "not installed" (`installed_role` is `None`, full UI), a file that breaks
-//! the rules (owner, mode, symlink, content) gives no role either and is logged.
+//! missing file means "not installed", a file that breaks the rules (owner, mode, symlink,
+//! content) gives no role either and is logged.
+//!
+//! Sense Remote (Sürüm 14, #190 G1): no role, or a role that can not be read, is CLOSED, never
+//! "stock RustDesk": outgoing-only with settings locked (so the service does not register at the
+//! ID server), no server in a UI process, every incoming login refused (`conn_policy`).
 
 use base::config::keys;
 use hbb_common::{config, log};
@@ -112,7 +116,16 @@ pub fn role_settings(role: Option<SenseRole>) -> (Settings, Settings) {
         }
         Some(SenseRole::Controller) => (vec![("conn-type", "outgoing")], vec![]),
         Some(SenseRole::Both) => locks(),
-        None => (vec![], vec![]),
+        // Sense Remote (Sürüm 14, #190 G1, K197 K200): not installed or not readable = closed.
+        // Outgoing-only keeps the rendezvous mediator from registering at the ID server (no
+        // incoming); the outgoing side is closed by `conn_policy::controller_admits` (no role ->
+        // no session) and the settings stay locked. The setup wizard replaces this with the
+        // chosen role (`prepare_install`).
+        None => {
+            let (mut hard, builtin) = locks();
+            hard.insert(0, ("conn-type", "outgoing"));
+            (hard, builtin)
+        }
     }
 }
 
@@ -143,14 +156,22 @@ pub fn apply_role(role: Option<SenseRole>) {
     apply_role_to(role, &mut hard, &mut builtin);
 }
 
-/// Role written by the installer, `None` when not installed (or not Windows yet).
+/// Role written by the installer, `None` when not installed or not readable.
+/// Sense Remote (Sürüm 14, #190 K200): the same answer as `installed_role_state` (one source);
+/// a role that can not be read is `None` here, and `None` is closed everywhere (`role_settings`,
+/// `conn_policy`), so both readings lock the same way.
 pub fn installed_role() -> Option<SenseRole> {
-    let value = read_reg_value(REG_VALUE_ROLE)?;
-    let role = SenseRole::parse(&value);
-    if role.is_none() {
-        log::error!("Sense Remote: unknown installed role {value:?}, no role applied");
+    match installed_role_state() {
+        Ok(role) => role,
+        Err(err) => {
+            hbb_common::throttled_log!(
+                std::time::Duration::from_secs(60),
+                error,
+                "Sense Remote: installed role not usable ({err}), the app stays closed"
+            );
+            None
+        }
     }
-    role
 }
 
 /// Sense Remote (security review of PR #40): the installed role for the locks
@@ -470,11 +491,12 @@ fn read_reg_value(_name: &str) -> Option<String> {
 /// administrator prompt was declined, otherwise an error to show.
 #[cfg(windows)]
 pub fn install(options: &str, path: String, role: &str, info_json: &str) -> String {
-    // Sense Remote (wave 3 K-GİRİŞ): only a signed-in Sense employee installs from the setup
-    // screen; the sign-in token also registers the computer right after.
+    // Sense Remote (wave 3 K-GİRİŞ, Sürüm 14 #190 K2 K5): only a signed-in Sense employee of the
+    // company domain installs, and only after the panel's precheck said yes; the sign-in token
+    // also registers the computer right after.
     #[cfg(feature = "flutter")]
-    if !enroll::is_signed_in() {
-        return "not-signed-in".to_owned();
+    if let Err(code) = install_gate(role) {
+        return code;
     }
     if let Err(err) = prepare_install(role, info_json) {
         return err.to_owned();
@@ -547,7 +569,44 @@ fn store_identity_for_import() -> Result<(), &'static str> {
 /// arguments and result strings, plus the macOS codes listed there).
 #[cfg(target_os = "macos")]
 pub fn install(options: &str, path: String, role: &str, info_json: &str) -> String {
+    // Sense Remote (Sürüm 14, #190 K2 K5): same gate as Windows before anything is installed.
+    #[cfg(feature = "flutter")]
+    if let Err(code) = install_gate(role) {
+        return code;
+    }
     install_mac::install(options, path, role, info_json)
+}
+
+/// Sense Remote (Sürüm 14, #190 K2 K5): the install gate of the setup screen. A company e-mail
+/// (`enroll::COMPANY_DOMAIN`) and the panel's `POST /api/enroll/precheck` yes; `Err` is the code
+/// the wizard shows (`not-signed-in`, `domain_denied`, a precheck code or `network`).
+#[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+fn install_gate(role: &str) -> Result<(), String> {
+    enroll::company_sign_in().map_err(str::to_owned)?;
+    enroll::precheck_allows(role)
+}
+
+/// `SetErrorMode` flags of `quiet_crash_dialogs`: SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX |
+/// SEM_NOOPENFILEERRORBOX.
+pub const CRASH_DIALOG_MODE: u32 = 0x0001 | 0x0002 | 0x8000;
+/// `WerSetFlags` flag of `quiet_crash_dialogs`: WER_FAULT_REPORTING_NO_UI.
+pub const WER_NO_UI: u32 = 0x0020;
+
+/// Sense Remote (Sürüm 14, #193): no Windows error box and no "stopped working" (WER) dialog on
+/// the customer's screen when a Sense process fails; `diag` keeps the crash record instead.
+#[cfg(windows)]
+pub fn quiet_crash_dialogs() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetErrorMode(mode: u32) -> u32;
+        fn WerSetFlags(flags: u32) -> i32;
+    }
+    // SAFETY: both only change this process's error-reporting flags.
+    unsafe {
+        let old = SetErrorMode(CRASH_DIALOG_MODE);
+        SetErrorMode(old | CRASH_DIALOG_MODE);
+        let _ = WerSetFlags(WER_NO_UI);
+    }
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -834,6 +893,12 @@ pub mod identity_set;
 pub mod option_lock;
 #[allow(dead_code)]
 pub mod role_change;
+// Sense Remote (Sürüm 14, GUV-Ç, K-1): who may connect, install or run a server; no role = closed.
+#[allow(dead_code)]
+pub mod conn_policy;
+// Sense Remote (Sürüm 14, G4): the Controller's panel-signed identity in the login request.
+#[allow(dead_code)]
+pub mod actor;
 #[allow(dead_code)]
 pub mod tray_menu;
 // Sense Remote (karar #84): the computer's cleaned logs go to the panel when a connection or an
@@ -1186,8 +1251,47 @@ mod tests {
     }
 
     #[test]
-    fn no_role_changes_nothing() {
-        assert_eq!(role_settings(None), (vec![], vec![]));
+    fn no_role_is_closed_not_stock() {
+        // Sense Remote (Sürüm 14, #190 G1): before, "no role" left RustDesk unlocked (stock UI,
+        // incoming and outgoing open). Now: outgoing-only (no ID server registration) + locks.
+        let (hard, builtin) = role_settings(None);
+        assert!(hard.contains(&("conn-type", "outgoing")));
+        assert!(hard.contains(&("disable-settings", "Y")));
+        assert!(hard.contains(&("disable-ab", "Y")));
+        assert!(builtin.iter().all(|(k, _)| *k != CLI));
+        assert!(hard.iter().all(|(k, _)| ROLE_HARD_KEYS.contains(k)));
+    }
+
+    #[test]
+    fn unreadable_and_missing_role_lock_the_same_way() {
+        // K200: the lock decision of `installed_role` (via `role_settings`) and of
+        // `installed_role_state` (via `password::guard`) agree for every raw value.
+        use crate::sense::password::guard;
+        for raw in [
+            Ok(None),
+            Ok(Some("Host".to_owned())),
+            Ok(Some("host ".to_owned())),
+            Ok(Some(String::new())),
+            Ok(Some("garbage".to_owned())),
+            Err("access denied".to_owned()),
+        ] {
+            let state = role_state_from(raw.clone());
+            let role = state.clone().ok().flatten();
+            assert!(guard::locked(&state), "{raw:?}");
+            assert!(
+                role_settings(role).0.contains(&("disable-settings", "Y")),
+                "{raw:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn crash_dialogs_stay_off_screen() {
+        // #193: no error box / WER "stopped working" dialog on the customer's screen.
+        assert_eq!(CRASH_DIALOG_MODE & 0x0001, 0x0001); // SEM_FAILCRITICALERRORS
+        assert_eq!(CRASH_DIALOG_MODE & 0x0002, 0x0002); // SEM_NOGPFAULTERRORBOX
+        assert_eq!(CRASH_DIALOG_MODE & 0x8000, 0x8000); // SEM_NOOPENFILEERRORBOX
+        assert_eq!(WER_NO_UI, 0x0020); // WER_FAULT_REPORTING_NO_UI
     }
 
     #[test]

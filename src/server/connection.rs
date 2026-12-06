@@ -405,6 +405,9 @@ pub struct Connection {
     block_input: bool,
     privacy_mode: bool,
     control_permissions: Option<ControlPermissions>,
+    // Sense Remote (Sürüm 14, G3 G4): the Controller's panel-signed identity was verified and its
+    // permissions are in `control_permissions` (also sent with the audit record).
+    sense_actor_verified: bool,
     last_test_delay: Option<Instant>,
     network_delay: u32,
     lock_after_session_end: bool,
@@ -628,6 +631,7 @@ impl Connection {
             block_input: Self::permission(keys::OPTION_ENABLE_BLOCK_INPUT, &control_permissions),
             privacy_mode: Self::permission(keys::OPTION_ENABLE_PRIVACY_MODE, &control_permissions),
             control_permissions,
+            sense_actor_verified: false,
             last_test_delay: None,
             network_delay: 0,
             lock_after_session_end: false,
@@ -830,6 +834,12 @@ impl Connection {
                         }
                         ipc::Data::SwitchPermission{name, enabled} => {
                             log::info!("Change permission {} -> {}", name, enabled);
+                            // Sense Remote (Sürüm 14, G3): the panel's permissions of this
+                            // Controller are the ceiling; the Host card can only turn one off.
+                            if enabled && conn.sense_permission_capped(&name) {
+                                log::warn!("Sense Remote: {name} stays off, not in the panel's permissions");
+                                continue;
+                            }
                             // Android broadcasts these to every connection; only remote sessions use them.
                             if (&name == "keyboard" || &name == "clipboard") && !conn.is_remote() {
                                 continue;
@@ -2011,6 +2021,9 @@ impl Connection {
         self.lr.trusted_device_v2_token.clear();
         self.authorized = true;
         self.unauthorized_id = None;
+        // Sense Remote (Sürüm 14, #193): what a Host shows or starts only once the login was
+        // accepted: the connection manager (card, tray icon), the Mac wake-up and the GPU probe.
+        self.sense_after_authorized();
         // One-time means gone once it has let a peer in, not once that peer
         // leaves. This session's later logins come in on the password the
         // session remembers, so they are not affected.
@@ -2050,6 +2063,8 @@ impl Connection {
             .map(|s| s.last_recv_time.clone());
         self.normalize_conn_audit_auth_fields();
         let mut audit = json!({"peer": ((&self.lr.my_id, &self.lr.my_name)), "type": conn_type});
+        // Sense Remote (Sürüm 14, G4): PA-0 `AuditConnBody.actor_verified`.
+        audit["actor_verified"] = json!(self.sense_actor_verified);
         if self.conn_audit_primary_auth != ConnAuditPrimaryAuth::None {
             audit["primary_auth"] = json!(self.conn_audit_primary_auth.as_i64());
         }
@@ -2970,6 +2985,106 @@ impl Connection {
         }
     }
 
+    /// Sense Remote (Sürüm 14, GUV-Ç K-1, G2 G3 G4): the Host's policy for one login. The
+    /// Controller's proof (`LoginRequest.sense_actor`, its panel-signed grants envelope) is
+    /// verified first; a verified Controller's panel permissions cap this connection. Then
+    /// `conn_policy::host_admits`: a Host role, a signed envelope applied (`seq > 0`) and a
+    /// verified Controller with `connect`. A refusal goes to the local record and, throttled,
+    /// to the panel's audit log; the login error is `sense_refused {"neden": ..}`.
+    async fn sense_policy_admits(&mut self, lr: &LoginRequest) -> bool {
+        use crate::sense::{actor, conn_policy};
+        let peer_id = lr.my_id.split('@').next().unwrap_or_default();
+        let actor = actor::verify_proof_now(&lr.sense_actor, peer_id);
+        if let Ok(actor) = &actor {
+            self.sense_apply_actor(actor);
+        }
+        let verdict = conn_policy::host_admits(
+            &crate::sense::installed_role_state(),
+            &crate::sense::envelope_seq::read_last_seq(),
+            actor.as_ref().map(|_| ()).map_err(|refusal| refusal.code()),
+        );
+        let Err(refusal) = verdict else {
+            return true;
+        };
+        log::warn!(
+            "Sense Remote: login refused by policy: {} (conn_id={})",
+            refusal.neden(),
+            self.inner.id()
+        );
+        conn_policy::record(refusal);
+        if conn_policy::refusal_audit_allowed() {
+            self.post_conn_audit(json!({ "event": refusal.audit_event() }));
+        }
+        self.send_login_error(refusal.login_error()).await;
+        sleep(1.).await;
+        false
+    }
+
+    /// Sense Remote (Sürüm 14, G3): the verified Controller's panel permissions become this
+    /// connection's control permissions (a permission it lacks is off, whatever the Host's own
+    /// settings say), also in `CONTROL_PERMISSIONS_ARRAY` for the services that read it.
+    fn sense_apply_actor(&mut self, actor: &crate::sense::actor::Actor) {
+        let existing = self.control_permissions.as_ref().map(|cp| cp.permissions);
+        let cp = ControlPermissions {
+            permissions: crate::sense::actor::control_bits(existing, actor),
+            ..Default::default()
+        };
+        {
+            let mut array = CONTROL_PERMISSIONS_ARRAY.lock().unwrap();
+            array.retain(|(id, _)| *id != self.inner.id());
+            array.push((self.inner.id(), cp.clone()));
+        }
+        self.control_permissions = Some(cp);
+        let cps = &self.control_permissions;
+        self.keyboard = Self::permission(keys::OPTION_ENABLE_KEYBOARD, cps);
+        self.clipboard = Self::permission(keys::OPTION_ENABLE_CLIPBOARD, cps);
+        self.file = Self::permission(keys::OPTION_ENABLE_FILE_TRANSFER, cps);
+        self.restart = Self::permission(keys::OPTION_ENABLE_REMOTE_RESTART, cps);
+        self.recording = Self::permission(keys::OPTION_ENABLE_RECORD_SESSION, cps);
+        self.block_input = Self::permission(keys::OPTION_ENABLE_BLOCK_INPUT, cps);
+        self.privacy_mode = Self::permission(keys::OPTION_ENABLE_PRIVACY_MODE, cps);
+        self.sense_actor_verified = true;
+    }
+
+    /// Sense Remote (Sürüm 14, G3): whether the Host card's `SwitchPermission(name, true)` is
+    /// above the panel's permissions of this Controller (its control permissions say off).
+    fn sense_permission_capped(&self, name: &str) -> bool {
+        use hbb_common::rendezvous_proto::control_permissions::Permission as P;
+        let permission = match name {
+            "keyboard" => P::keyboard,
+            "clipboard" => P::clipboard,
+            "file" => P::file,
+            "restart" => P::restart,
+            "recording" => P::recording,
+            "block_input" => P::block_input,
+            "privacy_mode" => P::privacy_mode,
+            _ => return false,
+        };
+        self.sense_actor_verified
+            && self.control_permissions.as_ref().is_some_and(|cp| {
+                crate::get_control_permission(cp.permissions, permission) == Some(false)
+            })
+    }
+
+    /// Sense Remote (Sürüm 14, #193): started only for an accepted login.
+    fn sense_after_authorized(&mut self) {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        self.try_start_cm_ipc();
+        #[cfg(target_os = "macos")]
+        {
+            if let Ok(task) = std::process::Command::new("/usr/bin/caffeinate")
+                .arg("-u")
+                .arg("-t 5")
+                .spawn()
+            {
+                super::CHILD_PROCESS.lock().unwrap().push(task);
+            }
+            log::info!("wake up macos");
+        }
+        #[cfg(all(feature = "hwcodec", not(any(target_os = "android", target_os = "ios"))))]
+        scrap::hwcodec::start_check_process();
+    }
+
     async fn check_login_scope(&mut self, lr: &LoginRequest) -> bool {
         let requested = Self::login_scope_digest(lr);
         match self.login_scope {
@@ -3062,6 +3177,11 @@ impl Connection {
             }
             self.reset_session_scope_for_login();
             if !self.check_id_whitelist().await {
+                return false;
+            }
+            // Sense Remote (Sürüm 14, K-1 G2 G4): no role, no signed envelope or no verified
+            // Controller = no connection; before the password so nothing is spent or shown.
+            if !self.sense_policy_admits(&lr).await {
                 return false;
             }
             match lr.union {
@@ -3163,8 +3283,15 @@ impl Connection {
                 return false;
             }
 
+            // Sense Remote (Sürüm 14, #193): with password-only approval the connection manager
+            // starts after authorization (`sense_after_authorized`), so a wrong-password try
+            // shows nothing on the Host screen.
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            if !should_use_terminal_os_login_scope(self.terminal, &lr.os_login.username) {
+            if !should_use_terminal_os_login_scope(self.terminal, &lr.os_login.username)
+                && crate::sense::conn_policy::cm_before_auth(
+                    password::approve_mode() == ApproveMode::Password,
+                )
+            {
                 self.try_start_cm_ipc();
             }
 
@@ -3321,6 +3448,11 @@ impl Connection {
                             // Switching sides authorizes without a password, so it must not bypass
                             // the whitelist, which can be a locked policy pushed by the server.
                             if !self.check_id_whitelist().await {
+                                return false;
+                            }
+                            // Sense Remote (Sürüm 14, K-1): switching sides takes no password,
+                            // so the same policy gate as a login.
+                            if !self.sense_policy_admits(&lr).await {
                                 return false;
                             }
                             self.from_switch = true;
@@ -7642,10 +7774,11 @@ mod raii {
 
     impl Drop for ControlPermissionsID {
         fn drop(&mut self) {
-            if self.control_permissions.is_some() {
-                let mut lock = CONTROL_PERMISSIONS_ARRAY.lock().unwrap();
-                lock.retain(|(conn_id, _)| *conn_id != self.id);
-            }
+            // Sense Remote (Sürüm 14, G3): always, `sense_apply_actor` may have added an entry
+            // for a connection that started without control permissions.
+            let _ = &self.control_permissions;
+            let mut lock = CONTROL_PERMISSIONS_ARRAY.lock().unwrap();
+            lock.retain(|(conn_id, _)| *conn_id != self.id);
         }
     }
     impl ControlPermissionsID {
@@ -7662,6 +7795,43 @@ mod raii {
             }
         }
     }
+}
+
+/// Sense Remote (Sürüm 14, #193): lifts a maintenance curtain (privacy mode) whose connection is
+/// gone, e.g. after the connection task failed; normally the connection lifts it itself.
+/// `conn_policy::OrphanWatch` decides (3 looks of 5 s).
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn sense_start_privacy_watchdog() {
+    use crate::sense::conn_policy::{OrphanWatch, ORPHAN_TICK};
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let spawned = std::thread::Builder::new()
+            .name("sense-curtain-watch".into())
+            .spawn(|| {
+                let mut watch = OrphanWatch::default();
+                loop {
+                    std::thread::sleep(ORPHAN_TICK);
+                    let owner = privacy_mode::get_privacy_mode_conn_id();
+                    let alive: Vec<i32> = AUTHED_CONNS
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .map(|c| c.conn_id)
+                        .collect();
+                    if watch.tick(owner, &alive) {
+                        if let Some(id) = owner {
+                            log::warn!("Sense Remote: curtain of gone connection {id} lifted");
+                            if let Some(Err(err)) = privacy_mode::turn_off_privacy(id, None) {
+                                log::error!("Sense Remote: curtain could not be lifted: {err}");
+                            }
+                        }
+                    }
+                }
+            });
+        if let Err(err) = spawned {
+            log::error!("Sense Remote: curtain watchdog could not start: {err}");
+        }
+    });
 }
 
 // An empty whitelist allows everyone.
