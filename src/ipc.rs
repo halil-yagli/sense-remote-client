@@ -339,6 +339,65 @@ pub enum SwitchSidesUuidAction {
     Consume,
 }
 
+/// Sense Remote (Sürüm 14, ÇK-0 skeleton; fizibilite 2026-11-27 §3.3, İnşa planı v2 §4.3): the
+/// payload of `Data::SenseCam`, one connection's video call between `--server` and the connection
+/// manager (CM). CM → server: the Host's own camera (`Start`, `Stop`, `Frame`) and what the Host
+/// card asks; server → CM: what the Controller sent (`State`, `Frame`, `Ctl`) and the link
+/// (`Profile`, `Key`, `Error`). GÖR-B writes the behaviour; nothing sends these yet.
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
+#[serde(tag = "t", content = "c")]
+pub enum SenseCamIpc {
+    /// Turn the Host's camera on with this device (or switch to it).
+    Start { device_id: String },
+    /// Turn the Host's camera off.
+    Stop,
+    /// Sending profile chosen by `video_call::pace` (1 = P1 … 3 = P3).
+    Profile(u8),
+    /// The other side asked for a key frame.
+    Key,
+    /// A side's camera and microphone, as in the peer message `{"v":1,"t":"state",...}`:
+    /// `cam` = `on|off|none|denied|busy|blocked`, `mic` = `on|off`.
+    State { cam: String, mic: String, w: u32, h: u32 },
+    /// The camera could not be used: `denied` | `busy` | `none` | `open`.
+    Error(String),
+    /// Any other `sense.cam-ctl` body (`hello`, `pause`, `resume`), passed on as it came.
+    Ctl { json: String },
+    /// One encoded `VideoFrame`, base64 (a `Vec<u8>` would become a list of numbers in JSON).
+    Frame { b64: String },
+}
+
+impl SenseCamIpc {
+    /// The `state` message of the session connection (İnşa planı v2 §4.3) for a `State`; `None`
+    /// for the other kinds. The zil (ring) is local: there is no ring message.
+    pub fn state_peer_json(&self) -> Option<String> {
+        match self {
+            SenseCamIpc::State { cam, mic, w, h } => Some(
+                serde_json::json!({"v": 1, "t": "state", "cam": cam, "mic": mic, "w": w, "h": h})
+                    .to_string(),
+            ),
+            _ => None,
+        }
+    }
+}
+
+// Frames never reach the log: `Debug` shows only their size.
+impl std::fmt::Debug for SenseCamIpc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SenseCamIpc::Start { .. } => write!(f, "SenseCam::Start"),
+            SenseCamIpc::Stop => write!(f, "SenseCam::Stop"),
+            SenseCamIpc::Profile(p) => write!(f, "SenseCam::Profile({p})"),
+            SenseCamIpc::Key => write!(f, "SenseCam::Key"),
+            SenseCamIpc::State { cam, mic, w, h } => {
+                write!(f, "SenseCam::State {{ cam: {cam}, mic: {mic}, w: {w}, h: {h} }}")
+            }
+            SenseCamIpc::Error(kind) => write!(f, "SenseCam::Error({kind})"),
+            SenseCamIpc::Ctl { json } => write!(f, "SenseCam::Ctl({} bytes)", json.len()),
+            SenseCamIpc::Frame { b64 } => write!(f, "SenseCam::Frame({} bytes)", b64.len()),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "t", content = "c")]
 pub enum Data {
@@ -411,6 +470,10 @@ pub enum Data {
     // Sense Remote (karar #84): a Controller session closed without a picture (or could not be
     // set up); UI process -> `--server`, which sends its logs to the panel. No answer, no path.
     SenseLog(crate::sense::log_upload::SenseLogIpc),
+    // Sense Remote (Sürüm 14, ÇK-0 skeleton; GÖR-B fills it): the video call between a Host
+    // connection in `--server` and its connection manager. Not sent or handled anywhere yet; never
+    // taken on the `_service` channel; a frame is never written to the log (see `Debug`).
+    SenseCam(SenseCamIpc),
     #[cfg(target_os = "windows")]
     ClipboardFile(ClipboardFile),
     ClipboardFileEnabled(bool),
@@ -2952,6 +3015,69 @@ mod test {
         let cfg = arm.find("#[cfg(windows)]\n                let value = {").unwrap();
         assert!(cfg < keep);
         assert!(keep < arm.find("update_options(value)").unwrap());
+    }
+
+    // Sense Remote (Sürüm 14, ÇK-0): the video call skeleton. It round-trips through the IPC
+    // codec, the `_service` channel never takes it, a frame never shows in `Debug` (the log), and
+    // `State` gives the peer message of İnşa planı v2 §4.3.
+    #[test]
+    fn sense_cam_skeleton() {
+        use super::{sense_service_accepts, Data, SenseCamIpc};
+        let all = [
+            SenseCamIpc::Start {
+                device_id: "cam-1".to_owned(),
+            },
+            SenseCamIpc::Stop,
+            SenseCamIpc::Profile(2),
+            SenseCamIpc::Key,
+            SenseCamIpc::State {
+                cam: "on".to_owned(),
+                mic: "off".to_owned(),
+                w: 640,
+                h: 360,
+            },
+            SenseCamIpc::Error("busy".to_owned()),
+            SenseCamIpc::Ctl {
+                json: r#"{"v":1,"t":"hello","video":true,"codecs":["vp8"]}"#.to_owned(),
+            },
+            SenseCamIpc::Frame {
+                b64: "AAECAwQFBgcICQ==".to_owned(),
+            },
+        ];
+        for message in all {
+            let data = Data::SenseCam(message.clone());
+            let back: Data = serde_json::from_slice(&serde_json::to_vec(&data).unwrap()).unwrap();
+            assert!(matches!(back, Data::SenseCam(ref m) if *m == message), "{back:?}");
+            assert!(!sense_service_accepts(&data), "{data:?}");
+        }
+        let frame = format!(
+            "{:?}",
+            Data::SenseCam(SenseCamIpc::Frame {
+                b64: "c2VjcmV0LWZyYW1l".to_owned()
+            })
+        );
+        assert!(!frame.contains("c2VjcmV0LWZyYW1l"), "{frame}");
+        assert!(frame.contains("16 bytes"), "{frame}");
+        let start = format!(
+            "{:?}",
+            SenseCamIpc::Start {
+                device_id: "Logitech C920".to_owned()
+            }
+        );
+        assert!(!start.contains("Logitech"), "{start}");
+        let state = SenseCamIpc::State {
+            cam: "denied".to_owned(),
+            mic: "on".to_owned(),
+            w: 640,
+            h: 360,
+        };
+        let v: serde_json::Value =
+            serde_json::from_str(&state.state_peer_json().unwrap()).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"v":1,"t":"state","cam":"denied","mic":"on","w":640,"h":360})
+        );
+        assert!(SenseCamIpc::Key.state_peer_json().is_none());
     }
 
     // Sense Remote (Mac M5): the `_service` allow list grew by exactly one message.
