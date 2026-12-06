@@ -21,7 +21,7 @@ pass=0
 expect() { # ad beklenen-kod
   local name=$1 want=$2 got=0
   git add -A; git commit -qm "$name" --allow-empty
-  "$gate" "$base" "$(git rev-parse HEAD)" "$tmp.out" || got=$?
+  bash "$gate" "$base" "$(git rev-parse HEAD)" "$tmp.out" || got=$?
   if [ "$got" != "$want" ]; then echo "BAŞARISIZ: $name (beklenen $want, gelen $got)"; exit 1; fi
   echo "geçti: $name (kod $got)"; pass=$((pass+1))
   git reset -q --hard "$base"
