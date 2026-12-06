@@ -4329,6 +4329,11 @@ pub fn start_video_thread<F, T>(
                             session.refresh_video(display as _);
                         }
                     }
+                    // Sense Remote (S16, SB-R): a still screen sends nothing; a frame lost before
+                    // its texture is asked for again here (`render_watch`).
+                    if session.sense_draw_tick(display) {
+                        session.refresh_video(display as _);
+                    }
                     continue;
                 }
                 other => other,
@@ -4383,6 +4388,11 @@ pub fn start_video_thread<F, T>(
                                         handler.texture.texture,
                                         pixelbuffer,
                                     );
+                                    // Sense Remote (S16, SB-R): frames that keep coming but
+                                    // reach no texture start the safety net too.
+                                    if session.sense_draw_tick(display) {
+                                        session.refresh_video(display as _);
+                                    }
 
                                     // chroma
                                     if tmp_chroma.is_some() && last_chroma != tmp_chroma {

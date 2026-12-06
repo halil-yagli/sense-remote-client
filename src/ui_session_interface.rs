@@ -1776,6 +1776,11 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     // Sense Remote (#136): the recording really started / failed / left no file
     // (`sense::recording`).
     fn sense_record_state(&self, _id: &str, _state: &str, _display: usize, _part: usize, _reason: &str) {}
+    // Sense Remote (S16, SB-R): video tick of `display` (every 500 ms without frames and after
+    // each decoded frame); true = ask the Host for a key frame (`sense::link_quality::render_watch`).
+    fn sense_draw_tick(&self, _display: usize) -> bool {
+        false
+    }
 }
 
 impl<T: InvokeUiSession> Deref for Session<T> {
