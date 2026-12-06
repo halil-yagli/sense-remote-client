@@ -5,6 +5,8 @@
 // changing screen whose frames do not get through. Every place that judges the frame rate
 // (Ekran bilgisi, the "Bağlantı zayıf" layer, the link card's frame tile) asks this one
 // function, so the same values always lead to the same verdict. Pure Dart.
+import 'dart:async';
+
 import '../../../tokens/sense_tokens.dart';
 
 /// Session latency colours (karar #135: 150 ms orange, 300 ms red everywhere). The one
@@ -50,4 +52,60 @@ double? senseParseSpeedMbit(String? speed) {
   final unit = m.group(2)!.toLowerCase();
   final bytes = unit == 'k' ? v * 1024 : (unit == 'm' ? v * 1024 * 1024 : v);
   return bytes * 8 / 1e6;
+}
+
+// ---- first image watch (Sürüm 14, SB-D; siyah ilk ekran Ç-4, Dart katmanı) ----
+//
+// Because a still screen sends no new frame, a first frame that the core could not draw (the
+// texture was not ready yet) is never replaced: the session stays dark until the user switches
+// displays. After the display info, if no image was drawn yet: ask for a fresh frame at
+// [kSenseFirstImageRefreshMs], make the texture again at [kSenseFirstImageRebindMs]. One run
+// per display info; it asks the user nothing (the "Görüntü bekleniyor" card stays as it is).
+
+/// No image this long after the display info: ask the Host for a fresh (key) frame.
+const int kSenseFirstImageRefreshMs = 1500;
+
+/// Still no image: drop and bind the texture of the shown display again, then a fresh frame.
+const int kSenseFirstImageRebindMs = 4000;
+
+/// The watch steps, as written in the `ui/draw_watch` event (`adim`).
+const String kSenseDrawWatchRefresh = 'yenile';
+const String kSenseDrawWatchRebind = 'doku_yeniden';
+
+class SenseFirstImageWatch {
+  SenseFirstImageWatch({required this.isWaiting, required this.onStep});
+
+  /// True while no image was drawn yet (and the session is not reconnecting / closed).
+  final bool Function() isWaiting;
+
+  /// Called with [kSenseDrawWatchRefresh] or [kSenseDrawWatchRebind] and the ms since [start].
+  final void Function(String step, int ms) onStep;
+
+  final List<Timer> _timers = [];
+
+  bool get active => _timers.any((t) => t.isActive);
+
+  void start() {
+    cancel();
+    _timers
+      ..add(Timer(const Duration(milliseconds: kSenseFirstImageRefreshMs),
+          () => _step(kSenseDrawWatchRefresh, kSenseFirstImageRefreshMs)))
+      ..add(Timer(const Duration(milliseconds: kSenseFirstImageRebindMs),
+          () => _step(kSenseDrawWatchRebind, kSenseFirstImageRebindMs)));
+  }
+
+  void _step(String step, int ms) {
+    if (!isWaiting()) {
+      cancel();
+      return;
+    }
+    onStep(step, ms);
+  }
+
+  void cancel() {
+    for (final t in _timers) {
+      t.cancel();
+    }
+    _timers.clear();
+  }
 }
