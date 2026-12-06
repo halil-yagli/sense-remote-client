@@ -2891,6 +2891,163 @@ pub fn main_sense_custom_shortcut_request(json: String) -> String {
     crate::sense::prefs_sync::ffi_custom_shortcut_request(&json)
 }
 
+// ---------------------------------------------------------------------------------------------
+// Sense Remote (Sürüm 14, ÇK-0; İnşa planı v2 §4.2, tam kapsam §4.3, fizibilite 2026-11-27 §3.4):
+// every new bridge function of waves 1–2, with placeholder bodies so the bindings exist before
+// the work. Nothing calls them yet and they change nothing: a function that answers with a code
+// returns `not_ready`, one that answers with JSON returns `{"error":"not_ready"}`, a byte buffer
+// is empty. The package named above each function writes the body in its own module; the line
+// here that forwards to it is added by this file's owner at that time (ÇK-0 → GUV-Ç → GÖR-B).
+// ---------------------------------------------------------------------------------------------
+
+/// Answer of a placeholder that returns a code ("" = done).
+const SENSE_NOT_READY: &str = "not_ready";
+/// Answer of a placeholder that returns JSON.
+const SENSE_NOT_READY_JSON: &str = r#"{"error":"not_ready"}"#;
+
+/// GUV-Ç (body) / GUV-A (screen) · K8 G1 G5 (#190): whether this install may run at all; the
+/// "kurulmamış" screen reads it at start. Later `{"unconfigured": bool, "reason": "no_role" |
+/// "no_envelope" | "signed_out" | …}`.
+pub fn main_sense_unconfigured_state() -> String {
+    SENSE_NOT_READY_JSON.to_owned()
+}
+
+/// GUV-Ç (body) / GUV-A (wizard) · K2 K5 K8 G1 (#190): `POST /api/enroll/precheck` before the
+/// install, with the token of the setup sign-in (never comes to Dart) and this computer's ids.
+/// `role` = `host` | `ctrl` | `both`. Later `{"ok": true, "projects": [...]}` or `{"ok": false,
+/// "code": "permission_denied" | "device_closed" | "domain_denied" | …}`.
+pub fn main_sense_enroll_precheck(role: String) -> String {
+    let _ = role;
+    SENSE_NOT_READY_JSON.to_owned()
+}
+
+/// YŞ (body) / UY14 (tray item) · C5 H6 (7b, #64): "Oturumu kapat" in the tray; `POST
+/// /api/device/signout` drops this computer's session and grants in the panel. "" when done.
+pub fn main_sense_tray_signout() -> String {
+    SENSE_NOT_READY.to_owned()
+}
+
+/// YŞ · H8 S12 (#58): the uninstaller's answer to "Panelden de kaldırılsın mı?", sent signed
+/// (`POST /api/device/uninstalled {remove_from_panel}`). "" when sent. Only if the question is
+/// asked from the Flutter side; a native uninstaller sends it in Rust and needs no call here.
+pub fn main_sense_uninstall_notify(remove_from_panel: bool) -> String {
+    let _ = remove_from_panel;
+    SENSE_NOT_READY.to_owned()
+}
+
+/// OT-W · O1 (#184): the × of an extra display window closes only that window; the session and
+/// its other windows go on. "" when closed. OT-W may do this in Dart (`WindowController`)
+/// instead; then the body stays a placeholder.
+pub fn session_sense_close_window(session_id: SessionID, window_id: i32) -> String {
+    let _ = (session_id, window_id);
+    SENSE_NOT_READY.to_owned()
+}
+
+/// SB-R (body) / SB-D (caller) · S16 (#112 #120 #121): Dart drew the first picture of `display`
+/// since its texture was bound; stops the safety net (1,5 / 3 / 4–6 s, `video/draw_watch`).
+pub fn session_sense_first_image(session_id: SessionID, display: i32) {
+    let _ = (session_id, display);
+}
+
+// GÖR-B (bodies, in `src/sense/video_call` of GÖR-K PR #168) / GÖR-AR, KG, MK (callers) · S5 O11
+// G8: the video call. Events (`push_event`) the bodies will send, not functions:
+// - `sense_cam_state`: `{"v":1,"t":"state","cam":"on|off|none|denied|busy|blocked","mic":"on|off",
+//   "w":640,"h":360}` of the other side, as it arrives (§4.3; `paused` while it sent `pause`).
+// - `sense_cam_frame`: `{who: "me" | "peer", w, h}`; the picture itself is taken with
+//   `session_sense_cam_take` / `cm_sense_cam_take`.
+
+/// GÖR-B · S5 O11: cameras of this computer, `{"cameras": [{"id", "name", "desc"}], "error": "" |
+/// "none" | "denied" | "busy" | "open"}`. Device names stay on this computer (never in the record).
+pub fn main_sense_cameras() -> String {
+    SENSE_NOT_READY_JSON.to_owned()
+}
+
+/// GÖR-B · S5 O11 G8: Controller turns its own camera on with `device_id` (from
+/// `main_sense_cameras`) or switches to it; only during an accepted call. "" when started.
+pub fn session_sense_cam_start(session_id: SessionID, device_id: String) -> String {
+    let _ = (session_id, device_id);
+    SENSE_NOT_READY.to_owned()
+}
+
+/// GÖR-B · S5 O11: Controller turns its own camera off. "" when stopped.
+pub fn session_sense_cam_stop(session_id: SessionID) -> String {
+    let _ = session_id;
+    SENSE_NOT_READY.to_owned()
+}
+
+/// GÖR-B · S5 O11 (#11): Controller's microphone on / off, told to the other side in the `state`
+/// message (`mic`). "" when done. Overlaps `session_sense_call_set_muted`; GÖR-B keeps one.
+pub fn session_sense_mic_set(session_id: SessionID, on: bool) -> String {
+    let _ = (session_id, on);
+    SENSE_NOT_READY.to_owned()
+}
+
+/// GÖR-B · S5 O11: `{"me": "on" | "off" | …, "peer": "on" | "off" | "none" | "denied" | "busy" |
+/// "blocked" | "paused", "peer_mic": "on" | "off", "peer_supported": bool}` (fizibilite §3.4).
+pub fn session_sense_cam_state(session_id: SessionID) -> SyncReturn<String> {
+    let _ = session_id;
+    SyncReturn(SENSE_NOT_READY_JSON.to_owned())
+}
+
+/// GÖR-B · S5 O11: latest RGBA picture (at most 640×360) of `who` = `me` | `peer`; empty when
+/// there is none.
+pub fn session_sense_cam_take(session_id: SessionID, who: String) -> SyncReturn<Vec<u8>> {
+    let _ = (session_id, who);
+    SyncReturn(Vec::new())
+}
+
+/// GÖR-B · S5 O11 G8: the Host card turns the Host's camera on for connection `conn_id`; no effect
+/// while the panel's camera permission is off (`blocked`). "" when started.
+pub fn cm_sense_cam_start(conn_id: i32, device_id: String) -> String {
+    let _ = (conn_id, device_id);
+    SENSE_NOT_READY.to_owned()
+}
+
+/// GÖR-B · S5 O11: the Host card turns the Host's camera off. "" when stopped.
+pub fn cm_sense_cam_stop(conn_id: i32) -> String {
+    let _ = conn_id;
+    SENSE_NOT_READY.to_owned()
+}
+
+/// GÖR-B · S5 O11 (#11): the Host's microphone on / off for connection `conn_id`. "" when done.
+pub fn cm_sense_mic_set(conn_id: i32, on: bool) -> String {
+    let _ = (conn_id, on);
+    SENSE_NOT_READY.to_owned()
+}
+
+/// GÖR-B · S5 O11: same answer as `session_sense_cam_state`, for connection `conn_id`.
+pub fn cm_sense_cam_state(conn_id: i32) -> SyncReturn<String> {
+    let _ = conn_id;
+    SyncReturn(SENSE_NOT_READY_JSON.to_owned())
+}
+
+/// GÖR-B · S5 O11: same as `session_sense_cam_take`, for connection `conn_id`.
+pub fn cm_sense_cam_take(conn_id: i32, who: String) -> SyncReturn<Vec<u8>> {
+    let _ = (conn_id, who);
+    SyncReturn(Vec::new())
+}
+
+/// GÖR-B · S5 O11 (G-B4 "izin yok"): opens the system camera privacy setting (Windows
+/// `ms-settings:privacy-webcam`, macOS Gizlilik → Kamera). "" when opened.
+pub fn main_sense_open_camera_settings() -> String {
+    SENSE_NOT_READY.to_owned()
+}
+
+/// GÖR-B (body, `mac_perm.rs`) / MK, UY14 (callers) · K6 (G-F2, E5): macOS permission of `kind` =
+/// `camera` | `microphone`: `granted` | `denied` | `undetermined` | `restricted`; `granted` on
+/// other systems once filled.
+pub fn main_sense_mac_av_permission(kind: String) -> SyncReturn<String> {
+    let _ = kind;
+    SyncReturn(SENSE_NOT_READY.to_owned())
+}
+
+/// GÖR-B (body) / MK (install step) · K6 (G-F2): asks macOS for the `kind` permission (the system
+/// prompt); the answer comes back through `main_sense_mac_av_permission`. "" when asked.
+pub fn main_sense_mac_av_request(kind: String) -> String {
+    let _ = kind;
+    SENSE_NOT_READY.to_owned()
+}
+
 pub fn main_account_auth(op: String, remember_me: bool) {
     let id = get_id();
     let uuid = get_uuid();
@@ -3615,5 +3772,46 @@ pub mod server_side {
         if let Err(e) = super::main_set_option(key.to_owned(), value.to_owned()) {
             log::error!("Failed to sync input service state: {}", e);
         }
+    }
+}
+
+// Sense Remote (Sürüm 14, ÇK-0): the placeholders answer `not_ready` and change nothing until
+// their package fills them.
+#[cfg(test)]
+mod sense_s14_placeholder_tests {
+    use super::*;
+
+    #[test]
+    fn placeholders_answer_not_ready() {
+        let sid = SessionID::nil();
+        for code in [
+            main_sense_tray_signout(),
+            main_sense_uninstall_notify(true),
+            session_sense_close_window(sid, 1),
+            session_sense_cam_start(sid, "cam0".to_owned()),
+            session_sense_cam_stop(sid),
+            session_sense_mic_set(sid, false),
+            cm_sense_cam_start(1, "cam0".to_owned()),
+            cm_sense_cam_stop(1),
+            cm_sense_mic_set(1, true),
+            main_sense_open_camera_settings(),
+            main_sense_mac_av_request("camera".to_owned()),
+            main_sense_mac_av_permission("microphone".to_owned()).0,
+        ] {
+            assert_eq!(code, "not_ready");
+        }
+        for json in [
+            main_sense_unconfigured_state(),
+            main_sense_enroll_precheck("host".to_owned()),
+            main_sense_cameras(),
+            session_sense_cam_state(sid).0,
+            cm_sense_cam_state(1).0,
+        ] {
+            let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+            assert_eq!(v["error"], "not_ready", "{json}");
+        }
+        assert!(session_sense_cam_take(sid, "peer".to_owned()).0.is_empty());
+        assert!(cm_sense_cam_take(1, "me".to_owned()).0.is_empty());
+        session_sense_first_image(sid, 0);
     }
 }

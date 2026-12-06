@@ -315,9 +315,168 @@ pub fn video_fps_cap(cap: u32, reason: &str) {
     super::event("video", "fps_cap", json!({ "cap": cap, "reason": reason }));
 }
 
+// ---------------------------------------------------------------------------------------------
+// Sürüm 14 (ÇK-0; İnşa planı v2 §4.3, tam kapsam §4.4). Defined now, called by the package named
+// on each. Codes and numbers only: no picture, device name, address or e-mail.
+// ---------------------------------------------------------------------------------------------
+
+/// Every event Sürüm 14 adds, `(category, kind)`.
+pub const S14_KINDS: [(&str, &str); 16] = [
+    ("video", "render_drop"),
+    ("video", "texture_bound"),
+    ("video", "refresh_after_bind"),
+    ("video", "draw_watch"),
+    ("ui", "texture"),
+    ("ui", "first_image"),
+    ("hb", "sent"),
+    ("hb", "fail"),
+    ("hb", "watchdog"),
+    ("call", "start"),
+    ("call", "end"),
+    ("cam", "error"),
+    ("cam", "drop"),
+    ("sec", "unconfigured"),
+    ("sec", "conn_refused_policy"),
+    ("idle", "visible_action"),
+];
+
+/// SB-R · S16: a decoded frame was dropped before it reached a texture (`neden` = `doku_yok`,
+/// `olcu_degisti` …); a new key frame is due.
+pub fn video_render_drop(ekran: usize, neden: &str) {
+    super::event("video", "render_drop", json!({ "ekran": ekran, "neden": neden }));
+}
+
+/// SB-R · S16: a texture was bound to `ekran` (`doku` = `piksel` | `gpu`).
+pub fn video_texture_bound(ekran: usize, doku: &str) {
+    super::event("video", "texture_bound", json!({ "ekran": ekran, "doku": doku }));
+}
+
+/// SB-R · S16: a fresh key frame was asked for after a texture bind or size change (`neden` =
+/// `doku_kaydi` | `olcu` …).
+pub fn video_refresh_after_bind(ekran: usize, neden: &str) {
+    super::event("video", "refresh_after_bind", json!({ "ekran": ekran, "neden": neden }));
+}
+
+/// SB-R · S16: the safety net stepped in: `adim` 1 (1,5 s, new frame), 2 (3 s, again), 3
+/// (4–6 s, texture bound again); `ms` since the first frame arrived undrawn.
+pub fn video_draw_watch(ekran: usize, adim: u8, ms: u64) {
+    super::event("video", "draw_watch", json!({ "ekran": ekran, "adim": adim, "ms": ms }));
+}
+
+/// SB-D (Dart, via `main_sense_diag_event`) · S16: texture life cycle (`olay` = `kuruldu` |
+/// `silindi` | `zombi_temizlendi`).
+pub fn ui_texture(ekran: usize, olay: &str) {
+    super::event("ui", "texture", json!({ "ekran": ekran, "olay": olay }));
+}
+
+/// SB-D (Dart) · S16 Q4: the first picture was drawn, `ms` after the session started. The smoke
+/// test passes on this line.
+pub fn ui_first_image(ekran: usize, ms: u64) {
+    super::event("ui", "first_image", json!({ "ekran": ekran, "ms": ms }));
+}
+
+/// CV-Ç · S15: a heartbeat reached the panel (`ms` round trip, `deneme` 1 = first try).
+pub fn hb_sent(ms: u64, deneme: u32) {
+    super::event("hb", "sent", json!({ "ms": ms, "deneme": deneme }));
+}
+
+/// CV-Ç · S15: a heartbeat failed (`hata` cleaned like every field); next try in `sonraki_sn`.
+pub fn hb_fail(deneme: u32, hata: &str, sonraki_sn: u64) {
+    super::event("hb", "fail", json!({ "deneme": deneme, "hata": hata, "sonraki_sn": sonraki_sn }));
+}
+
+/// CV-Ç · S15: the watchdog found the heartbeat loop silent for `sn` seconds and restarted it.
+pub fn hb_watchdog(sn: u64) {
+    super::event("hb", "watchdog", json!({ "sn": sn }));
+}
+
+/// GÖR-B · S5 G7 G8: a call was accepted (`video`: the camera was offered on this side).
+pub fn call_start(video: bool) {
+    super::event("call", "start", json!({ "video": video }));
+}
+
+/// GÖR-B · S5 G7: the call ended after `secs`, of which the camera was on `video_secs`.
+pub fn call_end(secs: u64, video_secs: u64) {
+    super::event("call", "end", json!({ "secs": secs, "video_secs": video_secs }));
+}
+
+/// GÖR-B · S5: the camera could not be used (`kind` = `denied` | `busy` | `none` | `open`).
+pub fn cam_error(kind: &str) {
+    super::event("cam", "error", json!({ "kind": kind }));
+}
+
+/// GÖR-B · S5 G8: camera frames dropped (`reason` = `no_call` | `late` …), `count` since the last
+/// line.
+pub fn cam_drop(reason: &str, count: u32) {
+    super::event("cam", "drop", json!({ "reason": reason, "count": count }));
+}
+
+/// GUV-Ç · G1 G7 (#190): this install is not configured (`neden` = `no_role` | `no_envelope` …)
+/// and stays closed.
+pub fn sec_unconfigured(neden: &str) {
+    super::event("sec", "unconfigured", json!({ "neden": neden }));
+}
+
+/// GUV-Ç · G2 G7 (#190): an incoming connection was refused by policy (`neden` = `unconfigured` |
+/// `no_envelope` | `no_permission` | `ticket` …).
+pub fn sec_conn_refused_policy(neden: &str) {
+    super::event("sec", "conn_refused_policy", json!({ "neden": neden }));
+}
+
+/// GUV-Ç / YŞ · H8 (#193 watchdog): something visible happened with no connection (`eylem` =
+/// `pencere_one` | `bildirim` | `ses` | `ekran_uyandi` …). Target: never.
+pub fn idle_visible_action(eylem: &str) {
+    super::event("idle", "visible_action", json!({ "eylem": eylem }));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn surum_14_kinds_write_valid_lines_and_keep_their_fields() {
+        taken();
+        video_render_drop(1, "doku_yok");
+        video_texture_bound(1, "gpu");
+        video_refresh_after_bind(1, "doku_kaydi");
+        video_draw_watch(1, 2, 3000);
+        ui_texture(1, "kuruldu");
+        ui_first_image(1, 820);
+        hb_sent(140, 1);
+        hb_fail(2, "timeout", 6);
+        hb_watchdog(90);
+        call_start(true);
+        call_end(300, 120);
+        cam_error("busy");
+        cam_drop("no_call", 3);
+        sec_unconfigured("no_role");
+        sec_conn_refused_policy("no_envelope");
+        idle_visible_action("bildirim");
+        let got = taken();
+        assert_eq!(got.len(), S14_KINDS.len(), "{got:?}");
+        for ((c, k), (wc, wk)) in got.iter().zip(S14_KINDS) {
+            assert_eq!((c.as_str(), k.as_str()), (wc, wk));
+        }
+        // Every name is valid for the panel, and the fields survive cleaning.
+        for (c, k, fields, keep) in [
+            ("call", "start", json!({"video": true}), "video"),
+            ("call", "end", json!({"secs": 300, "video_secs": 120}), "video_secs"),
+            ("cam", "error", json!({"kind": "denied"}), "kind"),
+            ("cam", "drop", json!({"reason": "no_call", "count": 3}), "reason"),
+            ("hb", "fail", json!({"deneme": 2, "hata": "timeout", "sonraki_sn": 6}), "sonraki_sn"),
+            ("video", "draw_watch", json!({"ekran": 1, "adim": 2, "ms": 3000}), "adim"),
+            ("ui", "first_image", json!({"ekran": 0, "ms": 820}), "ms"),
+            ("sec", "conn_refused_policy", json!({"neden": "no_envelope"}), "neden"),
+            ("idle", "visible_action", json!({"eylem": "bildirim"}), "eylem"),
+        ] {
+            let line = crate::sense::diag::line::build_line(1, c, k, "server", None, &fields).unwrap();
+            let v: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(v[keep], fields[keep], "{line}");
+        }
+        for (c, k) in S14_KINDS {
+            assert!(crate::sense::diag::line::is_category(c) && crate::sense::diag::line::is_kind(k), "{c}/{k}");
+        }
+    }
 
     #[test]
     fn surum_12_kinds_write_valid_lines() {
