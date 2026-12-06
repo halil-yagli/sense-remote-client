@@ -10,7 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 String _rel(String path) {
   final p = path.replaceAll(r'\', '/');
   final i = p.indexOf('flutter/test/');
-  return i < 0 ? p : p.substring(i);
+  if (i >= 0) return p.substring(i);
+  // The test runs inside flutter/, so listed paths are relative to it ("test/goldens/…").
+  return p.startsWith('test/') ? 'flutter/$p' : p;
 }
 
 void main() {
