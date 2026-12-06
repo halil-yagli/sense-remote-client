@@ -7,8 +7,8 @@
 //! | P3 | stopped (Sense logo) | 0 | link bad, or (Host sender) screen fps below half its target |
 //!
 //! Going down is immediate; going up waits until the better condition has held for 10 s.
-//! The latency thresholds that grade the link are a pending user decision (#135); the caller
-//! (E1b) grades the link and passes the grade here, nothing here knows milliseconds.
+//! The link is graded by latency with the one limit used everywhere (karar #135: 150 ms orange,
+//! 300 ms red; same as `SenseThresholds.latency` on the Dart side): `LinkGrade::from_latency_ms`.
 
 use std::time::{Duration, Instant};
 
@@ -73,6 +73,24 @@ pub enum LinkGrade {
     Good,
     Wavy,
     Bad,
+}
+
+/// Latency at or above this grades the link `Wavy` (karar #135, orange).
+pub const LATENCY_WAVY_MS: u32 = 150;
+/// Latency at or above this grades the link `Bad` (karar #135, red).
+pub const LATENCY_BAD_MS: u32 = 300;
+
+impl LinkGrade {
+    /// Grades the link from the measured round-trip latency. `None` (not measured yet) is
+    /// `Wavy`: the camera starts small rather than taking the screen's bandwidth on a guess.
+    pub fn from_latency_ms(ms: Option<u32>) -> LinkGrade {
+        match ms {
+            None => LinkGrade::Wavy,
+            Some(ms) if ms >= LATENCY_BAD_MS => LinkGrade::Bad,
+            Some(ms) if ms >= LATENCY_WAVY_MS => LinkGrade::Wavy,
+            Some(_) => LinkGrade::Good,
+        }
+    }
 }
 
 /// How long a better condition must hold before the profile goes up.

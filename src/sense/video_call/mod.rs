@@ -10,7 +10,9 @@
 //!   the camera goes away. `set_profile`, `request_key`, `stop`.
 //! - `CamDecoder::decode(payload)`: the other side's frames to RGBA, or "ask for a key frame".
 //! - `wire`: `sense.cam` / `sense.cam-ctl` encode/decode with the 256 KB / 1 KB limits.
-//! - `pace`: profiles P1/P2/P3 and the down-now / up-after-10-s rule.
+//! - `pace`: profiles P1/P2/P3, the down-now / up-after-10-s rule, and the link grade from
+//!   latency (150 / 300 ms, karar #135).
+//! - `may_send`: the gate every send passes (connection open; on the Host, panel Kamera on).
 //!
 //! The camera is opened only by the person at that computer (there is no remote "turn on"
 //! message, §2.3-2). Frames never go to the session recording, disk, the log, the panel or a
@@ -38,6 +40,26 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
+
+/// Which end of the session a camera belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Host,
+    Controller,
+}
+
+/// Whether this side's camera may be opened and its frames sent (G-E1, G-E2): only while a
+/// session connection is open, and on the Host only while the panel's Kamera permission
+/// (`enable-camera`) is on — with it off the Host camera is never sent, while the
+/// Controller's camera still reaches the Host.
+///
+/// GÖR-B: the connection (`src/server/connection.rs` / `src/client/io_loop.rs`) calls this
+/// before `CamSender::start` and on every permission change, and stops the sender (and drops
+/// queued `sense.cam` frames) as soon as it turns false or the connection closes. Nothing in
+/// this module starts a camera on its own.
+pub fn may_send(side: Side, connected: bool, host_camera_allowed: bool) -> bool {
+    connected && (side == Side::Controller || host_camera_allowed)
+}
 
 /// What a running camera hands its owner, on the camera thread. Keep the sink short: send the
 /// payload to the connection queue, the preview to the app, and return.

@@ -10,7 +10,7 @@ use super::decode::{CamDecoder, Decoded};
 use super::encode::{quality_ratio, CamEncoder, KEY_INTERVAL};
 use super::pace::{self, LinkGrade, Pacer, Profile};
 use super::wire::{self, CamFrame, CamState, Ctl, WireError};
-use super::{CamSender, SenderEvent};
+use super::{may_send, CamSender, SenderEvent, Side};
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -44,6 +44,40 @@ fn target_profile() {
     assert_eq!(pace::target(Good, false, Some(0.5)), Profile::P1);
     assert_eq!(pace::target(Good, false, Some(f32::NAN)), Profile::P1, "no number, no pause");
     assert_eq!(pace::target(Wavy, true, Some(0.9)), Profile::P2);
+}
+
+#[test]
+fn latency_grades_the_link_150_300() {
+    // karar #135: one latency limit everywhere, 150 ms orange, 300 ms red (at or above).
+    use LinkGrade::*;
+    assert_eq!(LinkGrade::from_latency_ms(Some(0)), Good);
+    assert_eq!(LinkGrade::from_latency_ms(Some(149)), Good);
+    assert_eq!(LinkGrade::from_latency_ms(Some(150)), Wavy);
+    assert_eq!(LinkGrade::from_latency_ms(Some(299)), Wavy);
+    assert_eq!(LinkGrade::from_latency_ms(Some(300)), Bad);
+    assert_eq!(LinkGrade::from_latency_ms(Some(u32::MAX)), Bad);
+    assert_eq!(LinkGrade::from_latency_ms(None), Wavy);
+    assert_eq!(pace::LATENCY_WAVY_MS, 150);
+    assert_eq!(pace::LATENCY_BAD_MS, 300);
+    // Through the profile rule: 120 ms direct → P1, 200 ms → P2, 350 ms → camera paused.
+    let p = |ms| pace::target(LinkGrade::from_latency_ms(Some(ms)), false, None);
+    assert_eq!(p(120), Profile::P1);
+    assert_eq!(p(200), Profile::P2);
+    assert_eq!(p(350), Profile::P3);
+}
+
+#[test]
+fn camera_is_sent_only_while_connected_and_allowed() {
+    // No connection: neither side sends, whatever the permission.
+    assert!(!may_send(Side::Host, false, true));
+    assert!(!may_send(Side::Controller, false, true));
+    assert!(!may_send(Side::Controller, false, false));
+    // Panel Kamera off: the Host camera is never sent; the Controller's still is.
+    assert!(!may_send(Side::Host, true, false));
+    assert!(may_send(Side::Controller, true, false));
+    // Connected and allowed.
+    assert!(may_send(Side::Host, true, true));
+    assert!(may_send(Side::Controller, true, true));
 }
 
 #[test]
