@@ -249,3 +249,46 @@ fn email_check_follows_zod() {
         assert!(!is_email(bad), "{bad}");
     }
 }
+
+// Sürüm 14 (B4): a hidden window stretches the poll to 5 minutes; a shown one keeps its beat.
+#[test]
+fn a_hidden_window_polls_at_most_every_five_minutes() {
+    let s = Duration::from_secs;
+    // Shown: the usual wait, less what already passed.
+    assert_eq!(due_in(s(0), POLL_INTERVAL, true), s(10));
+    assert_eq!(due_in(s(4), POLL_INTERVAL, true), s(6));
+    assert_eq!(due_in(s(10), POLL_INTERVAL, true), Duration::ZERO);
+    // Hidden: at least HIDDEN_WAIT, also after the quick first-fetch retries.
+    assert_eq!(due_in(s(0), POLL_INTERVAL, false), HIDDEN_WAIT);
+    assert_eq!(due_in(s(0), FIRST_FETCH_RETRY, false), HIDDEN_WAIT);
+    assert_eq!(due_in(s(290), POLL_INTERVAL, false), s(10));
+    assert_eq!(due_in(s(300), POLL_INTERVAL, false), Duration::ZERO);
+    // A failing panel keeps its longer wait (never shorter than the hidden one).
+    assert_eq!(due_in(s(0), MAX_FAILURE_WAIT, false), MAX_FAILURE_WAIT);
+    // Hiding the window while a 10 s wait runs: the wait is not over after 10 s any more.
+    assert!(due_in(s(10), POLL_INTERVAL, false) > Duration::ZERO);
+    // Requests per minute: shown 6, hidden 0.2 (R1 / #191 load line).
+    assert_eq!(60 / POLL_INTERVAL.as_secs(), 6);
+    assert_eq!(HIDDEN_WAIT.as_secs() / 60, 5);
+}
+
+#[test]
+fn only_hidden_to_shown_wakes_the_poller() {
+    let mut pace = Pace { visible: true, kicks: 0 };
+    assert!(!apply_visible(&mut pace, true), "already shown");
+    assert!(!apply_visible(&mut pace, false), "hiding wakes nobody");
+    assert!(!pace.visible);
+    assert!(!apply_visible(&mut pace, false), "still hidden");
+    assert_eq!(pace.kicks, 0);
+    assert!(apply_visible(&mut pace, true), "shown again: ask at once");
+    assert!(pace.visible);
+    assert_eq!(pace.kicks, 1);
+}
+
+// Fail closed: the pace only moves the next fetch; a stored envelope past its `exp` is still
+// refused whether the window is hidden or not (`check` knows nothing about the pace).
+#[test]
+fn the_pace_does_not_touch_the_envelope_check() {
+    assert!(HIDDEN_WAIT < Duration::from_secs(MAX_LIFETIME_S as u64));
+    assert!(HIDDEN_WAIT.as_secs() as i64 <= CLOCK_SKEW_S, "a hidden poll stays within the clock allowance");
+}

@@ -14,7 +14,7 @@
 //! insensitive) → `iat − 300 ≤ now ≤ exp + 300` → `rev ≥ stored rev`.
 //!
 //! Where it comes from: the sign-in answer (`user.info.sense_grants`, read in
-//! `hbbs_http/account.rs`) and `GET /api/sense/grants` every 10 s while the app runs (ETag
+//! `hbbs_http/account.rs`) and `GET /api/sense/grants` every 10 s while the app runs (every 5 min while the window is hidden) (ETag
 //! `"<rev>-<exp>"`, 304 when nothing changed) and when the window gets focus (Dart calls
 //! `main_sense_grants_refresh`). A valid envelope is kept in `grants.json` in the user's config
 //! folder (no secret in it: the envelope is signed public data). No envelope, an expired or an
@@ -37,8 +37,9 @@ use hbb_common::{
 use serde_derive::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    sync::{Mutex, OnceLock},
-    time::Duration,
+    cell::RefCell,
+    sync::{Condvar, Mutex, OnceLock},
+    time::{Duration, Instant},
 };
 
 /// Domain separation: signed data = this prefix (ASCII) ‖ payload bytes.
@@ -86,6 +87,74 @@ pub(crate) fn next_wait(failures: u32, has_grants: bool) -> Duration {
 }
 /// Sense Remote (Sürüm 14, #191): longest wait between two fetches while the panel does not answer.
 pub const MAX_FAILURE_WAIT: Duration = Duration::from_secs(5 * 60);
+/// Sense Remote (Sürüm 14, B4): while the main window is hidden (closed to the tray) or minimized
+/// nobody reads the envelope, so the poll slows to this (it never stops: the panel's revocation
+/// and a new `exp` still arrive). Showing the window asks at once (`set_ui_visible`).
+pub const HIDDEN_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// Time left before the next fetch, `since_last` after the previous one. `base` = `next_wait`.
+/// A hidden window stretches the wait to at least `HIDDEN_WAIT`. Pure.
+pub(crate) fn due_in(since_last: Duration, base: Duration, visible: bool) -> Duration {
+    let wait = if visible { base } else { base.max(HIDDEN_WAIT) };
+    wait.saturating_sub(since_last)
+}
+
+/// What the UI process told: is the main window shown, and a "ask now" counter.
+struct Pace {
+    visible: bool,
+    kicks: u64,
+}
+
+fn pace() -> &'static (Mutex<Pace>, Condvar) {
+    static PACE: OnceLock<(Mutex<Pace>, Condvar)> = OnceLock::new();
+    PACE.get_or_init(|| {
+        (
+            // Unknown counts as shown: until the UI says otherwise the poll is the old one.
+            Mutex::new(Pace { visible: true, kicks: 0 }),
+            Condvar::new(),
+        )
+    })
+}
+
+/// The change to apply for a report; `Some(true)` = hidden to shown (the poller asks at once).
+fn apply_visible(pace: &mut Pace, visible: bool) -> bool {
+    let shown_now = visible && !pace.visible;
+    pace.visible = visible;
+    if shown_now {
+        pace.kicks += 1;
+    }
+    shown_now
+}
+
+/// `main_sense_ui_visible`: the main window was shown / hidden (or minimized). Showing it wakes
+/// the poller for an immediate fetch.
+pub fn set_ui_visible(visible: bool) {
+    let (lock, cv) = pace();
+    let mut pace = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if apply_visible(&mut pace, visible) {
+        cv.notify_all();
+    }
+}
+
+fn ui_visible() -> bool {
+    pace().0.lock().unwrap_or_else(|e| e.into_inner()).visible
+}
+
+thread_local! {
+    /// The poller thread's own long-lived runtime: a pooled connection belongs to the runtime
+    /// that opened it (see `common::sense_share_http_clients_on_this_thread`).
+    static POLLER_RT: RefCell<Option<tokio::runtime::Runtime>> = const { RefCell::new(None) };
+}
+
+/// One HTTP request: on the poller thread over its shared client (the connection stays open
+/// between polls, as the heartbeat's does); anywhere else as before (a client per request).
+fn request(url: String, header: String) -> hbb_common::ResultType<String> {
+    POLLER_RT.with(|rt| match rt.borrow().as_ref() {
+        Some(rt) => rt.block_on(crate::http_request_async(url, "GET".to_owned(), None, header)),
+        None => crate::http_request_sync(url, "GET".to_owned(), None, header),
+    })
+}
+
 const GRANTS_PATH: &str = "/api/sense/grants";
 const STORE_FILE: &str = "grants.json";
 const MAX_PAYLOAD_CHARS: usize = 65_536;
@@ -577,12 +646,7 @@ fn fetch_once(session: &Session) -> bool {
         );
     }
     let url = format!("{}{GRANTS_PATH}", super::api_server());
-    let response = match crate::http_request_sync(
-        url,
-        "GET".to_owned(),
-        None,
-        Value::Object(header).to_string(),
-    ) {
+    let response = match request(url, Value::Object(header).to_string()) {
         Ok(response) => response,
         Err(err) => {
             log::debug!("Sense Remote: grants request failed: {err}");
@@ -647,19 +711,46 @@ fn ensure_poller() {
         let spawned = std::thread::Builder::new()
             .name("sense-grants".to_owned())
             .spawn(|| {
+                match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                    Ok(rt) => {
+                        crate::common::sense_share_http_clients_on_this_thread();
+                        POLLER_RT.with(|cell| *cell.borrow_mut() = Some(rt));
+                    }
+                    // No runtime: every request builds its own, as before.
+                    Err(err) => log::warn!("Sense Remote: grants poll runtime: {err}"),
+                }
                 let mut failures = 0u32;
                 loop {
                     match refresh(false) {
                         Some(false) => failures = failures.saturating_add(1),
                         _ => failures = 0,
                     }
-                    std::thread::sleep(next_wait(failures, has_grants()));
+                    wait_for_next(next_wait(failures, has_grants()));
                 }
             });
         if let Err(err) = spawned {
             log::error!("Sense Remote: grants poll could not start: {err}");
         }
     });
+}
+
+/// Sleeps until the next fetch is due: `base` while the window is shown, at least
+/// `HIDDEN_WAIT` while it is hidden; showing it (or a focus refresh) ends the wait at once.
+fn wait_for_next(base: Duration) {
+    let (lock, cv) = pace();
+    let started = Instant::now();
+    let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let kicks = guard.kicks;
+    loop {
+        if guard.kicks != kicks {
+            return;
+        }
+        let left = due_in(started.elapsed(), base, guard.visible);
+        if left.is_zero() {
+            return;
+        }
+        guard = cv.wait_timeout(guard, left).unwrap_or_else(|e| e.into_inner()).0;
+    }
 }
 
 /// Called by the sign-in (`hbbs_http/account.rs`) after the token and `user_info` are kept. Only
@@ -689,6 +780,9 @@ pub fn ffi_grants() -> String {
 /// window gets focus or right after signing out (then it only removes the stored envelope).
 pub fn ffi_grants_refresh() {
     ensure_poller();
+    // Sürüm 14, B4: a focus refresh means the window is shown; the fetch below is the "ask at
+    // once" (no extra wake-up of the poller).
+    pace().0.lock().unwrap_or_else(|e| e.into_inner()).visible = true;
     refresh(true);
 }
 
