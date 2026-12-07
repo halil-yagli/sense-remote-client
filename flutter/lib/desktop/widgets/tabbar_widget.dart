@@ -15,6 +15,7 @@ import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/common/sense_theme.dart' show senseRoleInstalled;
 import 'package:flutter_hbb/sense/screens/shared/aux_window/aux_label.dart';
+import 'package:flutter_hbb/sense/platform/main_window_closed.dart'; // Sense Remote (#193, A3)
 import 'package:get/get.dart';
 import 'package:get/get_rx/src/rx_workers/utils/debouncer.dart';
 import 'package:scroll_pos/scroll_pos.dart';
@@ -452,7 +453,11 @@ class _DesktopTabState extends State<DesktopTab>
 
   @override
   void onWindowClose() async {
-    mainWindowClose() async => await windowManager.hide();
+    mainWindowClose() async {
+      // Sense Remote (Sürüm 14, #193, A3): an update start keeps a window the person closed closed.
+      if (tabType == DesktopTabType.main) await senseMarkMainWindowClosed();
+      await windowManager.hide();
+    }
     notMainWindowClose(WindowController windowController) async {
       if (controller.length != 0) {
         debugPrint("close not empty multiwindow from taskbar");
