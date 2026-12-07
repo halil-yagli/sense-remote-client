@@ -7,9 +7,12 @@
 // Mount once over the remote screen, under the toolbar:
 //   SenseSessionChat(ffi: ffi, computerName: name, popups: sessionPopups)
 
+import 'dart:async';
+
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show SystemSound, SystemSoundType;
 import 'package:flutter/widgets.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -18,6 +21,11 @@ import '../../../../models/model.dart' show FFI;
 import '../../../../models/platform_model.dart';
 import '../../../../models/state_model.dart' show stateGlobal;
 import '../../../sense.dart';
+import '../../../strings/call.dart';
+import '../../../strings/chat.dart';
+import '../../shared/call/call_flow.dart';
+import '../../shared/call/call_hub.dart';
+import '../../shared/call/data/cam_source.dart';
 import '../../shared/chat/chat_controller.dart';
 import '../../shared/chat/data/call.dart';
 import '../../shared/chat/data/files.dart';
@@ -89,6 +97,10 @@ class SenseSessionChat extends StatefulWidget {
 
 class _SenseSessionChatState extends State<SenseSessionChat> with WindowListener {
   late SenseChatController _chat;
+
+  // Sürüm 14 (O11): the video call of this connection and its ringing.
+  late final SenseCallHub _callHub;
+  late final SenseCallFlow _callFlow;
   final ValueNotifier<bool> _focused = ValueNotifier(true);
 
   /// Title of the last system notification of this window (#62).
@@ -101,6 +113,12 @@ class _SenseSessionChatState extends State<SenseSessionChat> with WindowListener
     _chat = senseSessionChatController(widget.ffi);
     widget.ffi.chatModel.attachSenseChat(_chat);
     _chat.startPolling();
+    _callHub = SenseCallHub(
+      key: widget.ffi.sessionId.toString(),
+      source: SenseSessionCamSource(sessionId: widget.ffi.sessionId),
+      chat: _chat,
+    );
+    _callFlow = SenseCallFlow(chat: _chat, onIncoming: _onIncomingCall);
     windowManager.addListener(this);
     platformFFI.registerEventHandler(kSenseNotifyActivatedEvent, _handlerKey, _onNotifyActivated);
   }
@@ -110,6 +128,16 @@ class _SenseSessionChatState extends State<SenseSessionChat> with WindowListener
   Future<void> _onNotifyActivated(Map<String, dynamic> evt) async {
     if (_notified == null || evt['title'] != _notified) return;
     await windowOnTop(stateGlobal.windowId);
+  }
+
+  /// G-A4 (V6): a short ring here (`sense.call-ring` yok: zil yerelde) and, with the
+  /// window behind, the system notification of the chat's kind. Only while connected:
+  /// this widget lives as long as the connection window.
+  void _onIncomingCall() {
+    SystemSound.play(SystemSoundType.alert);
+    if (_focused.value) return;
+    final text = SenseChatLabels.controller.incoming(video: _callHub.state.videoCall);
+    unawaited(_notify(SenseCallStrings.noticeTitle(widget.computerName), text));
   }
 
   Future<bool> _notify(String title, String body) async {
@@ -123,6 +151,9 @@ class _SenseSessionChatState extends State<SenseSessionChat> with WindowListener
     windowManager.removeListener(this);
     platformFFI.unregisterEventHandler(kSenseNotifyActivatedEvent, _handlerKey);
     widget.ffi.chatModel.detachSenseChat(_chat);
+    // #193 / G-A3: the window goes, the camera goes off with it.
+    _callFlow.dispose();
+    _callHub.dispose();
     // S12: the chat lives only as long as the connection window.
     _chat.clear();
     _chat.dispose();
@@ -148,6 +179,9 @@ class _SenseSessionChatState extends State<SenseSessionChat> with WindowListener
       pickFiles: sensePickFiles,
       dropBuilder: senseDesktopDrop,
       iconPlacement: widget.iconPlacement,
+      callHub: _callHub,
+      callFlow: _callFlow,
+      callTop: SenseSizes.sessionToolbarHeight,
     );
   }
 }

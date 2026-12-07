@@ -38,6 +38,7 @@ class SenseChatIcon extends StatefulWidget {
     this.onDragEnd,
     this.unread = 0,
     this.inCall = false,
+    this.camOn = false,
     this.transferring = false,
   });
 
@@ -48,6 +49,10 @@ class SenseChatIcon extends StatefulWidget {
   final VoidCallback? onDragEnd;
   final int unread;
   final bool inCall;
+
+  /// Sürüm 14 (H3/O11): this side's camera is on — a red camera ring, apart from the
+  /// green call ring.
+  final bool camOn;
   final bool transferring;
 
   @override
@@ -122,6 +127,9 @@ class _SenseChatIconState extends State<SenseChatIcon> {
               height: SenseSizes.chatIcon,
               child: Stack(clipBehavior: Clip.none, children: [
                 if (widget.inCall) const Positioned.fill(child: _CallRing()),
+                if (widget.camOn)
+                  const Positioned.fill(
+                      child: _CallRing(color: SenseColors.hot, ringKey: Key('sense-chat-icon-cam-ring'))),
                 Center(child: Transform.scale(scale: scale, child: mark)),
                 Positioned(
                   right: SenseChatIconSize.dotRight,
@@ -204,7 +212,10 @@ class _Badge extends StatelessWidget {
 
 /// Green ring growing out of the icon while in a call (`@keyframes ring`).
 class _CallRing extends StatefulWidget {
-  const _CallRing();
+  const _CallRing({this.color = SenseColors.ok, this.ringKey = const Key('sense-chat-icon-ring')});
+
+  final Color color;
+  final Key ringKey;
 
   @override
   State<_CallRing> createState() => _CallRingState();
@@ -248,10 +259,10 @@ class _CallRingState extends State<_CallRing> with SingleTickerProviderStateMixi
             child: Transform.scale(
               scale: scale,
               child: Container(
-                key: const Key('sense-chat-icon-ring'),
+                key: widget.ringKey,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  border: Border.all(color: SenseColors.ok, width: SenseChatIconSize.callRingWidth),
+                  border: Border.all(color: widget.color, width: SenseChatIconSize.callRingWidth),
                 ),
               ),
             ),

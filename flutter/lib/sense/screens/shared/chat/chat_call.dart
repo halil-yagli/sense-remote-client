@@ -204,9 +204,31 @@ String senseMicName(String device) => device.isEmpty ? SenseChatStrings.defaultM
 
 /// "Mikrofon  Kulaklık mik… ▾" — opens the device list under it.
 class SenseMicButton extends StatefulWidget {
-  const SenseMicButton({super.key, required this.call});
+  const SenseMicButton({
+    super.key,
+    required this.call,
+    this.muted,
+    this.setMuted,
+    this.trigger,
+    this.menuWidth,
+  });
 
   final SenseChatCall call;
+
+  /// Sürüm 14 (O11 strip): the microphone state kept by the call tiles; null = the
+  /// devices' own answer (the chat's wide button).
+  final bool? muted;
+
+  /// Sürüm 14: turns the microphone off / on in place of [SenseChatCall.setMuted] (the
+  /// tiles also tell the other side, G-B3). True when done.
+  final Future<bool> Function(bool muted)? setMuted;
+
+  /// Sürüm 14: draws the opener instead of the wide "Mikrofon" button (the strip's
+  /// icon + ▾); [openMenu] opens / closes the list.
+  final Widget Function(BuildContext context, {required bool open, required bool muted, required VoidCallback openMenu})? trigger;
+
+  /// Width of the list when [trigger] is used (the opener is narrow).
+  final double? menuWidth;
 
   @override
   State<SenseMicButton> createState() => _SenseMicButtonState();
@@ -264,9 +286,14 @@ class _SenseMicButtonState extends State<SenseMicButton> {
     if (mounted && l != _level) setState(() => _level = l);
   }
 
+  bool get _muted => widget.muted ?? _devices.muted;
+
+  Future<bool> _setMuted(bool muted) =>
+      widget.setMuted != null ? widget.setMuted!(muted) : widget.call.setMuted(muted);
+
   Future<void> _chooseInput(String device) async {
     await widget.call.setInput(device);
-    if (_devices.muted) await widget.call.setMuted(false);
+    if (_muted) await _setMuted(false);
     if (!mounted) return;
     setState(() => _devices = _devices.copyWith(input: device, muted: false));
     _close();
@@ -280,7 +307,7 @@ class _SenseMicButtonState extends State<SenseMicButton> {
   }
 
   Future<void> _mute() async {
-    final ok = await widget.call.setMuted(true);
+    final ok = await _setMuted(true);
     if (!mounted) return;
     if (ok) {
       setState(() => _devices = _devices.copyWith(muted: true));
@@ -292,8 +319,26 @@ class _SenseMicButtonState extends State<SenseMicButton> {
 
   @override
   Widget build(BuildContext context) {
-    final muted = _devices.muted;
+    final muted = _muted;
     final open = _portal.isShowing;
+    final trigger = widget.trigger;
+    if (trigger != null) {
+      return TapRegion(
+        groupId: _tapGroup,
+        onTapOutside: (_) => _close(),
+        child: CompositedTransformTarget(
+          link: _link,
+          child: OverlayPortal(
+            controller: _portal,
+            overlayChildBuilder: _menu,
+            child: KeyedSubtree(
+              key: _buttonKey,
+              child: trigger(context, open: open, muted: muted, openMenu: _toggle),
+            ),
+          ),
+        ),
+      );
+    }
     return TapRegion(
       groupId: _tapGroup,
       onTapOutside: (_) => _close(),
@@ -362,7 +407,7 @@ class _SenseMicButtonState extends State<SenseMicButton> {
   }
 
   Widget _menu(BuildContext context) {
-    final d = _devices;
+    final d = _devices.copyWith(muted: _muted);
     final inputs = ['', ...d.inputs.where((e) => e.isNotEmpty)];
     final outputs = d.outputs.isEmpty ? [''] : d.outputs;
     final up = _opensUp(context, inputs.length + outputs.length + 1);
@@ -382,7 +427,7 @@ class _SenseMicButtonState extends State<SenseMicButton> {
               autofocus: true,
               child: Container(
                 key: const Key('sense-mic-menu'),
-                width: _width,
+                width: widget.menuWidth ?? _width,
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 decoration: BoxDecoration(
                   color: SenseColors.surface,
@@ -400,18 +445,18 @@ class _SenseMicButtonState extends State<SenseMicButton> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const _MenuHeader(SenseChatStrings.micsHeader),
+                    const SenseCallMenuHeader(SenseChatStrings.micsHeader),
                     for (var i = 0; i < inputs.length; i++)
-                      _MenuItem(
+                      SenseCallMenuItem(
                         key: Key('sense-mic-input-$i'),
                         label: senseMicName(inputs[i]),
                         selected: !d.muted && inputs[i] == d.input,
                         onTap: () => _chooseInput(inputs[i]),
                       ),
                     _LevelBar(level: d.muted ? 0 : _level),
-                    const _MenuHeader(SenseChatStrings.outputHeader),
+                    const SenseCallMenuHeader(SenseChatStrings.outputHeader),
                     for (var i = 0; i < outputs.length; i++)
-                      _MenuItem(
+                      SenseCallMenuItem(
                         key: Key('sense-mic-output-$i'),
                         label: outputs[i].isEmpty ? SenseChatStrings.defaultOutput : outputs[i],
                         selected: outputs[i] == d.output,
@@ -422,7 +467,7 @@ class _SenseMicButtonState extends State<SenseMicButton> {
                       margin: const EdgeInsets.symmetric(vertical: 6),
                       color: SenseColors.line,
                     ),
-                    _MenuItem(
+                    SenseCallMenuItem(
                       key: const Key('sense-mic-mute'),
                       label: SenseChatStrings.muteMic,
                       selected: d.muted,
@@ -450,8 +495,8 @@ class _SenseMicButtonState extends State<SenseMicButton> {
   }
 }
 
-class _MenuHeader extends StatelessWidget {
-  const _MenuHeader(this.text);
+class SenseCallMenuHeader extends StatelessWidget {
+  const SenseCallMenuHeader(this.text);
 
   final String text;
 
@@ -472,8 +517,8 @@ class _MenuHeader extends StatelessWidget {
   }
 }
 
-class _MenuItem extends StatelessWidget {
-  const _MenuItem({
+class SenseCallMenuItem extends StatelessWidget {
+  const SenseCallMenuItem({
     super.key,
     required this.label,
     required this.selected,

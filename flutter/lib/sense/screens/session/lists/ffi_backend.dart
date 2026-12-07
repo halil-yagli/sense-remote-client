@@ -55,6 +55,7 @@ import 'backend.dart';
 import 'favorites/favorites_ffi.dart';
 import 'favorites/favorites_list.dart';
 import 'rules.dart';
+import '../../shared/call/call_hub.dart' show SenseCallRegistry;
 
 /// Platform addition a peer sends when it can show its cameras (RustDesk server,
 /// Windows and Linux only).
@@ -289,6 +290,8 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
         audioPerm: _m.permissions['audio'] != false,
         viewCameraSupported: _pi.platformAdditions[kSensePlatformAdditionsSupportViewCamera] == true,
         localWindows: isWindows,
+        // Sürüm 14 (G-C2).
+        videoCallOn: SenseCallRegistry.videoOn(_sid.toString()),
       );
 
   @override

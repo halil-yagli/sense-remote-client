@@ -11,6 +11,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemSound, SystemSoundType;
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
@@ -22,6 +23,9 @@ import '../../../models/server_model.dart';
 import '../../diag_log.dart';
 import '../../strings/host_live.dart';
 import '../../components/popup_shell.dart' show SensePopupFrom;
+import '../shared/call/call_flow.dart';
+import '../shared/call/call_hub.dart';
+import '../shared/call/data/cam_source.dart';
 import '../shared/chat/chat_controller.dart';
 import 'data/call.dart';
 import 'data/chat.dart';
@@ -29,6 +33,8 @@ import 'data/end_summary.dart';
 import 'data/files.dart';
 import 'data/overlay.dart';
 import 'data/peer_state.dart';
+import '../shared/call/cam_indicator.dart' show senseHostCamOn;
+import 'sense_cm_call.dart';
 import 'sense_cm_geometry.dart';
 import 'sense_cm_window.dart';
 import 'sense_cm_panel.dart';
@@ -77,6 +83,10 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
   final SenseHostClock _clock = SenseHostClock();
   final Map<int, SenseChatController> _chats = {};
   final Map<int, int> _fed = {};
+
+  // Sürüm 14 (H4 G-D1): each connection's video call and its ringing.
+  final Map<int, SenseCallHub> _calls = {};
+  final Map<int, SenseCallFlow> _flows = {};
   late final SenseHostRecordingWatch _recording;
 
   // Sürüm 12: what the Controllers asked for (#151, #157) and what the ended card says (FH-A3).
@@ -116,6 +126,15 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
     _peers.stop();
     gFFI.chatModel.removeListener(_onChatModel);
     windowManager.removeListener(this);
+    for (final f in _flows.values) {
+      f.dispose();
+    }
+    _flows.clear();
+    // #193 / G-A3: the camera goes off with the window.
+    for (final h in _calls.values) {
+      h.dispose();
+    }
+    _calls.clear();
     for (final chat in _chats.values) {
       chat.clear();
       chat.dispose();
@@ -139,21 +158,31 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
     for (final id in _chats.keys.toList()) {
       if (!ids.contains(id)) {
         final chat = _chats.remove(id)!;
+        final hub = _calls.remove(id);
+        final flow = _flows.remove(id);
         _fed.remove(id);
         SenseHostChatCall.callEnded(id); // O8
         // After this frame: the card may still listen to it until rebuilt.
         WidgetsBinding.instance.addPostFrameCallback((_) {
+          flow?.dispose();
+          // #193 / G-A3: connection gone → camera off.
+          hub?.dispose();
           chat.clear();
           chat.dispose();
         });
       }
     }
     for (final id in ids) {
-      _chats.putIfAbsent(id, () {
+      final chat = _chats.putIfAbsent(id, () {
         final chat = senseHostChatController(id);
         if (SenseHostChatFiles.available) chat.startPolling();
         return chat;
       });
+      _calls.putIfAbsent(
+          id, () => SenseCallHub(key: 'cm-$id', source: SenseHostCamSource(connId: id), chat: chat));
+      // G-A4: a short ring here (zil yerelde); the card opens by itself (#73).
+      _flows.putIfAbsent(
+          id, () => SenseCallFlow(chat: chat, onIncoming: () => SystemSound.play(SystemSoundType.alert)));
     }
   }
 
@@ -251,10 +280,11 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
       final asked = waiting ?? selected;
       final live = senseHostLive(clients);
       final chat = _chats[selected.id];
+      final hub = _calls[selected.id];
       _syncState(selected, chat, open);
       _autoOpen(clients);
       return ListenableBuilder(
-        listenable: chat ?? _idleChat,
+        listenable: Listenable.merge([chat ?? _idleChat, if (hub != null) hub]),
         builder: (context, _) => LayoutBuilder(builder: (context, constraints) {
           // The window is resized before the card is shown and after it is
           // hidden; in between, never draw the card into the icon's window.
@@ -278,6 +308,7 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
               child: SenseHostIcon(
                 unread: chat?.unread ?? 0,
                 inCall: selected.inVoiceCall || selected.incomingVoiceCall,
+                camOn: hub != null && senseHostCamOn(hub),
                 transferring: chat?.transferring ?? false,
                 recording: selected.senseRecording && !selected.disconnected,
                 onTap: SenseCm.openPanel,
@@ -300,6 +331,7 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
             endedInfo: selected.disconnected ? _ends.infoFor(selected.id) : null,
             chatVisible: inPicture,
             adminLine: _peerState.adminLine,
+            callHub: hub,
             endedClosingIn: selected.disconnected && endedAt != null
                 ? SenseCm.endedSecondsLeft(DateTime.now())
                 : null,
@@ -329,16 +361,25 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
                   () => _guarded(selected, () => _closeEnded(selected))),
               onAnswerCall: (accept) {
                 senseUiButton(accept ? 'call.accept' : 'call.reject', where: 'host.card');
+                if (!accept) chat?.noteEndedHere(); // Sürüm 14: not a missed call
                 _guarded(selected,
                     () => SenseHostChatCall(connId: selected.id).answer(accept));
               },
             ),
           );
+          // Sürüm 14 (H4 G-D1, V2): during a video call the window is wider and the
+          // tiles sit beside the card, on the side away from the icon's corner; the CM
+          // window is left out of capture (#109), so the Controller does not see them.
+          final wide = hub != null && senseCmCallColumnWanted(hub);
+          SenseCm.wantCallColumn(wide);
+          final Widget body = wide && constraints.maxWidth >= kSenseCmPanelSize.width + kSenseCmCallColumn * 0.6
+              ? SenseCmCallBeside(hub: hub, card: card, columnLeft: SenseCm.anchor.right)
+              : card;
           // A peer that controls this computer must not use the card unless
           // that is allowed (same rule as the RustDesk window).
           return allowRemoteCMModification()
-              ? card
-              : buildRemoteBlock(child: card, block: _block, mask: false);
+              ? body
+              : buildRemoteBlock(child: body, block: _block, mask: false);
         }),
       );
     });

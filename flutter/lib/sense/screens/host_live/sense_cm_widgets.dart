@@ -49,6 +49,7 @@ class SenseHostIcon extends StatefulWidget {
     this.onDragStart,
     this.unread = 0,
     this.inCall = false,
+    this.camOn = false,
     this.transferring = false,
     this.recording = false,
   });
@@ -59,6 +60,10 @@ class SenseHostIcon extends StatefulWidget {
   final VoidCallback? onDragStart;
   final int unread;
   final bool inCall;
+
+  /// Sürüm 14 (H3, G-D2): this computer's camera is on — a red camera ring apart from
+  /// the green call ring; never hidden while it is on.
+  final bool camOn;
   final bool transferring;
   final bool recording;
 
@@ -108,6 +113,9 @@ class _SenseHostIconState extends State<SenseHostIcon> {
             size: kSenseCmIconSize,
             child: Stack(clipBehavior: Clip.none, children: [
               if (widget.inCall) const Positioned.fill(child: _CallRing()),
+              if (widget.camOn)
+                const Positioned.fill(
+                    child: _CallRing(color: SenseColors.hot, ringKey: Key('sense-host-icon-cam-ring'))),
               Center(
                 child: Transform.scale(
                     scale: _hover ? SenseHostIconSize.hoverScale : 1.0, child: mark),
@@ -222,7 +230,10 @@ class _Badge extends StatelessWidget {
 
 /// Green ring growing out of the icon (`@keyframes ring`, 1,6 s).
 class _CallRing extends StatefulWidget {
-  const _CallRing();
+  const _CallRing({this.color = SenseColors.ok, this.ringKey});
+
+  final Color color;
+  final Key? ringKey;
 
   @override
   State<_CallRing> createState() => _CallRingState();
@@ -266,11 +277,11 @@ class _CallRingState extends State<_CallRing> with SingleTickerProviderStateMixi
             child: Transform.scale(
               scale: scale,
               child: Container(
-                key: const Key('sense-host-icon-ring'),
+                key: widget.ringKey ?? const Key('sense-host-icon-ring'),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                      color: SenseColors.ok, width: SenseHostIconSize.callRingWidth),
+                      color: widget.color, width: SenseHostIconSize.callRingWidth),
                 ),
               ),
             ),

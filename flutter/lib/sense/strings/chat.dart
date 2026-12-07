@@ -87,6 +87,7 @@ class SenseChatLabels {
     required this.peer,
     required this.peerOnline,
     required this.incomingCall,
+    required this.incomingVideoCall,
   });
 
   /// Controller window (O10): "Sohbet · Sahadaki kişiyle".
@@ -95,6 +96,7 @@ class SenseChatLabels {
     peer: 'Sahadaki kişi',
     peerOnline: 'Sahadaki kişi çevrimiçi',
     incomingCall: 'Sahadaki kişi sesli arıyor',
+    incomingVideoCall: 'Sahadaki kişi görüntülü arıyor',
   );
 
   /// Host card (H4): "Sense Department ile sohbet".
@@ -103,6 +105,7 @@ class SenseChatLabels {
     peer: 'Sense Department',
     peerOnline: 'Sense Department ile sohbet',
     incomingCall: 'Sense Department sesli arıyor',
+    incomingVideoCall: 'Sense Department görüntülü arıyor',
   );
 
   /// Grey text next to "Sohbet".
@@ -116,4 +119,9 @@ class SenseChatLabels {
 
   /// Green "… sesli arıyor" box of an incoming call (#73).
   final String incomingCall;
+
+  /// Sürüm 14 (G-A1): the other side can do video — "… görüntülü arıyor".
+  final String incomingVideoCall;
+
+  String incoming({required bool video}) => video ? incomingVideoCall : incomingCall;
 }
