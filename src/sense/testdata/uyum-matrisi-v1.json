@@ -94,7 +94,7 @@
     }
   ],
   "rollback": {
-    "floor_in_tree": 13,
+    "floor_in_tree": 14,
     "floor_required_for_v14_release": 14,
     "rule": "Both repos hold the same ROLLBACK_FLOOR at all times; the v14 tag is cut only after both are 14 (v13 has the #190 hole, v14 must not go back to it)."
   }
