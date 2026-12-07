@@ -747,7 +747,16 @@ impl FlutterHandler {
                 let scaled_width = (d.width as f64 / d.scale).round() as i32;
                 h.insert("scaled_width", scaled_width);
             }
-            msg_vec.push(h);
+            // Sense Remote (Sürüm 14, GÖR-B; KG): the device's name goes too ("Kamerayı
+            // görüntüle" lists cameras by name; a screen's name is harmless). Dart reads it when
+            // present.
+            let mut v = serde_json::to_value(&h).unwrap_or_default();
+            if !d.name.is_empty() {
+                if let Some(o) = v.as_object_mut() {
+                    o.insert("name".to_owned(), serde_json::Value::from(d.name.clone()));
+                }
+            }
+            msg_vec.push(v);
         }
         serde_json::ser::to_string(&msg_vec).unwrap_or("".to_owned())
     }

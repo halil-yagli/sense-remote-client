@@ -229,7 +229,8 @@ void main() {
       expect(await hub.setMic(false), isTrue);
       expect(call.mutes, [true]);
       await settle();
-      expect(src.mics, [false]);
+      // Sürüm 14 (GÖR-B): one call; the core tells the other side with the mute.
+      expect(src.mics, isEmpty);
       expect(hub.micOn, isFalse);
       hub.dispose();
     });

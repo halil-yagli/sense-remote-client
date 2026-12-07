@@ -44,6 +44,10 @@ pub mod envelope_seq;
 // Only the Flutter UI has the setup wizard and the panel sign-in (`hbbs_http::account`).
 #[cfg(feature = "flutter")]
 pub mod enroll;
+// Sense Remote (Sürüm 14, UY14 #179): a panel that answered with a page or a server error is
+// told as one error type, `panel_unreachable` (sign-in, wizard).
+#[allow(dead_code)]
+pub mod panel_error;
 // Sense Remote (K3-2): the service imports the ID + key pair the panel registers.
 pub mod identity;
 // Sense Remote (update plan 2026-11-21, §3): signed self-update; on for Windows and macOS since

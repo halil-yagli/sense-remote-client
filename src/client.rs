@@ -5417,6 +5417,9 @@ pub enum Data {
     ResetDecoder(Option<usize>),
     RenameFile((i32, String, String, bool)),
     TakeScreenshot((i32, String)),
+    // Sense Remote (Sürüm 14, GÖR-B): this session's camera has a frame waiting, or was lost
+    // (`sense::video_call::link::ctrl_pump`).
+    SenseCam,
 }
 
 pub async fn confirm_insecure_connection(

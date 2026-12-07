@@ -52,6 +52,48 @@ extern "C" int32_t SenseCamMacAuth(void) {
   }
 }
 
+// Sense Remote (Sürüm 14, GÖR-B; K6): camera (0) or microphone (1) permission, same codes as
+// SenseCamMacAuth. Never asks.
+static NSString *SenseAvMedia(int32_t media) {
+  return media == 1 ? AVMediaTypeAudio : AVMediaTypeVideo;
+}
+
+static bool SenseAvHasUsageText(int32_t media) {
+  NSString *key = media == 1 ? @"NSMicrophoneUsageDescription" : @"NSCameraUsageDescription";
+  return [[NSBundle mainBundle] objectForInfoDictionaryKey:key] != nil;
+}
+
+extern "C" int32_t SenseAvMacAuth(int32_t media) {
+  @autoreleasepool {
+    if (!SenseAvHasUsageText(media)) return -1;
+    switch ([AVCaptureDevice authorizationStatusForMediaType:SenseAvMedia(media)]) {
+      case AVAuthorizationStatusNotDetermined: return 0;
+      case AVAuthorizationStatusRestricted: return 1;
+      case AVAuthorizationStatusDenied: return 2;
+      case AVAuthorizationStatusAuthorized: return 3;
+    }
+    return 2;
+  }
+}
+
+// Asks the person once (system dialog) for camera (0) or microphone (1) and waits for the answer.
+// Never call on the main thread.
+extern "C" bool SenseAvMacRequestAccess(int32_t media, uint32_t timeout_ms) {
+  if (!SenseAvHasUsageText(media)) return false;
+  if ([NSThread isMainThread]) return false;
+  dispatch_semaphore_t done = dispatch_semaphore_create(0);
+  __block BOOL granted = NO;
+  [AVCaptureDevice requestAccessForMediaType:SenseAvMedia(media)
+                           completionHandler:^(BOOL ok) {
+                             granted = ok;
+                             dispatch_semaphore_signal(done);
+                           }];
+  long timed_out = dispatch_semaphore_wait(
+      done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)timeout_ms * NSEC_PER_MSEC));
+  dispatch_release(done);
+  return timed_out == 0 && granted;
+}
+
 // Asks the person once (system dialog) and waits for the answer. Never call on the main thread.
 extern "C" bool SenseCamMacRequestAccess(uint32_t timeout_ms) {
   if (!SenseCamHasUsageText()) return false;

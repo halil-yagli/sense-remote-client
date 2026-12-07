@@ -21,6 +21,8 @@
 pub mod capture;
 pub mod decode;
 pub mod encode;
+// Sense Remote (Sürüm 14, GÖR-B): the call on the session connection, Host gate and both ends.
+pub mod link;
 pub mod pace;
 pub mod wire;
 

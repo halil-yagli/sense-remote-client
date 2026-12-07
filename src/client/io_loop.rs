@@ -466,6 +466,15 @@ impl<T: InvokeUiSession> Remote<T> {
                             };
                             // Sense Remote (S10, O13).
                             let link = self.sense_link.tick(fps.values().sum());
+                            // Sense Remote (Sürüm 14, GÖR-B): the call's hello, its camera
+                            // profile; the fps of a "Kamerayı görüntüle" connection (O22).
+                            for msg in crate::sense::video_call::link::ctrl_tick(
+                                self.sense_cam_sid(),
+                                direct,
+                                fps.values().sum(),
+                            ) {
+                                allow_err!(peer.send(&msg).await);
+                            }
                             // Sense Remote (karar #86): a connection measurement line every ten
                             // seconds, for the session record (fps, speed, codec, path, loss).
                             sense_metric_ticks = sense_metric_ticks.wrapping_add(1);
@@ -522,6 +531,8 @@ impl<T: InvokeUiSession> Remote<T> {
                 if let Some(s) = self.stop_voice_call_sender.take() {
                     s.send(()).ok();
                 }
+                // Sense Remote (Sürüm 14, GÖR-B; #193): the call's camera goes with the session.
+                crate::sense::video_call::link::ctrl_close(self.sense_cam_sid());
                 if kcp.is_some() {
                     // Attempted rather than skipped even here: if the loss was one-way the peer
                     // does get it, and drops its side instead of waiting out its own timeout.
@@ -768,6 +779,21 @@ impl<T: InvokeUiSession> Remote<T> {
         if let Some(stopper) = voice_call_sender {
             let _ = stopper.send(());
         }
+        self.sense_cam_call_changed(); // Sense Remote (GÖR-B)
+    }
+
+    // Sense Remote (Sürüm 14, GÖR-B): the session id the call link is kept under.
+    fn sense_cam_sid(&self) -> u64 {
+        self.handler.lc.read().unwrap().session_id
+    }
+
+    // Sense Remote (Sürüm 14, GÖR-B; G8): the call link follows the voice call (accepted = a
+    // voice call sender runs). Outside it no camera frame is sent or shown.
+    fn sense_cam_call_changed(&self) {
+        crate::sense::video_call::link::ctrl_call(
+            self.sense_cam_sid(),
+            self.stop_voice_call_sender.is_some(),
+        );
     }
 
     // Start a voice call recorder, records audio and send to remote
@@ -1543,6 +1569,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     );
                     self.handler.on_voice_call_started();
                     self.stop_voice_call_sender = self.start_voice_call();
+                    self.sense_cam_call_changed(); // Sense Remote (GÖR-B)
                     return true;
                 }
                 let msg = new_voice_call_request(true);
@@ -1590,6 +1617,13 @@ impl<T: InvokeUiSession> Remote<T> {
                     ..Default::default()
                 });
                 allow_err!(peer.send(&msg).await);
+            }
+            // Sense Remote (Sürüm 14, GÖR-B): this session's camera frame (at most one waits; a
+            // late one is dropped) or the state of a lost camera.
+            Data::SenseCam => {
+                for msg in crate::sense::video_call::link::ctrl_pump(self.sense_cam_sid()) {
+                    allow_err!(peer.send(&msg).await);
+                }
             }
             _ => {}
         }
@@ -2014,6 +2048,16 @@ impl<T: InvokeUiSession> Remote<T> {
                         let peer_version = pi.version.clone();
                         let peer_platform = pi.platform.clone();
                         self.set_peer_info(&pi);
+                        // Sense Remote (Sürüm 14, GÖR-B): the call link of this session; a
+                        // "Kamerayı görüntüle" connection keeps only its camera's state (O22).
+                        if self.handler.is_default() || self.handler.is_view_camera() {
+                            crate::sense::video_call::link::ctrl_open(
+                                self.sense_cam_sid(),
+                                self.sender.clone(),
+                                self.handler.is_view_camera(),
+                                &pi.platform_additions,
+                            );
+                        }
                         if self.handler.is_view_camera() {
                             if !self.check_view_camera_support(&peer_version, &peer_platform) {
                                 self.handler.lc.write().unwrap().handle_peer_info(&pi);
@@ -2744,6 +2788,21 @@ impl<T: InvokeUiSession> Remote<T> {
                     Some(misc::Union::FollowCurrentDisplay(d_idx)) => {
                         self.handler.set_current_display(d_idx);
                     }
+                    // Sense Remote (Sürüm 14, GÖR-B): the video call's camera frames and control
+                    // (`sense.cam`, `sense.cam-ctl`); outside a call they are dropped (G8).
+                    Some(misc::Union::PluginRequest(p))
+                        if crate::sense::video_call::link::is_call_id(&p.id) =>
+                    {
+                        let sid = self.sense_cam_sid();
+                        let replies = if p.id == crate::sense::video_call::wire::ID_CAM {
+                            crate::sense::video_call::link::ctrl_on_frame(sid, &p.content)
+                        } else {
+                            crate::sense::video_call::link::ctrl_on_ctl(sid, &p.content)
+                        };
+                        for msg in replies {
+                            allow_err!(peer.send(&msg).await);
+                        }
+                    }
                     // Sense Remote (S5): a file the Host offers in the chat is pulled into the
                     // incoming folder over this session (no second connection, S8).
                     Some(misc::Union::PluginRequest(p))
@@ -2777,6 +2836,11 @@ impl<T: InvokeUiSession> Remote<T> {
                     // Sense Remote (S10): probe timing for the loss estimate.
                     if !t.from_client {
                         self.sense_link.on_probe(t.last_delay);
+                        // Sense Remote (Sürüm 14, GÖR-B): the camera's profile follows it.
+                        crate::sense::video_call::link::ctrl_on_delay(
+                            self.sense_cam_sid(),
+                            t.last_delay,
+                        );
                         // Sense Remote (#103): the round trip the Host measured, for `conn/rtt`.
                         self.sense_stats.on_rtt(t.last_delay);
                     }
@@ -2861,6 +2925,7 @@ impl<T: InvokeUiSession> Remote<T> {
                             allow_err!(sender.send(()));
                             self.handler.on_voice_call_closed("");
                         }
+                        self.sense_cam_call_changed(); // Sense Remote (GÖR-B)
                     }
                 }
                 Some(message::Union::VoiceCallResponse(response)) => {
@@ -2873,6 +2938,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                 // The peer accepted the voice call.
                                 self.handler.on_voice_call_started();
                                 self.stop_voice_call_sender = self.start_voice_call();
+                                self.sense_cam_call_changed(); // Sense Remote (GÖR-B)
                             } else {
                                 // The peer refused the voice call.
                                 self.handler.on_voice_call_closed("");

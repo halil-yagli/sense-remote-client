@@ -35,6 +35,51 @@ class RelativeMouseState {
     private init() {}
 }
 
+// Sense Remote (Sürüm 14, OT-W #187): the system's traffic lights sit vertically centred in the
+// 46 px Sense bar of every window that draws its own bar (title bar hidden, content under it).
+// macOS lays the buttons out again on resize, focus and full screen, so this follows those.
+// The buttons are never hidden or moved sideways; full screen is left to the system.
+enum SenseTrafficLights {
+    static let barHeight: CGFloat = 46
+
+    static func center(_ window: NSWindow) {
+        guard window.styleMask.contains(.fullSizeContentView),
+              window.titlebarAppearsTransparent,
+              !window.styleMask.contains(.fullScreen),
+              window.frame.height > barHeight * 2,
+              let close = window.standardWindowButton(.closeButton),
+              !close.isHidden,
+              let container = close.superview?.superview else {
+            return
+        }
+        var frame = container.frame
+        frame.size.height = barHeight
+        frame.origin.y = window.frame.height - barHeight
+        container.frame = frame
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = window.standardWindowButton(kind) else { continue }
+            var f = button.frame
+            f.origin.y = ((barHeight - f.height) / 2).rounded()
+            button.frame = f
+        }
+    }
+
+    static let observers: [NSObjectProtocol] = [
+        NSWindow.didResizeNotification,
+        NSWindow.didEndLiveResizeNotification,
+        NSWindow.didBecomeKeyNotification,
+        NSWindow.didResignKeyNotification,
+        NSWindow.didExitFullScreenNotification,
+    ].map { name in
+        NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { n in
+            guard let window = n.object as? NSWindow else { return }
+            center(window)
+            // AppKit may lay the title bar out once more after the notification.
+            DispatchQueue.main.async { center(window) }
+        }
+    }
+}
+
 class MainFlutterWindow: NSWindow {
     private static let fullscreenWorkAreaSizes = NSMapTable<NSWindow, NSValue>(
         keyOptions: [.weakMemory, .objectPointerPersonality],
@@ -58,6 +103,7 @@ class MainFlutterWindow: NSWindow {
     override func awakeFromNib() {
         rustdesk_core_main();
         _ = MainFlutterWindow.fullscreenObserver
+        _ = SenseTrafficLights.observers // Sense Remote (OT-W)
         let flutterViewController = FlutterViewController.init()
         let windowFrame = self.frame
         self.contentViewController = flutterViewController

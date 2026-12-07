@@ -290,6 +290,9 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
     fn remove_connection(&self, id: i32, close: bool) {
         // Sense Remote (S12): the Host card's file list of this connection is gone.
         crate::sense::chat_file::host_forget(id);
+        // Sense Remote (Sürüm 14, GÖR-B): the Host card's camera of this connection goes off.
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        crate::sense::video_call::link::cm_forget(id);
         if close {
             CLIENTS.write().unwrap().remove(&id);
         } else {
@@ -713,13 +716,21 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                     self.cm.show_elevation(show);
                                 }
                                 Data::StartVoiceCall => {
+                                    // Sense Remote (Sürüm 14, GÖR-B): the call's camera may start.
+                                    crate::sense::video_call::link::cm_call(self.conn_id, true);
                                     self.cm.voice_call_started(self.conn_id);
                                 }
                                 Data::VoiceCallIncoming => {
                                     self.cm.voice_call_incoming(self.conn_id);
                                 }
                                 Data::CloseVoiceCall(reason) => {
+                                    // Sense Remote (Sürüm 14, GÖR-B): the call's camera goes off.
+                                    crate::sense::video_call::link::cm_call(self.conn_id, false);
                                     self.cm.voice_call_closed(self.conn_id, reason.as_str());
+                                }
+                                // Sense Remote (Sürüm 14, GÖR-B): the call gate of the connection.
+                                Data::SenseCam(m) => {
+                                    crate::sense::video_call::link::cm_from_conn(self.conn_id, m);
                                 }
                                 // Sense Remote (S7-b).
                                 Data::SenseRecording(on) => {

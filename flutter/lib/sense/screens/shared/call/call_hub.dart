@@ -285,8 +285,9 @@ class SenseCallHub extends ChangeNotifier {
       ok = false;
     }
     if (!ok || _disposed) return ok;
+    // Sürüm 14 (GÖR-B): the core tells the other side with the mute itself (`state.mic`);
+    // no second call.
     _micOn = on;
-    unawaited(_safeAsync(() => source.setMic(on)));
     _changed();
     return true;
   }

@@ -348,7 +348,30 @@ fn heartbeat_caps(curtain_supported: bool) -> Vec<String> {
     let caps = caps_with_s12(caps, super::envelope_apply::APPLIES, super::update::SUPPORTED);
     // Sense Remote (Sürüm 13, karar #181): before `host_opts`, which stays last.
     let caps = caps_with_rollback(caps, super::update::SUPPORTED);
+    // Sense Remote (Sürüm 14, GÖR-B #194): before `host_opts`, which stays last.
+    let caps = caps_with_video_call(
+        caps,
+        VIDEO_CALL_SUPPORTED,
+        super::report_sig::panel_has(PANEL_CAP_CAPS_32),
+    );
     caps_with_host_opts(caps, super::envelope_apply::APPLIES)
+}
+
+/// Sense Remote (Sürüm 14, GÖR-B #194): this build has the video call (camera + microphone on the
+/// session's call).
+pub const CAP_VIDEO_CALL: &str = "video_call";
+/// The panel's word (`sense_panel_caps`) that it takes up to 32 capabilities (E10).
+pub const PANEL_CAP_CAPS_32: &str = "caps_32";
+/// Where the video call is built (Windows and macOS).
+const VIDEO_CALL_SUPPORTED: bool = cfg!(any(windows, target_os = "macos"));
+
+/// Sense Remote (Sürüm 14, GÖR-B #194): `video_call` before `host_opts`, only where the call is
+/// built and only when the panel said `caps_32` (it may be the 17th; an older panel takes 16).
+fn caps_with_video_call(mut caps: Vec<String>, supported: bool, panel_32: bool) -> Vec<String> {
+    if supported && panel_32 {
+        caps.push(CAP_VIDEO_CALL.to_owned());
+    }
+    caps
 }
 
 /// Sense Remote (Sürüm 13, karar #181): `rollback` where updates are installed: this build takes
@@ -1944,6 +1967,26 @@ mod tests {
         assert_eq!(heartbeat_caps(true).contains(&"logs".to_owned()), cfg!(any(windows, target_os = "macos")));
     }
 
+    // Sürüm 14 (GÖR-B #194): `video_call` only where built and only to a panel that said
+    // `caps_32`; before `host_opts`.
+    #[test]
+    fn video_call_cap_needs_the_panels_caps_32() {
+        let base = || vec!["role_all".to_owned(), "logs".to_owned()];
+        assert_eq!(caps_with_video_call(base(), true, false), base());
+        assert_eq!(caps_with_video_call(base(), false, true), base());
+        assert_eq!(
+            caps_with_video_call(base(), true, true),
+            ["role_all", "logs", "video_call"]
+        );
+        assert_eq!(
+            caps_with_host_opts(caps_with_video_call(base(), true, true), true).last(),
+            Some(&"host_opts".to_owned())
+        );
+        assert!(CAP_VIDEO_CALL.len() <= SCHEMA_CAP_MAX_CHARS);
+        // No heartbeat answer yet in tests: the panel did not say `caps_32`.
+        assert!(!heartbeat_caps(true).contains(&CAP_VIDEO_CALL.to_owned()));
+    }
+
     // Sürüm 9, paket A: `host_opts` follows `APPLIES` and comes last.
     #[test]
     fn host_opts_cap_follows_apply_and_comes_last() {
@@ -2038,6 +2081,7 @@ mod tests {
                     let after = [
                         "wol",
                         "host_opts",
+                        CAP_VIDEO_CALL,
                         CAP_SHORTCUTS,
                         CAP_NOTES_SUMMARY,
                         crate::sense::update::CAP_ROLLBACK,

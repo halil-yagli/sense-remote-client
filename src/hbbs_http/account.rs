@@ -352,20 +352,30 @@ impl OidcSession {
         }
         let code_url = match auth_request_res {
             Ok(HbbHttpResponse::<_>::Data(code_url)) => code_url,
+            // Sense Remote (Sürüm 14, UY14): a page or server error from the panel is told as
+            // `panel_unreachable`, never in the parser's words; the panel's short message stays.
             Ok(HbbHttpResponse::<_>::Error(err)) => {
-                Self::set_state_if_current(auth_attempt, REQUESTING_ACCOUNT_AUTH, err);
+                Self::set_state_if_current(
+                    auth_attempt,
+                    REQUESTING_ACCOUNT_AUTH,
+                    crate::sense::panel_error::failed_msg(&err),
+                );
                 return;
             }
             Ok(_) => {
                 Self::set_state_if_current(
                     auth_attempt,
                     REQUESTING_ACCOUNT_AUTH,
-                    "Invalid auth response".to_owned(),
+                    crate::sense::panel_error::PANEL_UNREACHABLE.to_owned(),
                 );
                 return;
             }
             Err(err) => {
-                Self::set_state_if_current(auth_attempt, REQUESTING_ACCOUNT_AUTH, err.to_string());
+                Self::set_state_if_current(
+                    auth_attempt,
+                    REQUESTING_ACCOUNT_AUTH,
+                    crate::sense::panel_error::failed_msg(&err.to_string()),
+                );
                 return;
             }
         };
@@ -381,6 +391,8 @@ impl OidcSession {
 
         let begin = Instant::now();
         let query_timeout = OIDC_SESSION.read().unwrap().query_timeout;
+        // Sense Remote (PR #182 D-5): the panel going down during the approval wait.
+        let mut failures = crate::sense::panel_error::PollFailures::default();
         while Self::auth_attempt_is_current(auth_attempt) && begin.elapsed() < query_timeout {
             let query_result = Self::query(&api_server, &code_url.code, &id, &uuid);
             if !Self::auth_attempt_is_current(auth_attempt) {
@@ -427,17 +439,37 @@ impl OidcSession {
                 Ok(HbbHttpResponse::<_>::Error(err)) => {
                     if err.contains("No authed oidc is found") {
                         // ignore, keep querying
+                        failures.note(false);
                     } else {
-                        Self::set_state_if_current(auth_attempt, WAITING_ACCOUNT_AUTH, err);
+                        // Sense Remote (Sürüm 14, UY14): as above.
+                        Self::set_state_if_current(
+                            auth_attempt,
+                            WAITING_ACCOUNT_AUTH,
+                            crate::sense::panel_error::failed_msg(&err),
+                        );
                         return;
                     }
                 }
                 Ok(_) => {
-                    // ignore
+                    if failures.note(true) {
+                        Self::set_state_if_current(
+                            auth_attempt,
+                            WAITING_ACCOUNT_AUTH,
+                            crate::sense::panel_error::PANEL_UNREACHABLE.to_owned(),
+                        );
+                        return;
+                    }
                 }
                 Err(err) => {
                     log::trace!("Failed query oidc {}", err);
-                    // ignore
+                    if failures.note(true) {
+                        Self::set_state_if_current(
+                            auth_attempt,
+                            WAITING_ACCOUNT_AUTH,
+                            crate::sense::panel_error::PANEL_UNREACHABLE.to_owned(),
+                        );
+                        return;
+                    }
                 }
             }
             Self::sleep(QUERY_INTERVAL_SECS);

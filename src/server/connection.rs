@@ -383,6 +383,11 @@ pub struct Connection {
     // Sense Remote (karar #84): a video frame went out on this connection (a desktop connection
     // that closes without one sends the logs to the panel).
     sense_video_sent: bool,
+    // Sense Remote (Sürüm 14, GÖR-B; S5 O11 G8): the video call's gate on this connection.
+    sense_cam: crate::sense::video_call::link::HostLink,
+    // Sense Remote (Sürüm 14, GÖR-B; O22): what a "Kamerayı görüntüle" connection last told
+    // about the camera (refused, held by another app, working again).
+    sense_view_cam_sent: Option<crate::sense::video_call::wire::CamState>,
     // Sense Remote (S5): (offer id, real path) of the files the Host card offered on this
     // connection — the only Host files the Controller may read.
     sense_offers: Vec<(i32, String)>,
@@ -597,6 +602,8 @@ impl Connection {
             sense_recording_since: None,
             sense_chat: Default::default(),
             sense_video_sent: false,
+            sense_cam: Default::default(),
+            sense_view_cam_sent: None,
             sense_offers: Vec::new(),
             sense_offers_reading: Vec::new(),
             sense_call_out: None,
@@ -1033,6 +1040,10 @@ impl Connection {
                         ipc::Data::Config((name, value)) => {
                             conn.sense_cm_config(&name, value).await;
                         }
+                        // Sense Remote (Sürüm 14, GÖR-B): the Host card's camera and its call state.
+                        ipc::Data::SenseCam(m) => {
+                            conn.sense_cam_from_cm(m);
+                        }
                         ipc::Data::CloseVoiceCall(_reason) => {
                             log::debug!("Close the voice call from the ipc.");
                             conn.close_voice_call().await;
@@ -1149,6 +1160,14 @@ impl Connection {
                     let latency = instant.elapsed().as_millis() as i64;
                     #[allow(unused_mut)]
                     let mut msg = value;
+                    // Sense Remote (Sürüm 14, GÖR-B; fizibilite §3.2): a Host camera frame that
+                    // waited over 300 ms is dropped; the screen goes first.
+                    if latency > crate::sense::video_call::link::LATE_MS as i64
+                        && crate::sense::video_call::link::is_cam_frame(&msg)
+                    {
+                        conn.sense_cam.drop_late();
+                        continue;
+                    }
 
                     if latency > 1000 {
                         match &msg.union {
@@ -1267,6 +1286,9 @@ impl Connection {
                             conn.send(crate::sense::chat_file::ask_message(id)).await;
                         }
                     }
+                    // Sense Remote (Sürüm 14, GÖR-B): camera permission, ghost mode, profile;
+                    // the camera state of a "Kamerayı görüntüle" connection (O22).
+                    conn.sense_cam_tick();
                     // Sense Remote (O11): microphone level for the Host card during a call.
                     if conn.voice_calling {
                         if let Some(level) = crate::sense::chat_file::level_for_cm() {
@@ -2148,6 +2170,16 @@ impl Connection {
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         {
             platform_additions.insert("support_view_camera".into(), json!(true));
+        }
+
+        // Sense Remote (Sürüm 14, GÖR-B; G-E5): this Host offers the video call on a remote
+        // session. A Controller that does not read it keeps the voice call.
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        if self.is_remote() {
+            platform_additions.insert(
+                crate::sense::video_call::link::PEER_INFO_KEY.into(),
+                json!(true),
+            );
         }
 
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
@@ -4428,6 +4460,23 @@ impl Connection {
                             }
                         }
                     }
+                    // Sense Remote (Sürüm 14, GÖR-B): the Controller's camera frames and call
+                    // control; the gate (`HostLink`) passes them to the Host card only during an
+                    // accepted call. No message turns the Host camera on (G8).
+                    Some(misc::Union::PluginRequest(p))
+                        if crate::sense::video_call::link::is_call_id(&p.id) =>
+                    {
+                        if self.is_remote() {
+                            let now = std::time::Instant::now();
+                            if p.id == crate::sense::video_call::wire::ID_CAM {
+                                let out = self.sense_cam.on_peer_frame(&p.content, now);
+                                self.sense_cam_apply(out.into_iter().collect());
+                            } else {
+                                let out = self.sense_cam.on_peer_ctl(&p.content, now);
+                                self.sense_cam_apply(out);
+                            }
+                        }
+                    }
                     // Sense Remote (#122): the Controller's answer about a file the Host card
                     // offered (saved where, or why not); only the Host card's row moves.
                     Some(misc::Union::PluginRequest(p))
@@ -5370,6 +5419,7 @@ impl Connection {
             }
             self.send(msg).await;
             self.voice_calling = accepted;
+            self.sense_cam_call(); // Sense Remote (GÖR-B)
             if self.is_authed_view_camera_conn() {
                 if let Some(s) = self.server.upgrade() {
                     s.write().unwrap().subscribe(
@@ -5423,6 +5473,7 @@ impl Connection {
             self.send_to_cm(Data::CloseVoiceCall("".to_owned()));
         }
         self.voice_calling = accepted;
+        self.sense_cam_call(); // Sense Remote (GÖR-B)
         if self.is_authed_view_camera_conn() {
             if let Some(s) = self.server.upgrade() {
                 s.write().unwrap().subscribe(
@@ -5476,6 +5527,81 @@ impl Connection {
             return;
         }
         crate::sense::chat_file::conn_call_setting(name, value.as_deref());
+        // Sense Remote (Sürüm 14, GÖR-B; G-B3): the Controller's tile shows "sessiz".
+        if name == crate::sense::chat_file::CM_CALL_MUTED {
+            let out = self.sense_cam.on_mute(value.as_deref() == Some("Y"));
+            self.sense_cam_apply(out);
+        }
+    }
+
+    // Sense Remote (Sürüm 14, GÖR-B): the panel's camera permission of this connection (G-E1).
+    // PR #182 O-2: only an explicit "Y" (the panel's envelope) opens the call's camera; an
+    // unset option or `access-mode = full` does not.
+    fn sense_cam_allowed(&self) -> bool {
+        crate::sense::video_call::link::camera_option_allows(&Config::get_option(
+            keys::OPTION_ENABLE_CAMERA,
+        )) && Self::permission(keys::OPTION_ENABLE_CAMERA, &self.control_permissions)
+    }
+
+    // Sense Remote (Sürüm 14, GÖR-B): what the call gate decided. Frames and control go on the
+    // connection's queue (late camera frames are dropped there), the audit events into the
+    // connection's audit record (`call/start`, `call/end`; no device name, no picture).
+    fn sense_cam_apply(&mut self, out: Vec<crate::sense::video_call::link::HostOut>) {
+        use crate::sense::video_call::link::HostOut;
+        for o in out {
+            match o {
+                HostOut::Peer(m) => self.inner.send(Arc::new(m)),
+                HostOut::Cm(m) => self.send_to_cm(ipc::Data::SenseCam(m)),
+                HostOut::Audit(event) => self.post_conn_audit(json!({ "event": event })),
+            }
+        }
+    }
+
+    // Sense Remote (Sürüm 14, GÖR-B; G8): the call gate follows the voice call.
+    fn sense_cam_call(&mut self) {
+        if !self.is_remote() {
+            return;
+        }
+        let ghost = privacy_mode::is_in_privacy_mode();
+        let out = self.sense_cam.on_call(
+            self.voice_calling,
+            self.sense_cam_allowed(),
+            ghost,
+            std::time::Instant::now(),
+        );
+        self.sense_cam_apply(out);
+    }
+
+    // Sense Remote (Sürüm 14, GÖR-B): a `Data::SenseCam` of the Host card.
+    fn sense_cam_from_cm(&mut self, m: ipc::SenseCamIpc) {
+        if !self.is_remote() {
+            return;
+        }
+        let allowed = self.sense_cam_allowed();
+        let out = self.sense_cam.on_cm(m, allowed, std::time::Instant::now());
+        self.sense_cam_apply(out);
+    }
+
+    // Sense Remote (Sürüm 14, GÖR-B): once a second.
+    fn sense_cam_tick(&mut self) {
+        let now = std::time::Instant::now();
+        if self.view_camera && self.authorized {
+            if let Some(m) = crate::sense::video_call::link::view_camera_update(
+                &mut self.sense_view_cam_sent,
+                now,
+            ) {
+                self.inner.send(Arc::new(m));
+            }
+            return;
+        }
+        if !self.is_remote() {
+            return;
+        }
+        let mut out = self.sense_cam.on_permission(self.sense_cam_allowed(), now);
+        out.extend(self.sense_cam.on_ghost(privacy_mode::is_in_privacy_mode()));
+        let latency = (self.network_delay > 0).then_some(self.network_delay);
+        out.extend(self.sense_cam.tick(latency, now));
+        self.sense_cam_apply(out);
     }
 
     // Sense Remote (S5): an offered file is one of this connection's offers.
@@ -5522,6 +5648,7 @@ impl Connection {
         // Notify the connection manager that the voice call has been closed.
         self.send_to_cm(Data::CloseVoiceCall("".to_owned()));
         self.voice_calling = false;
+        self.sense_cam_call(); // Sense Remote (GÖR-B)
         if self.is_authed_view_camera_conn() {
             if let Some(s) = self.server.upgrade() {
                 s.write()
@@ -5915,6 +6042,12 @@ impl Connection {
             return;
         }
         self.closed = true;
+        // Sense Remote (Sürüm 14, GÖR-B; #193): a call still on ends with the connection
+        // (`call/end` before the closing record; the Host card's camera goes off).
+        if self.sense_cam.in_call() {
+            self.voice_calling = false;
+            self.sense_cam_call();
+        }
         // Sense Remote (Y5, O14): why it closed goes into the closing audit record.
         self.sense_chat.set_close_reason(reason);
         // If voice A,B -> C, and A,B has voice call

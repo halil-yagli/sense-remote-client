@@ -555,7 +555,14 @@ fn get_capturer_camera(current: usize) -> ResultType<CapturerInfo> {
             current
         );
     };
-    let capturer = camera::Cameras::get_capturer(current)?;
+    let capturer = camera::Cameras::get_capturer(current);
+    // Sense Remote (Sürüm 14, GÖR-B; O22): "izin yok" / "başka uygulama kullanıyor" reaches the
+    // "Kamerayı görüntüle" viewer instead of a black picture.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if let Err(err) = &capturer {
+        crate::sense::video_call::link::note_view_camera_error(&err.to_string());
+    }
+    let capturer = capturer?;
     let (width, height) = (camera.width as usize, camera.height as usize);
     let origin = (camera.x as i32, camera.y as i32);
     let name = &camera.name;
@@ -990,6 +997,11 @@ fn run(vs: VideoService) -> ResultType<()> {
                 )?;
             }
             Err(err) => {
+                // Sense Remote (Sürüm 14, GÖR-B; O22): a camera that stopped giving frames.
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                if vs.source.is_camera() {
+                    crate::sense::video_call::link::note_view_camera_error(&err.to_string());
+                }
                 #[cfg(windows)]
                 // The display-change check can restart capture before error handling below.
                 let recovery_attempt = if !c.is_gdi() && err.kind() == ConnectionReset {

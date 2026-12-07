@@ -337,10 +337,11 @@ fn sense_sign_out() {
     #[cfg(target_os = "linux")]
     let handed = crate::dbus::invoke_new_connection(link).is_ok();
     if !handed {
-        use hbb_common::config::LocalConfig;
-        LocalConfig::set_option("access_token".to_owned(), String::new());
-        LocalConfig::set_option("user_info".to_owned(), String::new());
-        log::info!("Sense Remote: signed out from the tray");
+        // Sense Remote (Sürüm 14, UY14 #64): the main window is closed; the core signs out
+        // (the panel drops this person's sessions when it is reached, the local sign-in goes in
+        // every case).
+        let result = crate::sense::lifecycle::tray_signout();
+        log::info!("Sense Remote: signed out from the tray ({result:?})");
     }
 }
 
