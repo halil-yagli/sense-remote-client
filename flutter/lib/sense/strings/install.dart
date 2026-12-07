@@ -292,7 +292,7 @@ const Map<String, String> kSenseInstallTr = {
   'perm-av-lead':
       'Kamera ve mikrofon isteğe bağlı: kurulum bunlar olmadan da biter, ama verilmezse görüşmede “izin yok” görünür.',
   'perm-av-denied':
-      'İzin reddedildi. Sistem Ayarları › Gizlilik ve Güvenlik bölümünde Sense Remote'u aç; durum burada güncellenir.',
+      'İzin reddedildi. Sistem Ayarları › Gizlilik ve Güvenlik bölümünde Sense Remote\'u aç; durum burada güncellenir.',
   'perm-av-restricted':
       'Bu izin bu bilgisayarda yönetici ayarıyla kapalı; buradan açılamaz.',
   'perm-request': 'İzin iste',
