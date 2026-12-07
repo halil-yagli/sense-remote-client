@@ -23,8 +23,10 @@ use std::{
 
 const TOOL_TIMEOUT: Duration = Duration::from_secs(5);
 const PROFILER_TIMEOUT: Duration = Duration::from_secs(20);
-const WIFI_INTERVAL: Duration = Duration::from_secs(2 * 60);
-const WIFI_MAX_AGE: Duration = Duration::from_secs(5 * 60);
+/// Sense Remote (Sürüm 14, #191): `system_profiler` is one of macOS's heaviest queries; at most
+/// every 15 minutes (was 2), and only while someone looks in the panel.
+const WIFI_INTERVAL: Duration = Duration::from_secs(15 * 60);
+const WIFI_MAX_AGE: Duration = Duration::from_secs(20 * 60);
 
 static DISK_COUNTERS: Mutex<CounterHistory> = Mutex::new(CounterHistory::new());
 static MEM_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -70,7 +72,29 @@ fn wifi() -> Option<WifiLive> {
 
 /// macOS part of the v2 live values. The single GPU of the inventory gives its name when the
 /// registry entry has none, and whether it is integrated (shared memory).
-pub fn extend(health: &mut super::report::SenseHealth, inventory_gpu: Option<(String, bool)>) {
+/// Sense Remote (Sürüm 14, #191): every value here comes from a child process (`ioreg`,
+/// `vm_stat`, `system_profiler`), so all of them only with `heavy` (someone looks in the panel);
+/// otherwise only the kept Wi-Fi reading.
+pub fn extend(
+    health: &mut super::report::SenseHealth,
+    inventory_gpu: Option<(String, bool)>,
+    heavy: bool,
+) {
+    if heavy {
+        extend_with_tools(health, inventory_gpu);
+    } else {
+        health.wifi = WIFI
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .kept
+            .get(Instant::now(), WIFI_MAX_AGE);
+    }
+}
+
+fn extend_with_tools(
+    health: &mut super::report::SenseHealth,
+    inventory_gpu: Option<(String, bool)>,
+) {
     let mut gpus = ioreg(&["-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"])
         .map(|out| health_parse::mac_gpu_stats(&out))
         .unwrap_or_default();

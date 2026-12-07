@@ -16,8 +16,12 @@ class SenseInstallBridge implements SenseInstallBackend {
 
   final bool isMac;
 
-  /// What the macOS window close button may do (see the page).
+  /// What the window close button may do (see the page).
   bool installed = false;
+
+  /// Sürüm 14 (#190): the panel registration is done; until then an installed computer's
+  /// window does not close (no unregistered install, "Kaydı atla" is gone).
+  bool registered = false;
   int _working = 0;
   bool get working => _working > 0;
 
@@ -74,6 +78,11 @@ class SenseInstallBridge implements SenseInstallBackend {
     }
   }
 
+  /// Sürüm 14 (#190): `main_sense_enroll_precheck` (GUV-Ç body; the install token stays in Rust).
+  @override
+  Future<SensePrecheck> enrollPrecheck(String role) => busy(() async =>
+      SensePrecheck.fromJson(await bind.mainSenseEnrollPrecheck(role: role)));
+
   @override
   Future<String> install(SenseInstallRequest request) => busy(() async {
         final result = await bind.installSenseInstall(
@@ -87,8 +96,12 @@ class SenseInstallBridge implements SenseInstallBackend {
       });
 
   @override
-  Future<SenseEnrollResult> enroll(SenseEnrollRequest request) => busy(() async =>
-      SenseEnrollResult.fromJson(await bind.installSenseEnroll(request: request.toJson())));
+  Future<SenseEnrollResult> enroll(SenseEnrollRequest request) => busy(() async {
+        final result =
+            SenseEnrollResult.fromJson(await bind.installSenseEnroll(request: request.toJson()));
+        if (result.ok) registered = true;
+        return result;
+      });
 
   @override
   void finish(bool openApp) => bind.installSenseFinish(openApp: openApp);

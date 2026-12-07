@@ -25,6 +25,9 @@
 //! Blocking: the first `health()` sleeps `MINIMUM_CPU_UPDATE_INTERVAL` (200 ms) to get a CPU
 //! value, and the temperature query (WMI on Windows) can take a moment; a display read creates
 //! DXGI objects. Call from a blocking context (e.g. `spawn_blocking`) if the caller is async.
+//! Sense Remote (Sürüm 14, #188, KN-1): `heartbeat_base()` itself never measures: health is
+//! measured in a background thread and only a finished result goes into the next heartbeat; the
+//! temperature query is waited for at most `TEMP_TIMEOUT` (`TempReader`).
 //!
 //! Sense Remote (Mac M4): macOS sends its displays (`displays_mac`: size, backing scale, refresh
 //! rate, monitor name; no connection type), the adapters with their kind from SystemConfiguration
@@ -77,8 +80,21 @@ pub const CAP_SHORTCUTS: &str = "shortcuts";
 /// Sense Remote (Sürüm 12, FU-A6; panel `RELEASE_NOTES_SUMMARY_CAP`): this build takes
 /// `notes_summary` in a signed release (`update::manifest`). Only where updates are installed.
 pub const CAP_NOTES_SUMMARY: &str = "notes_summary";
-/// Health goes into the heartbeat at most this often (contract: "en çok 60 sn'de bir").
-pub const HEALTH_INTERVAL: Duration = Duration::from_secs(60);
+/// Health of an idle computer goes into the heartbeat this often (contract: "en çok 60 sn'de
+/// bir"; Sürüm 14, #191: 5 minutes when idle, see `health_model::health_interval`).
+pub const HEALTH_INTERVAL: Duration = super::health_model::HEALTH_INTERVAL_IDLE;
+/// Network adapters / addresses are compared this often (sysinfo goes again when they change).
+pub const NETWORK_CHECK_INTERVAL: Duration = Duration::from_secs(60);
+/// Sense Remote (Sürüm 14, #188): while heartbeats fail, the adapters are compared this often, so
+/// a cable plugged back in or a Wi-Fi that came back sends a heartbeat at once.
+pub const NETWORK_CHECK_INTERVAL_OFFLINE: Duration = Duration::from_secs(5);
+/// Sense Remote (Sürüm 14, #188, KN-1): the CPU temperature query (WMI on Windows) is waited for
+/// at most this long; after one time-out it is not asked again in this process.
+const TEMP_TIMEOUT: Duration = Duration::from_secs(2);
+/// The CPU temperature is read at most this often (the last value is used in between).
+const TEMP_MAX_AGE: Duration = Duration::from_secs(60);
+/// A health measurement still running after this long is logged (it never blocks a heartbeat).
+const HEALTH_STUCK_AFTER: Duration = Duration::from_secs(5 * 60);
 /// The heartbeat's `displays_hash` is recomputed at most this often (the heartbeat runs every
 /// 3-15 s; a changed hash makes the panel ask for sysinfo again).
 const DISPLAYS_HASH_TTL: Duration = Duration::from_secs(30);
@@ -281,11 +297,17 @@ pub fn sysinfo_ext() -> Option<Value> {
     to_json(&ext)
 }
 
-/// `heartbeat["sense"]` without the envelope fields. Contains `health` when the last one was
-/// put in at least `HEALTH_INTERVAL` ago.
+/// `heartbeat["sense"]` without the envelope fields. Contains `health` when a measurement finished
+/// since the last heartbeat.
+/// Sense Remote (Sürüm 14, #188, KN-1): never measures here. When a measurement is due it starts
+/// one in the background (`start_health_measurement`) and takes only a finished one, so a slow or
+/// hanging query (WMI) can not hold the heartbeat back.
 pub fn heartbeat_base() -> Option<Value> {
     let (role, app_version, _) = identity()?;
-    let health = take_health_slot(Instant::now()).then(measure_health);
+    if take_health_slot(Instant::now()) {
+        start_health_measurement();
+    }
+    let health = take_fresh_health();
     let curtain_supported = crate::sense::curtain::is_supported();
     let base = HeartbeatBase {
         v: EXT_VERSION,
@@ -473,17 +495,47 @@ fn network_list() -> Option<Vec<SenseNetwork>> {
 // the last comparison.
 static SENT_NETWORK_HASH: Mutex<Option<String>> = Mutex::new(None);
 static LAST_NETWORK_CHECK: Mutex<Option<Instant>> = Mutex::new(None);
+// Sense Remote (Sürüm 14, #188): hash and time of the last quick comparison while offline.
+static SEEN_NETWORK: Mutex<(Option<Instant>, Option<String>)> = Mutex::new((None, None));
 
 /// True when the adapters / addresses differ from those in the last `sysinfo_ext()`: the sync
-/// loop then uploads sysinfo again. Reads the adapters at most once per `HEALTH_INTERVAL`
+/// loop then uploads sysinfo again. Reads the adapters at most once per `NETWORK_CHECK_INTERVAL`
 /// (otherwise false); false before the first sysinfo (that upload carries the list anyway).
 /// Sense Remote (K2-7): cheap, non-blocking test the sync loop makes before it starts a blocking
 /// task for `network_changed_since_sysinfo` (instead of one every 3 s).
 pub fn network_check_due() -> bool {
-    health_due(
+    due_after(
         *LAST_NETWORK_CHECK.lock().unwrap_or_else(|e| e.into_inner()),
         Instant::now(),
+        NETWORK_CHECK_INTERVAL,
     )
+}
+
+/// Sense Remote (Sürüm 14, #188): cheap, non-blocking test before `network_moved`: due every
+/// `NETWORK_CHECK_INTERVAL_OFFLINE`. The sync loop asks only while heartbeats fail.
+pub fn network_quick_check_due() -> bool {
+    due_after(
+        SEEN_NETWORK.lock().unwrap_or_else(|e| e.into_inner()).0,
+        Instant::now(),
+        NETWORK_CHECK_INTERVAL_OFFLINE,
+    )
+}
+
+/// Sense Remote (Sürüm 14, #188): true when the adapters / addresses differ from those of the
+/// previous call (cable plugged back in, Wi-Fi back): the sync loop sends a heartbeat at once.
+/// The first call only records them. Blocking (adapter list): off the async loop.
+pub fn network_moved() -> bool {
+    let hash = network_hash(network_list().as_deref());
+    let mut seen = SEEN_NETWORK.lock().unwrap_or_else(|e| e.into_inner());
+    seen.0 = Some(Instant::now());
+    network_moved_from(&mut seen.1, hash)
+}
+
+/// Pure part of `network_moved`: compares with the kept hash and keeps the new one.
+fn network_moved_from(kept: &mut Option<String>, hash: String) -> bool {
+    let moved = kept.as_ref().is_some_and(|old| *old != hash);
+    *kept = Some(hash);
+    moved
 }
 
 /// Sense Remote (S6): also true when the detailed inventory differs from the one in the last
@@ -492,7 +544,7 @@ pub fn network_changed_since_sysinfo() -> bool {
     let now = Instant::now();
     {
         let mut last = LAST_NETWORK_CHECK.lock().unwrap_or_else(|e| e.into_inner());
-        if !health_due(*last, now) {
+        if !due_after(*last, now, NETWORK_CHECK_INTERVAL) {
             return false;
         }
         *last = Some(now);
@@ -574,12 +626,11 @@ static CPU_SYSTEM: Mutex<Option<System>> = Mutex::new(None);
 static LAST_HEALTH: Mutex<Option<Instant>> = Mutex::new(None);
 
 fn take_health_slot(now: Instant) -> bool {
-    // Sense Remote (O8 "Canlı · 8 sn"): every 8 s while a session is open, for a panel that
-    // takes `health_v2`; otherwise `HEALTH_INTERVAL`.
+    // Sense Remote (O8 "Canlı · 8 sn"; Sürüm 14, #191): every 8 s only while someone looks at
+    // this computer in the panel, once a minute with a session, every 5 minutes when idle.
     let interval = super::health_model::health_interval(
         super::health_v2::enabled(),
-        super::health_v2::connected(),
-        HEALTH_INTERVAL,
+        super::health_v2::pace(),
     );
     let mut last = LAST_HEALTH.lock().unwrap_or_else(|e| e.into_inner());
     if due_after(*last, now, interval) {
@@ -590,8 +641,73 @@ fn take_health_slot(now: Instant) -> bool {
     }
 }
 
-fn health_due(last: Option<Instant>, now: Instant) -> bool {
-    due_after(last, now, HEALTH_INTERVAL)
+/// Sense Remote (Sürüm 14, #188, KN-1): the health measurement runs in its own thread; the
+/// heartbeat takes only a finished result. At most one runs at a time.
+struct HealthJob {
+    running: bool,
+    started: Option<Instant>,
+    stuck_logged: bool,
+    fresh: Option<SenseHealth>,
+}
+
+static HEALTH_JOB: Mutex<HealthJob> = Mutex::new(HealthJob {
+    running: false,
+    started: None,
+    stuck_logged: false,
+    fresh: None,
+});
+
+/// Starts one background measurement unless one is still running (a hanging one is logged once,
+/// never waited for).
+fn start_health_measurement() {
+    let now = Instant::now();
+    {
+        let mut job = HEALTH_JOB.lock().unwrap_or_else(|e| e.into_inner());
+        if job.running {
+            let long = job
+                .started
+                .is_some_and(|t| now.saturating_duration_since(t) >= HEALTH_STUCK_AFTER);
+            if long && !job.stuck_logged {
+                job.stuck_logged = true;
+                log::warn!("Sense Remote: health measurement still running after 5 min");
+            }
+            return;
+        }
+        job.running = true;
+        job.started = Some(now);
+        job.stuck_logged = false;
+    }
+    // Sürüm 14 (#191): the heavy readings only while someone looks (or rarely, older panel).
+    let heavy = super::health_v2::enabled()
+        && super::health_v2::take_heavy(super::health_v2::pace());
+    let spawned = std::thread::Builder::new()
+        .name("sense-health".to_owned())
+        .spawn(move || {
+            let started = Instant::now();
+            let health = measure_health_with(heavy);
+            let ms = started.elapsed().as_millis();
+            if ms >= 2_000 {
+                log::info!("Sense Remote: health measured in {ms} ms (heavy {heavy})");
+            }
+            let mut job = HEALTH_JOB.lock().unwrap_or_else(|e| e.into_inner());
+            job.running = false;
+            job.fresh = Some(health);
+        });
+    if let Err(err) = spawned {
+        log::warn!("Sense Remote: health measurement could not start: {err}");
+        HEALTH_JOB.lock().unwrap_or_else(|e| e.into_inner()).running = false;
+    }
+}
+
+/// A finished measurement not yet put into a heartbeat (taken: the next one goes without it).
+fn take_fresh_health() -> Option<SenseHealth> {
+    HEALTH_JOB.lock().unwrap_or_else(|e| e.into_inner()).fresh.take()
+}
+
+/// Sense Remote (Sürüm 14, #188): a finished measurement waits for a heartbeat (the sync loop may
+/// send one at its next tick instead of waiting the full interval).
+pub fn health_waiting() -> bool {
+    HEALTH_JOB.lock().unwrap_or_else(|e| e.into_inner()).fresh.is_some()
 }
 
 fn due_after(last: Option<Instant>, now: Instant, interval: Duration) -> bool {
@@ -609,6 +725,11 @@ pub(super) fn unix_now() -> i64 {
 }
 
 fn measure_health() -> SenseHealth {
+    measure_health_with(true)
+}
+
+/// `heavy`: also the process list and the platform tools (Sürüm 14, #191).
+fn measure_health_with(heavy: bool) -> SenseHealth {
     let mut health = SenseHealth {
         at: unix_now(),
         ..Default::default()
@@ -635,7 +756,7 @@ fn measure_health() -> SenseHealth {
         health.uptime_s = Some(system.uptime());
         // Sense Remote (S6): detailed live values, only for a panel that takes them.
         if super::health_v2::enabled() {
-            super::health_v2::extend_health(&mut health, system);
+            super::health_v2::extend_health(&mut health, system, heavy);
         }
     }
     let disks = measure_disks();
@@ -719,13 +840,118 @@ fn disk_entry(mount: String, total: u64, available: u64) -> Option<SenseDisk> {
     })
 }
 
+/// Sense Remote (Sürüm 14, #188, KN-1): the temperature query runs in one long-lived thread that
+/// keeps its `Components` (on Windows one WMI connection, refreshed, instead of a new connection
+/// and query every time). The caller waits at most `TEMP_TIMEOUT`: sysinfo waits for the WMI
+/// answer with `WBEM_INFINITE`, which may never return (service start, wake from sleep, a stuck
+/// ACPI provider). After one time-out the query is not asked again in this process
+/// (`cpu_temp_c` is then not sent); the stuck thread is left alone, no new one is started.
+struct TempReader {
+    disabled: bool,
+    last: Option<(Instant, Option<f64>)>,
+    worker: Option<(
+        std::sync::mpsc::Sender<()>,
+        std::sync::mpsc::Receiver<Option<f64>>,
+    )>,
+}
+
+impl TempReader {
+    const fn new() -> Self {
+        Self {
+            disabled: false,
+            last: None,
+            worker: None,
+        }
+    }
+
+    /// The temperature, at most `max_age` old; `make` builds the reading function inside the
+    /// worker thread (first call only).
+    fn read<M, F>(
+        &mut self,
+        now: Instant,
+        timeout: Duration,
+        max_age: Duration,
+        make: M,
+    ) -> Option<f64>
+    where
+        M: FnOnce() -> F + Send + 'static,
+        F: FnMut() -> Option<f64>,
+    {
+        if self.disabled {
+            return None;
+        }
+        if let Some((at, value)) = self.last {
+            if now.saturating_duration_since(at) < max_age {
+                return value;
+            }
+        }
+        if self.worker.is_none() {
+            let (ask, asked) = std::sync::mpsc::channel::<()>();
+            let (answer, answers) = std::sync::mpsc::channel::<Option<f64>>();
+            let spawned = std::thread::Builder::new()
+                .name("sense-temp".to_owned())
+                .spawn(move || {
+                    let mut read = make();
+                    while asked.recv().is_ok() {
+                        if answer.send(read()).is_err() {
+                            break;
+                        }
+                    }
+                });
+            if let Err(err) = spawned {
+                log::warn!("Sense Remote: temperature reader could not start: {err}");
+                return None;
+            }
+            self.worker = Some((ask, answers));
+        }
+        let (ask, answers) = self.worker.as_ref()?;
+        if ask.send(()).is_err() {
+            self.worker = None;
+            return None;
+        }
+        match answers.recv_timeout(timeout) {
+            Ok(value) => {
+                self.last = Some((now, value));
+                value
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                self.disabled = true;
+                self.worker = None;
+                log::warn!(
+                    "Sense Remote: saglik/olcum zaman_asimi=sicaklik ({} ms); not asked again",
+                    timeout.as_millis()
+                );
+                None
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                self.worker = None;
+                None
+            }
+        }
+    }
+}
+
+static TEMP: Mutex<TempReader> = Mutex::new(TempReader::new());
+
+/// The reading function of the temperature thread: one `Components`, refreshed.
+fn os_temp_reader() -> impl FnMut() -> Option<f64> {
+    let mut components: Option<Components> = None;
+    move || {
+        let first = components.is_none();
+        let list = components.get_or_insert_with(Components::new_with_refreshed_list);
+        if !first {
+            list.refresh();
+        }
+        pick_cpu_temp(list.list().iter().map(|c| (c.label(), c.temperature())))
+    }
+}
+
 fn measure_cpu_temp() -> Option<f64> {
-    let components = Components::new_with_refreshed_list();
-    pick_cpu_temp(
-        components
-            .list()
-            .iter()
-            .map(|c| (c.label(), c.temperature())),
+    TEMP.lock().unwrap_or_else(|e| e.into_inner()).read(
+        Instant::now(),
+        TEMP_TIMEOUT,
+        TEMP_MAX_AGE,
+        os_temp_reader,
     )
 }
 
@@ -2069,9 +2295,88 @@ mod tests {
         assert_eq!(parse_app_version(Some("1.4")), None);
         assert_eq!(parse_app_version(None), None);
         let now = Instant::now();
-        assert!(health_due(None, now));
-        assert!(!health_due(Some(now), now + Duration::from_secs(59)));
-        assert!(health_due(Some(now), now + HEALTH_INTERVAL));
+        assert!(due_after(None, now, NETWORK_CHECK_INTERVAL));
+        assert!(!due_after(Some(now), now + Duration::from_secs(59), NETWORK_CHECK_INTERVAL));
+        assert!(due_after(Some(now), now + NETWORK_CHECK_INTERVAL, NETWORK_CHECK_INTERVAL));
+        // Sürüm 14 (#191): an idle computer measures its health every 5 minutes.
+        assert_eq!(HEALTH_INTERVAL, Duration::from_secs(300));
+        assert_eq!(NETWORK_CHECK_INTERVAL_OFFLINE, Duration::from_secs(5));
+    }
+
+    // Sürüm 14 (#188, KN-1): a temperature query that does not answer (WMI `WBEM_INFINITE`) is
+    // waited for at most the time limit, then never asked again; the caller is never held longer.
+    #[test]
+    fn a_hanging_temperature_query_is_given_up_after_the_limit() {
+        let mut reader = TempReader::new();
+        let limit = Duration::from_millis(100);
+        let started = Instant::now();
+        let value = reader.read(started, limit, TEMP_MAX_AGE, || {
+            || {
+                std::thread::sleep(Duration::from_secs(5));
+                Some(50.0)
+            }
+        });
+        assert_eq!(value, None);
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+        assert!(reader.disabled);
+        // Not asked again: no new thread, an immediate `None`, even much later.
+        let again = Instant::now();
+        let later = again + Duration::from_secs(3600);
+        assert_eq!(reader.read(later, limit, TEMP_MAX_AGE, || || Some(40.0)), None);
+        assert!(again.elapsed() < Duration::from_millis(50));
+    }
+
+    // Sürüm 14 (#191): one reader thread, the value kept for `max_age` (no query in between).
+    #[test]
+    fn the_temperature_is_read_by_one_thread_and_kept() {
+        use std::sync::{
+            atomic::{AtomicU32, Ordering},
+            Arc,
+        };
+        let calls = Arc::new(AtomicU32::new(0));
+        let mut reader = TempReader::new();
+        let t0 = Instant::now();
+        let make = |calls: Arc<AtomicU32>| {
+            move || {
+                move || {
+                    let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
+                    Some(40.0 + n as f64)
+                }
+            }
+        };
+        let limit = Duration::from_secs(2);
+        let age = Duration::from_secs(60);
+        assert_eq!(reader.read(t0, limit, age, make(calls.clone())), Some(41.0));
+        assert_eq!(reader.read(t0 + Duration::from_secs(30), limit, age, make(calls.clone())), Some(41.0));
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "kept, not asked again");
+        // Older than `max_age`: the same thread is asked again (the second `make` is not used).
+        assert_eq!(reader.read(t0 + age, limit, age, make(calls.clone())), Some(42.0));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert!(!reader.disabled);
+    }
+
+    // Sürüm 14 (#188): a changed adapter list (cable back, Wi-Fi back) is seen once; the first
+    // reading only records.
+    #[test]
+    fn network_moves_are_seen_against_the_previous_reading() {
+        let mut kept = None;
+        assert!(!network_moved_from(&mut kept, "a".to_owned()), "first reading");
+        assert!(!network_moved_from(&mut kept, "a".to_owned()));
+        assert!(network_moved_from(&mut kept, "b".to_owned()));
+        assert!(!network_moved_from(&mut kept, "b".to_owned()));
+        let (none, some_empty) = (network_hash(None), network_hash(Some(&[])));
+        assert_ne!(none, some_empty);
+    }
+
+    // Sürüm 14 (#188, KN-1): the heartbeat never waits for a measurement: a finished one is
+    // taken once, then the next heartbeat goes without it.
+    #[test]
+    fn a_finished_measurement_is_taken_once() {
+        HEALTH_JOB.lock().unwrap().fresh = Some(SenseHealth { at: 1, ..Default::default() });
+        assert!(health_waiting());
+        assert_eq!(take_fresh_health().map(|h| h.at), Some(1));
+        assert!(!health_waiting());
+        assert_eq!(take_fresh_health(), None);
     }
 
     /// Real measurement on the CI machine: whatever it reads must fit the contract.

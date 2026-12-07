@@ -39,6 +39,10 @@ class FakeBackend implements SenseInstallBackend {
   bool notEmpty = false;
   final folderChecks = <String>[];
 
+  final prechecks = <String>[];
+  Completer<SensePrecheck>? pendingPrecheck;
+  SensePrecheck precheckResult = const SensePrecheck.ok();
+
   final installs = <SenseInstallRequest>[];
   Completer<String>? pendingInstall;
   String installResult = '';
@@ -74,6 +78,12 @@ class FakeBackend implements SenseInstallBackend {
   Future<bool> folderNotEmpty(String path) async {
     folderChecks.add(path);
     return notEmpty;
+  }
+
+  @override
+  Future<SensePrecheck> enrollPrecheck(String role) {
+    prechecks.add(role);
+    return pendingPrecheck?.future ?? Future.value(precheckResult);
   }
 
   @override
@@ -683,7 +693,7 @@ void main() {
       expect(find.text(t('error-failed-hint')), findsOneWidget);
     });
 
-    testWidgets('panel not reachable: Yeniden dene / Kaydı atla', (tester) async {
+    testWidgets('panel not reachable: Yeniden dene, no Kaydı atla (#190)', (tester) async {
       final backend = FakeBackend()..enrollResult = const SenseEnrollResult.error('network');
       await pumpWizard(tester, backend);
       await toSummary(tester, backend);
@@ -693,9 +703,15 @@ void main() {
       await tap(tester, 'sense-enroll-retry');
       expect(backend.enrolls, hasLength(2));
       expect(backend.installs, hasLength(1));
-      await tap(tester, 'sense-enroll-skip');
+      // Sürüm 14 (#190): no way past the registration, and the window does not close.
+      expect(find.byKey(const Key('sense-enroll-skip')), findsNothing);
+      expect(find.text(t('register-required')), findsOneWidget);
+      expect(tester.widget<SenseInteractive>(find.byKey(const Key('sense-window-close'))).onTap,
+          isNull);
+      expect(currentStep(tester), SenseInstallStep.summary);
+      backend.enrollResult = const SenseEnrollResult.ok(['Örnek Müze'], 'Galeri 1');
+      await tap(tester, 'sense-enroll-retry');
       expect(currentStep(tester), SenseInstallStep.done);
-      expect(find.text(t('done-panel-skipped')), findsOneWidget);
     });
 
     testWidgets('rate limited: Yeniden dene waits 60 s', (tester) async {
@@ -751,13 +767,129 @@ void main() {
       expect(currentStep(tester), SenseInstallStep.done);
     });
 
-    testWidgets('uuid_mismatch: only Kaydı atla', (tester) async {
+    testWidgets('uuid_mismatch: Yeniden dene only, no Kaydı atla (#190)', (tester) async {
       final backend = FakeBackend()..enrollResult = const SenseEnrollResult.error('uuid_mismatch');
       await pumpWizard(tester, backend);
       await toSummary(tester, backend);
       await tap(tester, 'sense-install');
-      expect(find.byKey(const Key('sense-enroll-retry')), findsNothing);
-      expect(find.byKey(const Key('sense-enroll-skip')), findsOneWidget);
+      expect(find.byKey(const Key('sense-enroll-retry')), findsOneWidget);
+      expect(find.byKey(const Key('sense-enroll-skip')), findsNothing);
+    });
+  });
+
+  // Sürüm 14 (#190; YH K2, K5, G5): permission before the install, no unregistered install,
+  // the foreign account refused in Turkish (P14).
+  group('Sürüm 14 #190 permission before the install', () {
+    testWidgets('role Devam asks the panel first (host / ctrl / both)', (tester) async {
+      final backend = FakeBackend();
+      await pumpWizard(tester, backend);
+      await toInfo(tester, backend, host: true, controller: true);
+      expect(backend.prechecks, ['both']);
+      expect(currentStep(tester), SenseInstallStep.info);
+    });
+
+    for (final code in ['permission_denied', 'device_closed', 'uuid_mismatch']) {
+      testWidgets('$code at the role step: red box, no way on, nothing installed',
+          (tester) async {
+        final backend = FakeBackend()..precheckResult = SensePrecheck.refused(code);
+        await pumpWizard(tester, backend);
+        await toInfo(tester, backend);
+        expect(currentStep(tester), SenseInstallStep.role);
+        expect(find.text(t('precheck-refused')), findsOneWidget);
+        expect(find.text(t('precheck-$code')), findsOneWidget);
+        expect(find.text(t('precheck-nothing')), findsOneWidget);
+        expect(backend.installs, isEmpty);
+      });
+    }
+
+    testWidgets('refused at Kur: install is never called', (tester) async {
+      final backend = FakeBackend();
+      await pumpWizard(tester, backend);
+      await toSummary(tester, backend);
+      backend.precheckResult = const SensePrecheck.refused('permission_denied');
+      await tap(tester, 'sense-install');
+      expect(backend.prechecks, ['host', 'host']);
+      expect(backend.installs, isEmpty);
+      expect(find.text(t('precheck-permission_denied')), findsOneWidget);
+      backend.precheckResult = const SensePrecheck.ok();
+      await tap(tester, 'sense-precheck-retry');
+      expect(backend.installs, hasLength(1));
+    });
+
+    testWidgets('not built yet / unreadable answer: refused, nothing installed (fail closed)',
+        (tester) async {
+      expect(SensePrecheck.fromJson('{"error":"not_ready"}').ok, isFalse);
+      expect(SensePrecheck.fromJson('{"error":"not_ready"}').code, 'not_ready');
+      expect(SensePrecheck.fromJson('').ok, isFalse);
+      expect(SensePrecheck.fromJson('{"ok":false}').code, 'other');
+      expect(SensePrecheck.fromJson('{"ok":true,"projects":[],"existing":false}').ok, isTrue);
+      final backend = FakeBackend()
+        ..precheckResult = SensePrecheck.fromJson('{"error":"not_ready"}');
+      await pumpWizard(tester, backend);
+      await toInfo(tester, backend);
+      expect(currentStep(tester), SenseInstallStep.role);
+      expect(find.text(t('precheck-not_ready')), findsOneWidget);
+      expect(backend.installs, isEmpty);
+    });
+
+    testWidgets('token_invalid: Yeniden giriş yap back to the account', (tester) async {
+      final backend = FakeBackend()..precheckResult = const SensePrecheck.refused('token_invalid');
+      await pumpWizard(tester, backend);
+      await toInfo(tester, backend);
+      await tap(tester, 'sense-precheck-relogin');
+      expect(currentStep(tester), SenseInstallStep.account);
+    });
+
+    testWidgets('domain_denied: the foreign-account box on the account step', (tester) async {
+      final backend = FakeBackend()..precheckResult = const SensePrecheck.refused('domain_denied');
+      await pumpWizard(tester, backend);
+      await toInfo(tester, backend);
+      expect(currentStep(tester), SenseInstallStep.account);
+      expect(find.text(t('login-domain')), findsOneWidget);
+      expect(find.text(t('login-domain-noemail')), findsOneWidget);
+      expect(enabled(tester, 'sense-account-next'), isFalse);
+      expect(backend.installs, isEmpty);
+    });
+
+    testWidgets('busy precheck: back, Devam and Kapat wait', (tester) async {
+      final backend = FakeBackend()..pendingPrecheck = Completer();
+      await pumpWizard(tester, backend);
+      await toInfo(tester, backend);
+      expect(find.byKey(const Key('sense-prechecking')), findsOneWidget);
+      expect(enabled(tester, 'sense-role-next'), isFalse);
+      expect(enabled(tester, 'sense-back'), isFalse);
+      expect(tester.widget<SenseInteractive>(find.byKey(const Key('sense-window-close'))).onTap,
+          isNull);
+      backend.pendingPrecheck!.complete(const SensePrecheck.ok());
+      await frames(tester);
+      expect(currentStep(tester), SenseInstallStep.info);
+    });
+
+    testWidgets('Gmail: P14 text, Başka hesapla dene and Kapat', (tester) async {
+      var closed = 0;
+      final backend = FakeBackend();
+      await pumpWizard(tester, backend, onClose: () => closed++);
+      await signIn(tester, backend,
+          done: const SenseLoginStatus('done', email: 'ornek.kisi@gmail.com'));
+      expect(find.text(t('login-domain')), findsOneWidget);
+      expect(find.text(t('login-domain-email', {'email': 'ornek.kisi@gmail.com'})),
+          findsOneWidget);
+      expect(find.text(t('login-domain-stopped')), findsOneWidget);
+      expect(find.text(t('other-account-try')), findsOneWidget);
+      expect(enabled(tester, 'sense-account-next'), isFalse);
+      await tap(tester, 'sense-login-close');
+      expect(closed, 1);
+      await tap(tester, 'sense-login-other');
+      expect(backend.loginStarts, 2);
+    });
+
+    testWidgets('a sign-in failed with error "domain" shows the same box', (tester) async {
+      final backend = FakeBackend();
+      await pumpWizard(tester, backend);
+      await tap(tester, 'sense-google');
+      await poll(tester, const SenseLoginStatus('failed', error: 'domain'), backend);
+      expect(find.text(t('login-domain')), findsOneWidget);
+      expect(find.text(t('login-domain-noemail')), findsOneWidget);
     });
   });
 

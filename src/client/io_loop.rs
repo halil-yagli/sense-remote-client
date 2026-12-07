@@ -3044,18 +3044,15 @@ impl<T: InvokeUiSession> Remote<T> {
         impl_key: String,
     ) -> bool {
         match state {
+            // Sense Remote (S9-b, #21): ghost mode shows no dialogs. Turning it on / off is visible
+            // in the session itself; when it fails or ends on its own, the session gets a short
+            // status note (`sense::privacy_note`) instead. Ghost mode held by another connection
+            // (stock: an English dialog and the session ends) is such a note too; the session goes
+            // on with ghost mode off here, and if the Host closes it the usual "closed" applies.
             back_notification::PrivacyModeState::PrvOnByOther => {
-                self.handler.msgbox(
-                    "error",
-                    "Connecting...",
-                    "Someone turns on privacy mode, exit",
-                    "",
-                );
-                return false;
+                self.sense_privacy_note(state, &details);
+                self.update_privacy_mode(impl_key, false);
             }
-            // Sense Remote (S9-b): ghost mode shows no dialogs. Turning it on / off is visible in
-            // the session itself; when it fails or ends on its own, the session gets a short
-            // status note (`sense::privacy_note`) instead.
             back_notification::PrivacyModeState::PrvOnSucceeded => {
                 self.update_privacy_mode(impl_key, true);
             }

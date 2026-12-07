@@ -46,9 +46,15 @@ const Map<String, String> kSenseInstallTr = {
   'new-code': 'Yeni kod al',
   'login-failed': 'Giriş tamamlanamadı',
   'login-failed-hint': 'Yeniden dene; sorun sürerse Sense ekibine bildir.',
-  'login-domain': 'Bu hesap kabul edilmedi',
-  'login-domain-hint':
-      'Yalnız @sensedepartment.com hesapları kabul edilir. Şirket hesabınla yeniden gir.',
+  // Sürüm 14 (#190, P14 "Kurulum: şirket dışı hesap reddi").
+  'login-domain': 'Bu hesap Sense çalışanı değil',
+  'login-domain-email':
+      '{email} ile kurulum yapılamaz. Kurulumu yalnız @sensedepartment.com uzantılı Sense hesaplarıyla yapabilirsin.',
+  'login-domain-noemail':
+      'Bu hesapla kurulum yapılamaz. Kurulumu yalnız @sensedepartment.com uzantılı Sense hesaplarıyla yapabilirsin.',
+  'login-domain-stopped':
+      'Kurulum durduruldu: bu bilgisayarda hiçbir şey kurulmadı, panele kayıt oluşmadı. Sunucu da bu girişi reddetti.',
+  'other-account-try': 'Başka hesapla dene',
 
   // ---- Role (K3) ----
   'role-title-a': 'Bu bilgisayarın ',
@@ -153,7 +159,9 @@ const Map<String, String> kSenseInstallTr = {
   'error-invalid-project': 'Proje seçimi geçersiz.',
   'error-info-too-long': 'Bilgiler çok uzun; adı kısalt.',
   'register-failed': 'Kurulum tamamlandı, panele kayıt yapılamadı',
-  'skip-register': 'Kaydı atla',
+  // Sürüm 14 (#190): "Kaydı atla" yok; kayıt bitmeden pencere kapanmaz.
+  'register-required':
+      'Kayıt tamamlanmadan bilgisayar çalışmaz ve pencere kapanmaz.',
   'edit-details': 'Bilgileri düzenle',
   'seconds-short': 'sn',
   // Panel `EnrollErrorCode` and the local checks of src/sense/enroll.rs.
@@ -172,7 +180,7 @@ const Map<String, String> kSenseInstallTr = {
   'enroll-location_not_found':
       'Seçilen yer artık projede tanımlı değil. Yeri yeniden seç.',
   'enroll-uuid_mismatch':
-      'Bu kimlikle başka bir bilgisayar kayıtlı; panelde uyarı oluştu. Kaydı atla ve yöneticiye haber ver.',
+      'Bu kimlikle başka bir bilgisayar kayıtlı; panelde uyarı oluştu. Yöneticiye haber ver, sonra yeniden dene.',
   'enroll-rate_limited': 'Çok fazla deneme. 1 dakika bekleyip yeniden dene.',
   'enroll-retry': 'Panel şu anda yanıt veremedi. Yeniden dene.',
   'enroll-network':
@@ -183,13 +191,77 @@ const Map<String, String> kSenseInstallTr = {
   'enroll-invalid-note': 'Not çok uzun ya da geçersiz. Notu düzeltip yeniden kaydet.',
   'enroll-invalid-project': 'Proje seçimi geçersiz. Projeleri yeniden seç.',
   'enroll-not-installed':
-      'Kurulum tamamlanmamış görünüyor. Kaydı atla ve Sense ekibine bildir.',
+      'Kurulum tamamlanmamış görünüyor. Yeniden dene; sorun sürerse Sense ekibine bildir.',
   'enroll-build':
-      'Bu kurulum dosyası eksik derlenmiş. Kaydı atla ve Sense ekibine bildir.',
+      'Bu kurulum dosyası eksik derlenmiş. Sense ekibine bildir.',
   'enroll-identity':
-      'Bu bilgisayarın kimliği okunamadı. Kaydı atla ve Sense ekibine bildir.',
+      'Bu bilgisayarın kimliği okunamadı. Yeniden dene; sorun sürerse Sense ekibine bildir.',
   'enroll-identity-store':
-      'Bu bilgisayarın kimliği kaydedilemedi. Kaydı atla ve Sense ekibine bildir.',
+      'Bu bilgisayarın kimliği kaydedilemedi. Yeniden dene; sorun sürerse Sense ekibine bildir.',
+
+  // ---- Permission before the install (K5, Sürüm 14 #190: POST /api/enroll/precheck) ----
+  'precheck-running': 'Kurulum izni denetleniyor…',
+  'precheck-refused': 'Bu bilgisayar kurulamaz',
+  'precheck-failed': 'Kurulum izni denetlenemedi',
+  'precheck-nothing': 'Bu bilgisayara bir şey kurulmadı.',
+  'precheck-permission_denied':
+      'Hesabında "Bilgisayar kurma" yetkisi kapalı. Panelde yöneticiden bu yetkiyi iste, sonra yeniden dene.',
+  'precheck-device_closed':
+      'Bu bilgisayar panelde reddedilmiş ya da kaldırılmış. Yeniden açılması için yöneticiye haber ver.',
+  'precheck-uuid_mismatch':
+      'Bu kimlikle panelde başka bir bilgisayar kayıtlı. Yöneticiye haber ver.',
+  'precheck-token_invalid': 'Giriş geçersiz ya da süresi doldu. Sense hesabınla yeniden gir.',
+  'precheck-install_scope': 'Giriş 30 dakikadan eski. Sense hesabınla yeniden gir.',
+  'precheck-device_mismatch':
+      'Giriş bu bilgisayarın kimliğiyle yapılmamış. Sense hesabınla yeniden gir.',
+  'precheck-rate_limited': 'Çok fazla deneme. 1 dakika bekleyip yeniden dene.',
+  'precheck-network':
+      'Panele ulaşılamadı. İnternet bağlantısını kontrol edip yeniden dene.',
+  'precheck-not_ready':
+      'Bu kurulum dosyası izin denetimini yapamıyor. Sense ekibine bildir.',
+  'precheck-not-signed-in': 'Kurulum için Sense hesabınla giriş yapılmamış. Sense hesabınla yeniden gir.',
+  'precheck-domain_denied':
+      'Kurulumu yalnız @sensedepartment.com uzantılı Sense hesaplarıyla yapabilirsin.',
+  'precheck-invalid-role':
+      'Seçilen rol bu kurulum dosyasında tanınmadı. Sense ekibine bildir.',
+  'precheck-validation': 'Panel bu bilgisayarın bilgilerini kabul etmedi. Yeniden dene; sorun sürerse Sense ekibine bildir.',
+  'precheck-retry': 'Panel şu anda yanıt veremedi. Yeniden dene.',
+  'precheck-other': 'Panel şu anda yanıt veremedi. Yeniden dene.',
+
+  // ---- "Bu bilgisayar kurulmamış" (K8, Sürüm 14 #190; P14 "Kurulmamış ekranı") ----
+  'unconf-title-suffix': '· Kurulmamış',
+  'unconf-title-a': 'Bu bilgisayar ',
+  'unconf-title-b': 'kurulmamış',
+  'unconf-lead':
+      'Sense çalışanı girişiyle kurun. Kurulum yapılana kadar uygulama kilitli kalır; başka ekran açılmaz.',
+  'unconf-no-role': 'Rol kaydı yok',
+  'unconf-no-role-hint': 'Bu bilgisayarda Sense Remote henüz kurulmamış.',
+  'unconf-unread': 'Rol okunamadı',
+  'unconf-unread-hint': 'Bu bilgisayarın rol kaydı okunamadı.',
+  'unconf-bad': 'Rol kaydı bozuk',
+  'unconf-bad-hint': 'Bu bilgisayarın rol kaydı geçersiz.',
+  'unconf-closed': 'Gelen bağlantı kabul edilmez; “kimlikle bağlan” yoktur.',
+  'unconf-start': 'Kurulumu başlat',
+  'unconf-code': 'Hata kodu {code} · yalnızca kurulum sihirbazı açılabilir.',
+  // Sürüm 14 (GUV-Ç `unconfigured_state`, `unconfigured: false` with a reason): installed, but
+  // connections wait. Same status box as the "kurulmamış" card, other text.
+  'wait-no_envelope': 'Panel onayı bekleniyor',
+  'wait-no_envelope-hint':
+      'Bu bilgisayar kuruldu; panelden yetki gelene kadar gelen bağlantı kabul edilmez.',
+  'wait-envelope_unreadable': 'Panel onayı okunamadı',
+  'wait-envelope_unreadable-hint':
+      'Panelden gelen yetki okunamadı; panel yeniden gönderene kadar gelen bağlantı kabul edilmez.',
+  'wait-signed_out': 'Oturum kapalı',
+  'wait-signed_out-hint': 'Bağlanmak için Sense hesabınla giriş yap.',
+  'wait-grants_expired': 'Yetkilerin yenilenemedi',
+  'wait-grants_expired-hint':
+      'Panel yetkinin süresi doldu; panele ulaşılınca kendiliğinden yenilenir. Bu sırada bağlantı açılamaz.',
+  'wait-grants_invalid': 'Yetkiler okunamadı',
+  'wait-grants_invalid-hint': 'Panel yetkin okunamadı. Çıkış yapıp Sense hesabınla yeniden gir.',
+  'wait-no_permission': 'Bağlanma yetkin yok',
+  'wait-no_permission-hint': 'Panelde bağlanma yetkin açık değil. Yöneticinden iste.',
+  'wait-other': 'Bağlantı şu an kapalı',
+  'wait-other-hint': 'Bu bilgisayar bir panel adımını bekliyor (kod {code}).',
 
   // ---- macOS (K1, K6) ----
   'apps-title-a': 'Uygulamalar',
@@ -236,7 +308,6 @@ const Map<String, String> kSenseInstallTr = {
   'done-title': 'Kuruldu',
   'done-lead': 'Sense Remote bu bilgisayara kuruldu.',
   'done-panel': 'Bilgisayar panelde etkin: {projects} · {location}.',
-  'done-panel-skipped': 'Panele kayıt yapılmadı; Sense ekibine bildir.',
   'done-locked': 'Ayarlar kilitlendi; değişiklikler panelden yapılır.',
   'done-host':
       'Sense Remote arka planda çalışıyor; bağlantı sırasında ekranın sağ altında Sense simgesi görünür.',

@@ -25,9 +25,11 @@ use std::{
     str::FromStr,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        Arc, RwLock,
+        Arc, Mutex, RwLock,
     },
 };
+// Sense Remote (S16, SB-R): lost frames are asked for again (first picture not black).
+use crate::sense::link_quality::render_watch::{self as sense_rw, DisplayDraw};
 
 /// tag "main" for [Desktop Main Page] and [Mobile (Client and Server)] (the mobile don't need multiple windows, only one global event stream is needed)
 /// tag "cm" only for [Desktop CM Page]
@@ -316,6 +318,11 @@ struct VideoRenderer {
     on_rgba_func: Option<Symbol<'static, FlutterRgbaRendererPluginOnRgba>>,
     #[cfg(feature = "vram")]
     on_texture_func: Option<Symbol<'static, FlutterGpuTextureRendererPluginCApiSetTexture>>,
+    // Sense Remote (S16, SB-R): per display, what was lost / drawn (`render_watch`). Locked after
+    // `map_display_sessions` when both are held.
+    sense_draw: Arc<Mutex<HashMap<usize, DisplayDraw>>>,
+    // Sense Remote (S16): when this UI session's renderer was made (`ui/first_image` `ms`).
+    sense_started_ms: u64,
 }
 
 impl Default for VideoRenderer {
@@ -368,17 +375,72 @@ impl Default for VideoRenderer {
             on_rgba_func,
             #[cfg(feature = "vram")]
             on_texture_func,
+            sense_draw: Default::default(),
+            sense_started_ms: sense_rw::now_ms(),
         }
     }
 }
 
 impl VideoRenderer {
+    /// Sense Remote (S16): key of a display's draw state; an old Host draws every frame into the
+    /// one entry there is (`on_rgba` without multi UI session), so its state is one too.
+    fn sense_key(&self, display: usize) -> usize {
+        if self.is_support_multi_ui_session {
+            display
+        } else {
+            sense_rw::SINGLE_KEY
+        }
+    }
+
+    /// Sense Remote (S16): runs `f` on the draw state of `display`.
+    fn sense_draw<R>(&self, display: usize, f: impl FnOnce(&mut DisplayDraw) -> R) -> R {
+        let key = self.sense_key(display);
+        let mut map = self.sense_draw.lock().unwrap_or_else(|e| e.into_inner());
+        f(map.entry(key).or_default())
+    }
+
+    /// Sense Remote (S16): a decoded frame of `display` did not reach a texture. `wanted`: this UI
+    /// session shows the display (a window of another display ignores it).
+    fn sense_lost(&self, display: usize, path: sense_rw::Path, why: sense_rw::Lost, wanted: bool) {
+        if !wanted {
+            return;
+        }
+        let now = sense_rw::now_ms();
+        if self.sense_draw(display, |d| d.lost(path, now)) {
+            let neden = sense_rw::lost_code(why, path);
+            log::info!("Sense Remote: frame of display {display} not drawn ({neden})");
+            crate::sense::diag::kinds::video_render_drop(display, neden);
+        }
+    }
+
+    /// Sense Remote (S16): safety net tick of `display` (`render_watch::DisplayDraw::tick`).
+    fn sense_tick(&self, display: usize, now: u64) -> Option<sense_rw::Action> {
+        self.sense_draw(display, |d| d.tick(now))
+    }
+
+    /// Sense Remote (S16): the app showed the first picture of `display`; `Some(ms)` (since this
+    /// renderer was made) the first time since its texture was bound.
+    fn sense_confirm(&self, display: usize, now: u64) -> Option<u64> {
+        self.sense_draw(display, |d| d.confirm())
+            .then(|| now.saturating_sub(self.sense_started_ms))
+    }
+
+    /// Returns true (Sense Remote, S16) when frames of `display` were lost and a key frame is to
+    /// be asked for now that its size is known.
     #[inline]
-    fn set_size(&mut self, display: usize, width: usize, height: usize) {
+    fn set_size(&mut self, display: usize, width: usize, height: usize) -> bool {
         let mut sessions_lock = self.map_display_sessions.write().unwrap();
         if let Some(info) = sessions_lock.get_mut(&display) {
             info.size = (width, height);
             info.notify_render_type = None;
+            // Sense Remote (S16): a texture is there to draw the new key frame into.
+            #[cfg(feature = "vram")]
+            let has_texture =
+                info.texture_rgba_ptr != usize::default() || info.gpu_output_ptr != usize::default();
+            #[cfg(not(feature = "vram"))]
+            let has_texture = info.texture_rgba_ptr != usize::default();
+            let now = sense_rw::now_ms();
+            return self.sense_draw(display, |d| d.sized(has_texture, now));
         } else {
             sessions_lock.insert(
                 display,
@@ -391,21 +453,27 @@ impl VideoRenderer {
                 },
             );
         }
+        false
     }
 
-    fn register_pixelbuffer_texture(&self, display: usize, ptr: usize) {
+    /// Returns true (Sense Remote, S16) when a key frame is to be asked for now: frames of
+    /// `display` were lost before this texture came, or it replaces one that showed a picture.
+    fn register_pixelbuffer_texture(&self, display: usize, ptr: usize) -> bool {
         let mut sessions_lock = self.map_display_sessions.write().unwrap();
         if ptr == 0 {
+            // Sense Remote (S16): the texture is gone; the next one starts blank.
+            self.sense_draw(display, |d| d.unbound());
             if let Some(info) = sessions_lock.get_mut(&display) {
                 if info.texture_rgba_ptr != usize::default() {
                     info.texture_rgba_ptr = usize::default();
                 }
                 #[cfg(feature = "vram")]
                 if info.gpu_output_ptr != usize::default() {
-                    return;
+                    return false;
                 }
             }
             sessions_lock.remove(&display);
+            false
         } else {
             if let Some(info) = sessions_lock.get_mut(&display) {
                 if info.texture_rgba_ptr != usize::default()
@@ -433,22 +501,28 @@ impl VideoRenderer {
                     );
                 }
             }
+            let now = sense_rw::now_ms();
+            self.sense_draw(display, |d| d.bound(sense_rw::Path::Pixel, now))
         }
     }
 
+    /// Returns true (Sense Remote, S16) as [`Self::register_pixelbuffer_texture`] does.
     #[cfg(feature = "vram")]
-    pub fn register_gpu_output(&self, display: usize, ptr: usize) {
+    pub fn register_gpu_output(&self, display: usize, ptr: usize) -> bool {
         let mut sessions_lock = self.map_display_sessions.write().unwrap();
         if ptr == 0 {
+            // Sense Remote (S16): the texture is gone; the next one starts blank.
+            self.sense_draw(display, |d| d.unbound());
             if let Some(info) = sessions_lock.get_mut(&display) {
                 if info.gpu_output_ptr != usize::default() {
                     info.gpu_output_ptr = usize::default();
                 }
                 if info.texture_rgba_ptr != usize::default() {
-                    return;
+                    return false;
                 }
             }
             sessions_lock.remove(&display);
+            false
         } else {
             if let Some(info) = sessions_lock.get_mut(&display) {
                 if info.gpu_output_ptr != usize::default() && info.gpu_output_ptr != ptr {
@@ -473,11 +547,16 @@ impl VideoRenderer {
                     );
                 }
             }
+            let now = sense_rw::now_ms();
+            self.sense_draw(display, |d| d.bound(sense_rw::Path::Gpu, now))
         }
     }
 
+    /// `wanted` (Sense Remote, S16): this UI session shows `display`; a frame it cannot draw is
+    /// marked lost only then (`render_watch`).
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    pub fn on_rgba(&self, display: usize, rgba: &scrap::ImageRgb) -> bool {
+    pub fn on_rgba(&self, display: usize, rgba: &scrap::ImageRgb, wanted: bool) -> bool {
+        use sense_rw::{Lost, Path};
         let mut write_lock = self.map_display_sessions.write().unwrap();
         let opt_info = if !self.is_support_multi_ui_session {
             write_lock.values_mut().next()
@@ -485,9 +564,11 @@ impl VideoRenderer {
             write_lock.get_mut(&display)
         };
         let Some(info) = opt_info else {
+            self.sense_lost(display, Path::Pixel, Lost::NoEntry, wanted);
             return false;
         };
         if info.texture_rgba_ptr == usize::default() {
+            self.sense_lost(display, Path::Pixel, Lost::NoTexture, wanted);
             return false;
         }
 
@@ -502,6 +583,8 @@ impl VideoRenderer {
             // Peer info's handling is async and may be late than video frame's handling
             // Allow peer info not set, but not allow wrong width/height for correct local cursor position
             if info.size != (0, 0) {
+                // Sense Remote (S16): `session_set_size` asks for it again.
+                self.sense_lost(display, Path::Pixel, Lost::Size, wanted);
                 return false;
             }
         }
@@ -517,6 +600,7 @@ impl VideoRenderer {
                 )
             };
         }
+        self.sense_draw(display, |d| d.drew()); // Sense Remote (S16)
         if info.notify_render_type != Some(RenderType::PixelBuffer) {
             info.notify_render_type = Some(RenderType::PixelBuffer);
             true
@@ -525,8 +609,10 @@ impl VideoRenderer {
         }
     }
 
+    /// `wanted` (Sense Remote, S16): as in [`Self::on_rgba`].
     #[cfg(feature = "vram")]
-    pub fn on_texture(&self, display: usize, texture: *mut c_void) -> bool {
+    pub fn on_texture(&self, display: usize, texture: *mut c_void, wanted: bool) -> bool {
+        use sense_rw::{Lost, Path};
         let mut write_lock = self.map_display_sessions.write().unwrap();
         let opt_info = if !self.is_support_multi_ui_session {
             write_lock.values_mut().next()
@@ -534,14 +620,17 @@ impl VideoRenderer {
             write_lock.get_mut(&display)
         };
         let Some(info) = opt_info else {
+            self.sense_lost(display, Path::Gpu, Lost::NoEntry, wanted);
             return false;
         };
         if info.gpu_output_ptr == usize::default() {
+            self.sense_lost(display, Path::Gpu, Lost::NoTexture, wanted);
             return false;
         }
         if let Some(func) = &self.on_texture_func {
             unsafe { func(info.gpu_output_ptr as _, texture) };
         }
+        self.sense_draw(display, |d| d.drew()); // Sense Remote (S16)
         if info.notify_render_type != Some(RenderType::Texture) {
             info.notify_render_type = Some(RenderType::Texture);
             true
@@ -734,6 +823,34 @@ impl InvokeUiSession for FlutterHandler {
         );
     }
 
+    // Sense Remote (S16, SB-R): safety net of `display` in every window that shows it
+    // (`render_watch`). Steps 1–2 and a held-back refresh return true (the video thread asks the
+    // Host for a key frame). Binding the texture again is the app's own 4 s watch (SB-D).
+    fn sense_draw_tick(&self, display: usize) -> bool {
+        use sense_rw::Action;
+        let now = sense_rw::now_ms();
+        let mut refresh = false;
+        for (_, h) in self.session_handlers.read().unwrap().iter() {
+            if !(h.displays.is_empty() || h.displays.contains(&display)) {
+                continue;
+            }
+            match h.renderer.sense_tick(display, now) {
+                Some(Action::AfterBind) => {
+                    log::info!("Sense Remote: display {display} asked for a key frame again (gecikmeli)");
+                    crate::sense::diag::kinds::video_refresh_after_bind(display, "gecikmeli");
+                    refresh = true;
+                }
+                Some(Action::Refresh { step, ms }) => {
+                    log::info!("Sense Remote: display {display} not drawn {ms} ms, key frame (step {step})");
+                    crate::sense::diag::kinds::video_draw_watch(display, step, ms);
+                    refresh = true;
+                }
+                None => {}
+            }
+        }
+        refresh
+    }
+
     fn set_permission(&self, name: &str, value: bool) {
         self.push_event("permission", &[(name, &value.to_string())], &[]);
     }
@@ -922,7 +1039,10 @@ impl InvokeUiSession for FlutterHandler {
             return;
         }
         for (_, session) in self.session_handlers.read().unwrap().iter() {
-            if session.renderer.on_texture(display, texture) {
+            // Sense Remote (S16): `wanted` = this window shows the display (none set yet = first
+            // connection, it shows whatever comes).
+            let wanted = session.displays.is_empty() || session.displays.contains(&display);
+            if session.renderer.on_texture(display, texture, wanted) {
                 // Sense Remote (#112): first frame on this texture since it was (re)bound.
                 crate::sense::diag::kinds::first_frame(display, None, "gpu");
                 if let Some(stream) = &session.event_stream {
@@ -1304,7 +1424,9 @@ impl FlutterHandler {
     ) {
         for (_, session) in self.session_handlers.read().unwrap().iter() {
             if use_texture_render || session.displays.len() > 1 {
-                if session.renderer.on_rgba(display, rgba) {
+                // Sense Remote (S16): as in `on_texture`.
+                let wanted = session.displays.is_empty() || session.displays.contains(&display);
+                if session.renderer.on_rgba(display, rgba, wanted) {
                     // Sense Remote (#112): first frame on this texture since it was (re)bound.
                     crate::sense::diag::kinds::first_frame(display, Some((rgba.w, rgba.h)), "piksel");
                     if let Some(stream) = &session.event_stream {
@@ -1800,19 +1922,26 @@ pub fn session_next_rgba(session_id: SessionID, display: usize) {
 #[inline]
 pub fn session_set_size(session_id: SessionID, display: usize, width: usize, height: usize) {
     for s in sessions::get_sessions() {
-        if let Some(h) = s
+        // Sense Remote (S16): `Some(refresh)` when this is the session; the lock is let go before
+        // the key frame request.
+        let found = s
             .ui_handler
             .session_handlers
             .write()
             .unwrap()
             .get_mut(&session_id)
-        {
-            // If the session is the first connection, displays is not set yet.
-            // `displays`` is set while switching displays or adding a new session.
-            if !h.displays.contains(&display) {
-                h.displays.push(display);
+            .map(|h| {
+                // If the session is the first connection, displays is not set yet.
+                // `displays`` is set while switching displays or adding a new session.
+                if !h.displays.contains(&display) {
+                    h.displays.push(display);
+                }
+                h.renderer.set_size(display, width, height)
+            });
+        if let Some(refresh) = found {
+            if refresh {
+                sense_refresh_after_bind(&s, display, "olcu");
             }
-            h.renderer.set_size(display, width, height);
             break;
         }
     }
@@ -1821,14 +1950,16 @@ pub fn session_set_size(session_id: SessionID, display: usize, width: usize, hei
 #[inline]
 pub fn session_register_pixelbuffer_texture(session_id: SessionID, display: usize, ptr: usize) {
     for s in sessions::get_sessions() {
-        if let Some(h) = s
+        // Sense Remote (S16): as in `session_set_size`.
+        let found = s
             .ui_handler
             .session_handlers
             .read()
             .unwrap()
             .get(&session_id)
-        {
-            h.renderer.register_pixelbuffer_texture(display, ptr);
+            .map(|h| h.renderer.register_pixelbuffer_texture(display, ptr));
+        if let Some(refresh) = found {
+            sense_texture_bound(&s, display, ptr, sense_rw::Path::Pixel, refresh);
             break;
         }
     }
@@ -1838,16 +1969,68 @@ pub fn session_register_pixelbuffer_texture(session_id: SessionID, display: usiz
 pub fn session_register_gpu_texture(_session_id: SessionID, _display: usize, _output_ptr: usize) {
     #[cfg(feature = "vram")]
     for s in sessions::get_sessions() {
-        if let Some(h) = s
+        // Sense Remote (S16): as in `session_set_size`.
+        let found = s
             .ui_handler
             .session_handlers
             .read()
             .unwrap()
             .get(&_session_id)
-        {
-            h.renderer.register_gpu_output(_display, _output_ptr);
+            .map(|h| h.renderer.register_gpu_output(_display, _output_ptr));
+        if let Some(refresh) = found {
+            sense_texture_bound(&s, _display, _output_ptr, sense_rw::Path::Gpu, refresh);
             break;
         }
+    }
+}
+
+/// Sense Remote (S16, SB-R): a texture was (un)bound for `display`; with `refresh` a key frame
+/// is asked for (frames were lost before it came, or it replaced a shown one).
+fn sense_texture_bound(
+    s: &FlutterSession,
+    display: usize,
+    ptr: usize,
+    path: sense_rw::Path,
+    refresh: bool,
+) {
+    if ptr == 0 {
+        return;
+    }
+    crate::sense::diag::kinds::video_texture_bound(display, path.code());
+    if refresh {
+        sense_refresh_after_bind(s, display, "doku_kaydi");
+    }
+}
+
+/// Sense Remote (S16, SB-R): asks the Host for a fresh key frame of `display` after its texture
+/// or size came (`neden` = `doku_kaydi` | `olcu` | `gecikmeli`).
+fn sense_refresh_after_bind(s: &FlutterSession, display: usize, neden: &str) {
+    log::info!("Sense Remote: display {display} asked for a key frame again ({neden})");
+    crate::sense::diag::kinds::video_refresh_after_bind(display, neden);
+    s.refresh_video(display as _);
+}
+
+/// Sense Remote (S16, SB-R): body of `session_sense_first_image` (`flutter_ffi.rs`). The app drew
+/// the first picture of `display` since its texture was bound: stops the safety net of that
+/// display. `ui/first_image` is written by the app itself (SB-D, #171), not here.
+pub fn sense_first_image(session_id: SessionID, display: i32) {
+    if display < 0 {
+        return;
+    }
+    let display = display as usize;
+    let Some(s) = sessions::get_session_by_session_id(&session_id) else {
+        return;
+    };
+    let now = sense_rw::now_ms();
+    let ms = s
+        .ui_handler
+        .session_handlers
+        .read()
+        .unwrap()
+        .get(&session_id)
+        .and_then(|h| h.renderer.sense_confirm(display, now));
+    if let Some(ms) = ms {
+        log::info!("Sense Remote: display {display} first picture shown, {ms} ms");
     }
 }
 
@@ -2551,5 +2734,99 @@ pub(super) mod async_tasks {
             super::APP_TYPE_MAIN,
             serde_json::ser::to_string(&data).unwrap_or("".to_owned()),
         );
+    }
+}
+
+// Sense Remote (S16, Sürüm 14 SB-R, #189): the black first picture as a test. The renderer of a
+// UI session without the texture plugin (no frame is really drawn): what it marks and when it
+// asks for a key frame again.
+#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+mod sense_render_tests {
+    use super::*;
+
+    fn frame(w: usize, h: usize) -> scrap::ImageRgb {
+        let mut f = scrap::ImageRgb::new(scrap::ImageFormat::ARGB, 1);
+        f.w = w;
+        f.h = h;
+        f.raw = vec![0; w * h * 4];
+        f
+    }
+
+    fn renderer() -> VideoRenderer {
+        let mut r = VideoRenderer::default();
+        r.is_support_multi_ui_session = true;
+        r
+    }
+
+    /// T1/T3 (kök neden KN-1): the Host's display 1 key frame comes before display 1's texture;
+    /// binding the texture asks for a new key frame, and only once.
+    #[test]
+    fn key_frame_before_the_texture_is_asked_for_on_bind() {
+        let r = renderer();
+        assert!(!r.register_pixelbuffer_texture(0, 0x10), "display 0: nothing lost");
+        assert!(!r.on_rgba(1, &frame(8, 4), true), "display 1 has no texture: lost");
+        assert!(r.register_pixelbuffer_texture(1, 0x20), "bind after the loss asks");
+        assert!(!r.register_pixelbuffer_texture(1, 0x20), "nothing lost since");
+    }
+
+    /// A window that shows another display does not mark (or ask for) frames it never draws.
+    #[test]
+    fn frames_of_a_display_this_window_does_not_show_are_not_marked() {
+        let r = renderer();
+        assert!(!r.on_rgba(1, &frame(8, 4), false));
+        assert!(!r.register_pixelbuffer_texture(1, 0x20));
+    }
+
+    /// Size not set yet / changed: the frame is lost until `session_set_size`, which then asks.
+    #[test]
+    fn size_mismatch_asks_again_when_the_size_is_set() {
+        let mut r = renderer();
+        assert!(!r.register_pixelbuffer_texture(1, 0x20));
+        assert!(!r.set_size(1, 16, 8), "nothing lost yet");
+        assert!(!r.on_rgba(1, &frame(8, 4), true), "8x4 frame, 16x8 set: lost");
+        assert!(r.set_size(1, 8, 4), "size set after the loss asks");
+        assert!(r.on_rgba(1, &frame(8, 4), true), "drawn (first frame on this texture)");
+        assert!(!r.set_size(1, 8, 4));
+    }
+
+    /// The safety net: a frame lost and nothing drawn → key frame at 1,5 s (tick of the video
+    /// thread), and a frame that reaches the texture stops it.
+    #[test]
+    fn lost_and_not_drawn_starts_the_safety_net_drawn_stops_it() {
+        let r = renderer();
+        assert!(!r.on_rgba(2, &frame(8, 4), true));
+        let t = sense_rw::now_ms();
+        assert_eq!(r.sense_tick(2, t), None);
+        assert_eq!(
+            r.sense_tick(2, t + sense_rw::WATCH_REFRESH_MS + 50).map(|a| matches!(a, sense_rw::Action::Refresh { step: 1, .. })),
+            Some(true)
+        );
+        // The texture comes (its refresh is held back: the net asked a moment ago) and the next
+        // frame is drawn.
+        r.register_pixelbuffer_texture(2, 0x30);
+        assert!(r.on_rgba(2, &frame(8, 4), true));
+        assert_eq!(r.sense_tick(2, t + 60_000), None, "drawn: the net and the held refresh are quiet");
+    }
+
+    /// `session_sense_first_image`: `ui/first_image` once per bind.
+    #[test]
+    fn first_image_once_per_bind() {
+        let r = renderer();
+        assert!(!r.register_pixelbuffer_texture(0, 0x10));
+        let now = sense_rw::now_ms();
+        assert!(r.sense_confirm(0, now).is_some());
+        assert!(r.sense_confirm(0, now).is_none());
+        r.register_pixelbuffer_texture(0, 0);
+        assert!(r.register_pixelbuffer_texture(0, 0x11), "0 = no texture: the new one asks");
+        assert!(r.sense_confirm(0, now).is_some());
+    }
+
+    /// An old Host (no multi UI session) draws into the one texture there is: a frame of display
+    /// 1 lost there is asked for when display 0's texture is bound.
+    #[test]
+    fn old_host_has_one_state() {
+        let r = VideoRenderer::default();
+        assert!(!r.on_rgba(1, &frame(8, 4), true));
+        assert!(r.register_pixelbuffer_texture(0, 0x10));
     }
 }

@@ -17,12 +17,22 @@ extension _SenseInstallAccountStep on _SenseInstallWizardState {
     final Widget box;
     if (s.isWaiting && s.pairingCode.isNotEmpty) {
       box = _codeBox(s);
-    } else if (s.isDone && !senseCompanyEmail(s.email)) {
+    } else if (_foreignShown) {
+      // Sürüm 14 (#190, P14 "Kurulum: şirket dışı hesap reddi"): a clear Turkish refusal; only
+      // another account or closing, no way forward.
+      final email = s.email.trim();
       box = _statusBox(SenseLevel.hot, _t('login-domain'), [
-        _meta(_t('login-domain-hint')),
+        _meta(email.isNotEmpty && !senseCompanyEmail(email)
+            ? _t('login-domain-email', {'email': email})
+            : _t('login-domain-noemail')),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: _meta(_t('login-domain-stopped')),
+        ),
         _boxActions([
-          _button(_t('other-account'), _startLogin,
+          _button(_t('other-account-try'), _startLogin,
               primary: true, key: const Key('sense-login-other')),
+          _button(_t('close'), _close, key: const Key('sense-login-close')),
         ]),
       ], key: const Key('sense-login-domain'));
     } else if (s.isDone) {
@@ -217,11 +227,13 @@ extension _SenseInstallAccountStep on _SenseInstallWizardState {
           ]),
         ),
         _box(_meta(_t(summary), color: SenseColors.textSecondary, key: const Key('sense-role-summary'))),
+        ..._precheckState(),
       ],
       [
-        _button(_t('back'), () => _go(SenseInstallStep.account), key: const Key('sense-back')),
+        _button(_t('back'), _busy ? null : () => _go(SenseInstallStep.account),
+            key: const Key('sense-back')),
         const Spacer(),
-        _button(_t('next'), _host || _controller ? () => _go(SenseInstallStep.info) : null,
+        _button(_t('next'), (_host || _controller) && !_busy && _waitLeft <= 0 ? _roleNext : null,
             primary: true, key: const Key('sense-role-next')),
       ],
     );

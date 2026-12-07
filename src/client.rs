@@ -4164,6 +4164,8 @@ impl LoginConfigHandler {
         if self.skips_saved_password() {
             lr.password.clear();
         }
+        // Sense Remote (Surum 14, G4): the Host admits only a Controller signed in to the panel.
+        lr.sense_actor = crate::sense::actor::login_proof();
         match self.conn_type {
             ConnType::FILE_TRANSFER => lr.set_file_transfer(FileTransfer {
                 dir: self.get_remote_dir(),
@@ -4329,6 +4331,11 @@ pub fn start_video_thread<F, T>(
                             session.refresh_video(display as _);
                         }
                     }
+                    // Sense Remote (S16, SB-R): a still screen sends nothing; a frame lost before
+                    // its texture is asked for again here (`render_watch`).
+                    if session.sense_draw_tick(display) {
+                        session.refresh_video(display as _);
+                    }
                     continue;
                 }
                 other => other,
@@ -4383,6 +4390,11 @@ pub fn start_video_thread<F, T>(
                                         handler.texture.texture,
                                         pixelbuffer,
                                     );
+                                    // Sense Remote (S16, SB-R): frames that keep coming but
+                                    // reach no texture start the safety net too.
+                                    if session.sense_draw_tick(display) {
+                                        session.refresh_video(display as _);
+                                    }
 
                                     // chroma
                                     if tmp_chroma.is_some() && last_chroma != tmp_chroma {

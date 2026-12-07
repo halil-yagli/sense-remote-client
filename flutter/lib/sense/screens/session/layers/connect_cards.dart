@@ -3,6 +3,9 @@
 // (prototype `cstSim`, `.cstov .nc`: same card as O13/O14, in the middle of the window):
 //   Bağlanılıyor (3 steps) · Karşı tarafın onayı · Meşgul · Çevrimdışı · Parola gerekiyor ·
 //   Parola yanlış · 2 adımlı kod · İzin reddedildi · Yetkin yok · Zaman aşımı · Ağ hatası.
+// Sürüm 14 (GUV-Ç K-1, G2): "sense_refused {"neden": …}" — the Host's policy (no panel proof,
+// no envelope, not installed) or this Controller's own gate (signed out, grants expired, no
+// "connect") — is the same card with a Turkish reason ([senseRefusedReasonOf]).
 // "Görüntü bekleniyor", "Kesildi · yeniden bağlanılıyor" and "Bağlantı sona erdi" stay the
 // session layers' cards (layer_views.dart); this layer steps aside once they are up.
 //
@@ -47,6 +50,7 @@ enum SenseConnectCard {
   timeout,
   network,
   failed,
+  refused,
 }
 
 /// Reads a RustDesk message box that arrives while connecting (`msgbox`: type, title, text).
@@ -66,6 +70,7 @@ SenseConnectCard? senseConnectCardOf(String type, String title, String text) {
   }
   final t = text.toLowerCase();
   if (t.contains('sense_busy')) return SenseConnectCard.busy;
+  if (t.contains(kSenseRefused)) return SenseConnectCard.refused;
   final error = type == 'error' || title == 'Connection Error' || title == 'Login Error';
   if (!error) return null;
   // A security warning keeps RustDesk's own box (it must be read word for word).
@@ -117,6 +122,28 @@ int? senseBusySinceOf(String text) {
   }
 }
 
+/// Sürüm 14 (GUV-Ç `conn_policy::REFUSED`): the refusal tag of the Host's login error and of this
+/// Controller's `session_add_sync` answer.
+const String kSenseRefused = 'sense_refused';
+
+/// Sürüm 14: who refused and why. [local] = this Controller's own gate (`session_add_sync`
+/// answered "Failed to add session with id …, sense_refused {…}"); otherwise the Host's login
+/// error. The code is `""` when the tail does not parse (the general text is shown).
+({String code, bool local}) senseRefusedReasonOf(String text) {
+  final local = text.contains('Failed to add session');
+  final at = text.indexOf(kSenseRefused);
+  if (at < 0) return (code: '', local: local);
+  final open = text.indexOf('{', at);
+  if (open < 0) return (code: '', local: local);
+  try {
+    final v = jsonDecode(text.substring(open));
+    final code = v is Map ? v['neden'] : null;
+    return (code: code is String ? code : '', local: local);
+  } catch (_) {
+    return (code: '', local: local);
+  }
+}
+
 /// Sürüm 12: what the panel knows about the computer (peer-status) for the busy and offline
 /// cards.
 class SensePanelInfo {
@@ -148,6 +175,7 @@ String senseConnectCardName(SenseConnectCard c) => switch (c) {
       SenseConnectCard.timeout => 'timeout',
       SenseConnectCard.network => 'network',
       SenseConnectCard.failed => 'failed',
+      SenseConnectCard.refused => 'refused',
     };
 
 /// What the cards need from the RustDesk session (data/session_bridge.dart; tests: a fake).
@@ -203,6 +231,9 @@ class SenseConnectController extends ChangeNotifier {
 
   /// Sürüm 12: since when the computer is in use (busy card, Unix s); null = the Host did not say.
   int? busySince;
+
+  /// Sürüm 14: the refusal code and side of the "refused" card.
+  ({String code, bool local})? refused;
 
   /// Sürüm 12: the panel's answer (busy and offline cards); null until it answered.
   SensePanelInfo? panel;
@@ -338,6 +369,7 @@ class SenseConnectController extends ChangeNotifier {
     if (host.connected && !loginCard) return false;
     _loginSent = false;
     busySince = card == SenseConnectCard.busy ? senseBusySinceOf(text) : null;
+    refused = card == SenseConnectCard.refused ? senseRefusedReasonOf(text) : null;
     if (card == SenseConnectCard.busy || card == SenseConnectCard.offline) _loadPanel();
     final retryable = hasRetry &&
         (card == SenseConnectCard.timeout ||
@@ -409,7 +441,8 @@ class SenseConnectController extends ChangeNotifier {
         SenseConnectCard.noPermission ||
         SenseConnectCard.timeout ||
         SenseConnectCard.network ||
-        SenseConnectCard.failed =>
+        SenseConnectCard.failed ||
+        SenseConnectCard.refused =>
           SenseDismissLevel.err,
         _ => SenseDismissLevel.warn,
       };
@@ -915,6 +948,15 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
           ..add(title(SenseConnectStrings.failedTitle, SenseColors.dangerText))
           ..add(sub(SenseConnectStrings.failedBody));
         buttons = [close, retry];
+      case SenseConnectCard.refused:
+        // Sürüm 14: retrying does not help until the panel or the sign-in changed; only Kapat.
+        final r = _c.refused ?? (code: '', local: false);
+        final (head, body) = SenseConnectStrings.refused(r.code, local: r.local, name: name);
+        children
+          ..add(title(head, SenseColors.dangerText))
+          ..add(sub(body));
+        if (r.code.isNotEmpty) children.add(hint(SenseConnectStrings.refusedCode(r.code)));
+        buttons = [close];
     }
     final retryIn = _c.retryIn;
     if (retryIn != null) children.add(hint(SenseConnectStrings.retryIn(retryIn)));

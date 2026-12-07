@@ -534,10 +534,11 @@ fn nvidia_smi() -> Vec<GpuLive> {
 /// Sense Remote (Sürüm 11, #119): `netsh` runs at most every `WIFI_INTERVAL` (it ran at every
 /// health, every 8 s with a session); a time-out keeps the last reading for `LIVE_KEEP`, an
 /// answer without Wi-Fi (disconnected, no adapter) clears it.
-fn wifi() -> Option<WifiLive> {
+/// Sense Remote (Sürüm 14, #191): without `heavy` only the kept reading (no `netsh`).
+fn wifi(heavy: bool) -> Option<WifiLive> {
     let mut state = WIFI.lock().unwrap_or_else(|e| e.into_inner());
     let now = Instant::now();
-    if state.0.is_some_and(|at| now.saturating_duration_since(at) < WIFI_INTERVAL) {
+    if !heavy || state.0.is_some_and(|at| now.saturating_duration_since(at) < WIFI_INTERVAL) {
         return state.1.get(now, LIVE_KEEP);
     }
     state.0 = Some(now);
@@ -561,7 +562,10 @@ static WIFI: Mutex<(Option<Instant>, Kept<WifiLive>)> = Mutex::new((None, Kept::
 // ---------------------------------------------------------------------------------------------
 
 /// Windows part of the v2 live values. `base_mhz` from the inventory (for the current clock).
-pub fn extend(health: &mut super::report::SenseHealth, base_mhz: Option<u32>) {
+/// Sense Remote (Sürüm 14, #191): child processes (`nvidia-smi`, `netsh`, the PowerShell disk
+/// temperatures) only with `heavy` (someone looks in the panel); PDH, DXGI and the NVMe log page
+/// are read in-process every time.
+pub fn extend(health: &mut super::report::SenseHealth, base_mhz: Option<u32>, heavy: bool) {
     let sample = sample_pdh();
     let adapters = adapters();
     let mut gpus: Vec<GpuLive> = adapters
@@ -577,7 +581,7 @@ pub fn extend(health: &mut super::report::SenseHealth, base_mhz: Option<u32>) {
             ..Default::default()
         })
         .collect();
-    if adapters.iter().any(|a| a.vendor == VENDOR_NVIDIA) {
+    if heavy && adapters.iter().any(|a| a.vendor == VENDOR_NVIDIA) {
         for smi in nvidia_smi() {
             let Some(name) = smi.name.as_deref() else { continue };
             let same = |g: &GpuLive| g.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name));
@@ -626,7 +630,8 @@ pub fn extend(health: &mut super::report::SenseHealth, base_mhz: Option<u32>) {
                 }
             })
             .collect();
-        let temps = disk_temps(disks.is_empty() || disks.iter().any(|d| d.temp_c.is_none()));
+        let needed = disks.is_empty() || disks.iter().any(|d| d.temp_c.is_none());
+        let temps = disk_temps(heavy && needed);
         for disk in &mut disks {
             disk.temp_c = disk.temp_c.or_else(|| temps.get(&disk.id).copied());
         }
@@ -652,7 +657,7 @@ pub fn extend(health: &mut super::report::SenseHealth, base_mhz: Option<u32>) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .update(Instant::now(), cpu_mhz, LIVE_KEEP);
-    health.wifi = wifi();
+    health.wifi = wifi(heavy);
 }
 
 static CPU_MHZ: Mutex<Kept<u32>> = Mutex::new(Kept::new());

@@ -7,7 +7,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
-import '../../../../common.dart' show connect, gFFI, isMacOS;
+import '../../../../common.dart' show gFFI, isMacOS;
 import '../../../components/sense_version_chip.dart' show senseAppVersion;
 import '../../../diag_log.dart';
 import '../../../sense.dart';
@@ -24,6 +24,7 @@ import '../settings/sense_settings_page.dart';
 import '../update/sense_update_model.dart' show SenseUpdateStatus;
 import '../update/sense_update_view.dart' show SenseUpdateWatch;
 import 'account_box.dart';
+import '../../unconfigured/sense_role_wait.dart' show SenseRoleWaitWatch, senseStripWithWait;
 import 'nav_dots.dart';
 import '../../../../desktop/pages/desktop_tab_page.dart' show DesktopTabPage;
 import '../../../router.dart' show senseAboutRequest, senseRoleChangeReopen;
@@ -148,7 +149,11 @@ class _SenseControllerShellState extends State<SenseControllerShell> with Widget
         final signedIn = email.isNotEmpty;
         final count = gFFI.groupModel.peers.map((p) => p.id).toSet().length;
         if (!signedIn && _nav != SenseControllerNav.computers) _nav = SenseControllerNav.computers;
-        return SenseUpdateWatch(
+        // Sürüm 14 (GUV-Ç K-1, G2): why connections wait (grants expired, no permission, the
+        // Host side of "both" without the panel's envelope). Signed out, the sign-in page says it.
+        return SenseRoleWaitWatch(
+          hide: const {'signed_out'},
+          builder: (context, wait) => SenseUpdateWatch(
           onStatus: _onUpdateStatus,
           builder: (context, strip) => SenseControllerShellView(
             role: widget.role,
@@ -163,25 +168,24 @@ class _SenseControllerShellState extends State<SenseControllerShell> with Widget
             version: senseAppVersion(),
             // macOS: a permission the role needs and is missing (Mac M7).
             strip: !signedIn
-                ? null
-                : (isMacOS
-                    ? Column(mainAxisSize: MainAxisSize.min, children: [
-                        SenseMacPermissionCard(role: widget.role),
-                        if (strip != null) strip,
-                      ])
-                    : strip),
+                ? wait
+                : senseStripWithWait(
+                    isMacOS
+                        ? Column(mainAxisSize: MainAxisSize.min, children: [
+                            SenseMacPermissionCard(role: widget.role),
+                            if (strip != null) strip,
+                          ])
+                        : strip,
+                    wait),
 
             onSignOut: () => widget.accountBackend.signOut(),
             openConnections: widget.accountBackend.openConnections,
             child: signedIn
                 ? _page(email)
-                : _scroll(SenseLoginPage(
-                    controller: _login,
-                    onConnect: (id) => connect(context, id),
-                    onConnectRelay: (id) => connect(context, id, forceRelay: true),
-                  )),
+                // K-1 (Sürüm 14): signed out = sign in only, no connecting by ID.
+                : _scroll(SenseLoginPage(controller: _login)),
           ),
-        );
+        ));
       });
 }
 

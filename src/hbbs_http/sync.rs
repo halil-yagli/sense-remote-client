@@ -20,6 +20,34 @@ const UPLOAD_SYSINFO_TIMEOUT: Duration = Duration::from_secs(120);
 const TIME_CONN: Duration = Duration::from_secs(3);
 // Sense Remote (wave 3, panel A7): local option holding the signed report's `ts` reservation.
 const SENSE_REPORT_TS: &str = "sense-report-ts";
+// Sense Remote (Sürüm 14, #188): retry waits after failed heartbeats in a row (3, 6, 12, then 15 s;
+// after `HB_SLOW_AFTER` failures, about 2.5 minutes without the panel, every 60 s). A network
+// change seen meanwhile sends one at once (`NETWORK_CHECK_INTERVAL_OFFLINE`).
+const HB_RETRY: [Duration; 3] = [
+    Duration::from_secs(3),
+    Duration::from_secs(6),
+    Duration::from_secs(12),
+];
+const HB_SLOW_AFTER: u32 = 12;
+const HB_SLOW: Duration = Duration::from_secs(60);
+// Sense Remote (Sürüm 14, #188, KN-1): the `sense` part of a heartbeat (role, health taken from
+// the background measurement, registry reads) is waited for at most this long; then the heartbeat
+// goes without it (the panel still sees the computer online).
+const HB_SENSE_TIMEOUT: Duration = Duration::from_secs(2);
+// Sense Remote (Sürüm 14, #188): two ticks further apart than `TIME_CONN` plus this = the
+// computer slept (or the process was frozen): a heartbeat goes at once.
+const WAKE_GAP: Duration = Duration::from_secs(10);
+// Sense Remote (Sürüm 14, #191, P4): how often the logged-in user name is compared (it decides
+// whether sysinfo goes again). On macOS reading it starts a child process (`ls -l /dev/console`).
+const USERNAME_CHECK: Duration = if cfg!(target_os = "macos") {
+    Duration::from_secs(10 * 60)
+} else {
+    Duration::from_secs(60)
+};
+// Sense Remote (Sürüm 14, #188): watchdog of the heartbeat loop.
+const WATCHDOG_CHECK: Duration = Duration::from_secs(15);
+const WATCHDOG_LOG_AFTER: Duration = Duration::from_secs(45);
+const WATCHDOG_RESTART_AFTER: Duration = Duration::from_secs(120);
 
 #[cfg(not(any(target_os = "ios")))]
 lazy_static::lazy_static! {
@@ -84,301 +112,648 @@ impl InfoUploaded {
     }
 }
 
+/// Sense Remote (Sürüm 14, #188): wait before the next heartbeat after `failures` failed ones in a
+/// row; `TIME_HEARTBEAT` after a good one.
+fn hb_wait(failures: u32) -> Duration {
+    match failures {
+        0 => TIME_HEARTBEAT,
+        n if n <= HB_RETRY.len() as u32 => HB_RETRY[n as usize - 1],
+        n if n < HB_SLOW_AFTER => TIME_HEARTBEAT,
+        _ => HB_SLOW,
+    }
+}
+
+/// Sense Remote (Sürüm 14, #188): whether a heartbeat goes at this tick. `forced` = a trigger
+/// (start, network change, wake, connection opened / closed, "Denetle"). With a session open and
+/// the last heartbeat good, every tick (upstream: the panel's disconnect order arrives fast).
+fn hb_due(
+    last_try: Option<Instant>,
+    failures: u32,
+    with_conns: bool,
+    forced: bool,
+    now: Instant,
+) -> bool {
+    if forced {
+        return true;
+    }
+    let Some(last) = last_try else {
+        return true;
+    };
+    let wait = if with_conns && failures == 0 {
+        Duration::ZERO
+    } else {
+        hb_wait(failures)
+    };
+    now.saturating_duration_since(last) >= wait
+}
+
+/// Sense Remote (Sürüm 14, #188): seconds the computer slept between two ticks, when the gap on
+/// the wall clock or on the monotonic clock (one of them stops while asleep, depending on the
+/// system) is longer than a tick plus `WAKE_GAP`.
+fn slept_secs(wall_gap_s: i64, mono_gap: Duration) -> Option<u64> {
+    let gap = (wall_gap_s.max(0) as u64).max(mono_gap.as_secs());
+    (gap > (TIME_CONN + WAKE_GAP).as_secs()).then_some(gap)
+}
+
+/// Sense Remote (Sürüm 14, #188): only the first success of the process, a recovery after
+/// failures, and the first failures of a run (then every tenth) go into the event record.
+fn hb_fail_recorded(failures: u32) -> bool {
+    failures <= 4 || failures % 10 == 0
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum WatchdogVerdict {
+    Fine,
+    /// The watchdog itself was not running for a while (sleep): wait for the loop's next tick.
+    Asleep,
+    Log,
+    Restart,
+}
+
+/// Sense Remote (Sürüm 14, #188): what the watchdog does when the loop has made no progress for
+/// `silent` and the watchdog's own checks were `own_gap` apart.
+fn watchdog_verdict(silent: Duration, own_gap: Duration) -> WatchdogVerdict {
+    if own_gap > WATCHDOG_CHECK + WAKE_GAP {
+        WatchdogVerdict::Asleep
+    } else if silent >= WATCHDOG_RESTART_AFTER {
+        WatchdogVerdict::Restart
+    } else if silent >= WATCHDOG_LOG_AFTER {
+        WatchdogVerdict::Log
+    } else {
+        WatchdogVerdict::Fine
+    }
+}
+
+// Sense Remote (Sürüm 14, #188): last progress of the heartbeat loop (start of a tick and the end
+// of every slow step), read by the watchdog.
+static LOOP_BEAT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+fn loop_beat() {
+    *LOOP_BEAT.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
+}
+
+/// Sense Remote (Sürüm 14, #188): a thread that watches the heartbeat loop. Silent for 45 s: one
+/// log line and `hb/watchdog`; for 120 s without an open session: the `--server` process exits
+/// with the code that makes the service (Windows) / launchd (macOS) start it again, as after a
+/// role change. With a session open it only logs (the session matters more than the panel).
 #[cfg(not(any(target_os = "ios")))]
-#[tokio::main(flavor = "current_thread")]
-async fn start_hbbs_sync_async() {
-    let mut interval = crate::rustdesk_interval(tokio::time::interval_at(
-        Instant::now() + TIME_CONN,
-        TIME_CONN,
-    ));
-    let mut last_sent: Option<Instant> = None;
-    let mut info_uploaded = InfoUploaded::default();
-    let mut sysinfo_ver = "".to_owned();
-    // Sense Remote: envelope state reported in every heartbeat (`sense.envelope_error`, ...).
-    let mut sense_report = crate::sense::envelope_apply::Report::default();
-    // Sense Remote (update plan 2026-11-21, §3.6): the updater starts with the heartbeat loop
-    // (U0: nothing starts yet).
-    crate::sense::update::on_server_start();
-    // Sense Remote (wave 3, K-R2-3): `ts` of the last signed report, kept strictly increasing.
-    let mut sense_report_ts: Option<i64> = None;
-    // Panel A7: stored upper bound of every `ts` sent, so `ts` also increases across restarts.
-    let mut sense_report_reserved =
-        crate::sense::report_sig::parse_reservation(&LocalConfig::get_option(SENSE_REPORT_TS));
-    loop {
-        tokio::select! {
-            _ = interval.tick() => {
-                let url = heartbeat_url();
-                let id = Config::get_id();
-                if url.is_empty() {
-                    *PRO.lock().unwrap() = false;
+fn start_watchdog() {
+    let spawned = std::thread::Builder::new()
+        .name("sense-hb-watchdog".to_owned())
+        .spawn(|| {
+            let mut last_check = std::time::Instant::now();
+            let mut last_wall = now_s();
+            let mut logged = false;
+            loop {
+                std::thread::sleep(WATCHDOG_CHECK);
+                let (now, wall) = (std::time::Instant::now(), now_s());
+                let own_gap = now
+                    .saturating_duration_since(last_check)
+                    .max(Duration::from_secs((wall - last_wall).max(0) as u64));
+                (last_check, last_wall) = (now, wall);
+                let Some(beat) = *LOOP_BEAT.lock().unwrap_or_else(|e| e.into_inner()) else {
                     continue;
-                }
-                if config::option2bool("stop-service", &Config::get_option("stop-service")) {
-                    continue;
-                }
-                let conns = Connection::alive_conns();
-                if info_uploaded.uploaded && (url != info_uploaded.url || id != info_uploaded.id) {
-                    info_uploaded.uploaded = false;
-                    *PRO.lock().unwrap() = false;
-                }
-                // For Windows:
-                // We can't skip uploading sysinfo when the username is empty, because the username may
-                // always be empty before login. We also need to upload the other sysinfo info.
-                //
-                // https://github.com/rustdesk/rustdesk/discussions/8031
-                // We still need to check the username after uploading sysinfo, because
-                // 1. The username may be empty when logining in, and it can be fetched after a while.
-                //    In this case, we need to upload sysinfo again.
-                // 2. The username may be changed after uploading sysinfo, and we need to upload sysinfo again.
-                //
-                // The Windows session will switch to the last user session before the restart,
-                // so it may be able to get the username before login.
-                // But strangely, sometimes we can get the username before login,
-                // we may not be able to get the username before login after the next restart.
-                // Sense Remote: changed adapters / IP addresses → upload sysinfo again, so the
-                // panel shows the current addresses (checked at most once a minute).
-                if info_uploaded.uploaded
-                    && crate::sense::report::network_check_due()
-                    && tokio::task::spawn_blocking(crate::sense::report::network_changed_since_sysinfo)
-                        .await
-                        .unwrap_or(false)
-                {
-                    info_uploaded.uploaded = false;
-                    log::info!("Sense Remote: network addresses changed, uploading sysinfo again");
-                }
-                let mut v = crate::get_sysinfo();
-                let sys_username = v["username"].as_str().unwrap_or_default().to_string();
-                // Though the username comparison is only necessary on Windows,
-                // we still keep the comparison on other platforms for consistency.
-                let need_upload = (!info_uploaded.uploaded || info_uploaded.username.as_ref() != Some(&sys_username)) &&
-                    info_uploaded.last_uploaded.map(|x| x.elapsed() >= UPLOAD_SYSINFO_TIMEOUT).unwrap_or(true);
-                if need_upload {
-                    v["version"] = json!(crate::VERSION);
-                    v["id"] = json!(id);
-                    v["uuid"] = json!(crate::encode64(hbb_common::get_uuid()));
-                    let ab_name = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_NAME);
-                    if !ab_name.is_empty() {
-                        v[keys::OPTION_PRESET_ADDRESS_BOOK_NAME] = json!(ab_name);
-                    }
-                    let ab_tag = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_TAG);
-                    if !ab_tag.is_empty() {
-                        v[keys::OPTION_PRESET_ADDRESS_BOOK_TAG] = json!(ab_tag);
-                    }
-                    let ab_alias = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_ALIAS);
-                    if !ab_alias.is_empty() {
-                        v[keys::OPTION_PRESET_ADDRESS_BOOK_ALIAS] = json!(ab_alias);
-                    }
-                    let ab_password = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_PASSWORD);
-                    if !ab_password.is_empty() {
-                        v[keys::OPTION_PRESET_ADDRESS_BOOK_PASSWORD] = json!(ab_password);
-                    }
-                    let ab_note = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_NOTE);
-                    if !ab_note.is_empty() {
-                        v[keys::OPTION_PRESET_ADDRESS_BOOK_NOTE] = json!(ab_note);
-                    }
-                    let username = get_builtin_option(keys::OPTION_PRESET_USERNAME);
-                    if !username.is_empty() {
-                        v[keys::OPTION_PRESET_USERNAME] = json!(username);
-                    }
-                    let strategy_name = get_builtin_option(keys::OPTION_PRESET_STRATEGY_NAME);
-                    if !strategy_name.is_empty() {
-                        v[keys::OPTION_PRESET_STRATEGY_NAME] = json!(strategy_name);
-                    }
-                    let device_group_name = get_builtin_option(keys::OPTION_PRESET_DEVICE_GROUP_NAME);
-                    if !device_group_name.is_empty() {
-                        v[keys::OPTION_PRESET_DEVICE_GROUP_NAME] = json!(device_group_name);
-                    }
-                    let device_username = Config::get_option(keys::OPTION_PRESET_DEVICE_USERNAME);
-                    if !device_username.is_empty() {
-                        v["username"] = json!(device_username);
-                    }
-                    let device_name = Config::get_option(keys::OPTION_PRESET_DEVICE_NAME);
-                    if !device_name.is_empty() {
-                        v["hostname"] = json!(device_name);
-                    }
-                    let note = Config::get_option(keys::OPTION_PRESET_NOTE);
-                    if !note.is_empty() {
-                        v[keys::OPTION_PRESET_NOTE] = json!(note);
-                    }
-                    // Sense Remote: role, Sense version, platform, displays, network addresses.
-                    // Measuring blocks (DXGI, adapters), so off the async loop.
-                    if let Ok(Some(mut sense)) = tokio::task::spawn_blocking(crate::sense::report::sysinfo_ext).await {
-                        // Sense Remote (security review S4-4): signed with the device key when
-                        // the panel asks for it (inventory and addresses only from this computer).
-                        if crate::sense::report_sig::panel_signed_ingest() {
-                            sense_sign_sysinfo(
-                                &mut sense,
-                                &id,
-                                &mut sense_report_ts,
-                                &mut sense_report_reserved,
-                                sense_report.server_offset_s,
+                };
+                let silent = now.saturating_duration_since(beat);
+                match watchdog_verdict(silent, own_gap) {
+                    WatchdogVerdict::Fine => logged = false,
+                    WatchdogVerdict::Asleep => {}
+                    WatchdogVerdict::Log => {
+                        if !logged {
+                            logged = true;
+                            log::warn!(
+                                "Sense Remote: heartbeat_dongu_takildi bosluk_sn={}",
+                                silent.as_secs()
                             );
-                        }
-                        v["sense"] = sense;
-                    }
-                    let v = v.to_string();
-                    let mut hash = "".to_owned();
-                    if crate::is_public(&url) {
-                        use sha2::{Digest, Sha256};
-                        let mut hasher = Sha256::new();
-                        hasher.update(url.as_bytes());
-                        hasher.update(&v.as_bytes());
-                        let res = hasher.finalize();
-                        hash = hbb_common::base64::encode(&res[..]);
-                        let old_hash = config::Status::get("sysinfo_hash");
-                        let ver = config::Status::get("sysinfo_ver"); // sysinfo_ver is the version of sysinfo on server's side
-                        if hash == old_hash {
-                            // When the api doesn't exist, Ok("") will be returned in test.
-                            let samever = match crate::post_request(url.replace("heartbeat", "sysinfo_ver"), "".to_owned(), "").await {
-                                Ok(x)  => {
-                                    sysinfo_ver = x.clone();
-                                    *PRO.lock().unwrap() = true;
-                                    x == ver
-                                }
-                                _ => {
-                                    false // to make sure Pro can be assigned in below post for old
-                                            // hbbs pro not supporting sysinfo_ver, use false for ensuring
-                                }
-                            };
-                            if samever {
-                                info_uploaded = InfoUploaded::uploaded(url.clone(), id.clone(), sys_username);
-                                log::info!("sysinfo not changed, skip upload");
-                                continue;
-                            }
+                            crate::sense::diag::kinds::hb_watchdog(silent.as_secs());
                         }
                     }
-                    match crate::post_request(url.replace("heartbeat", "sysinfo"), v, "").await {
-                        Ok(x)  => {
-                            if x == "SYSINFO_UPDATED" {
-                                info_uploaded = InfoUploaded::uploaded(url.clone(), id.clone(), sys_username);
-                                log::info!("sysinfo updated");
-                                if !hash.is_empty() {
-                                    config::Status::set("sysinfo_hash", hash);
-                                    config::Status::set("sysinfo_ver", sysinfo_ver.clone());
-                                }
-                                *PRO.lock().unwrap() = true;
-                            } else if x == "ID_NOT_FOUND" {
-                                info_uploaded.last_uploaded = None; // next heartbeat will upload sysinfo again
-                            } else {
-                                info_uploaded.last_uploaded = Some(Instant::now());
-                            }
+                    WatchdogVerdict::Restart => {
+                        if !Connection::alive_conns().is_empty() || !crate::is_server() {
+                            continue;
                         }
-                        _ => {
-                            info_uploaded.last_uploaded = Some(Instant::now());
-                        }
-                    }
-                }
-                // Sense Remote (#134): "Denetle" in the app asks the panel at once.
-                let sense_check_now = crate::sense::update::take_check_now();
-                if conns.is_empty() && !sense_check_now && last_sent.map(|x| x.elapsed() < TIME_HEARTBEAT).unwrap_or(false) {
-                    continue;
-                }
-                last_sent = Some(Instant::now());
-                let mut v = Value::default();
-                v["id"] = json!(id);
-                v["uuid"] = json!(crate::encode64(hbb_common::get_uuid()));
-                v["ver"] = json!(hbb_common::get_version_number(crate::VERSION));
-                if !conns.is_empty() {
-                    v["conns"] = json!(conns);
-                }
-                let modified_at = LocalConfig::get_option("strategy_timestamp").parse::<i64>().unwrap_or(0);
-                v["modified_at"] = json!(modified_at);
-                // Sense Remote: `sense` = role, version, displays hash, health (once a minute),
-                // plus the envelope state (applied_seq, envelope_error, clock_skew_s). Not sent
-                // without an installed role.
-                // G2-5: `applied_seq` is left out when the stored seq cannot be read.
-                // Sense Remote (O8): with a session open, health every 8 s (health_v2 panels).
-                crate::sense::health_v2::set_connected(!conns.is_empty());
-                if let Ok(Some((mut sense, applied_seq))) = tokio::task::spawn_blocking(|| {
-                    crate::sense::report::heartbeat_base()
-                        .map(|sense| (sense, sense_stored_seq().ok()))
-                })
-                .await
-                {
-                    sense_report.extend(&mut sense, applied_seq);
-                    // Sense Remote (wave 3, K-R2-3 / G2-1): signed with the device key, last.
-                    // Sense Remote (S4-4): report v2 (health and connection count signed too)
-                    // when the panel asks for it.
-                    sense_sign_report(
-                        &mut sense,
-                        &id,
-                        &mut sense_report_ts,
-                        &mut sense_report_reserved,
-                        sense_report.server_offset_s,
-                        conns.len(),
-                    );
-                    // Sense Remote (update plan 2026-11-21, §3.5): `sense.update`, display only
-                    // and outside the signed report, so it is added after signing.
-                    crate::sense::update::extend_heartbeat(&mut sense);
-                    // Sense Remote (W16): wake orders carried out lately (`wol_done`), also
-                    // outside the signed report.
-                    crate::sense::wol::extend_heartbeat(&mut sense);
-                    // Sense Remote (permanent password plan §3.5): `sense.access`, likewise
-                    // outside the signed report (the ack signs itself); left out while `None`.
-                    crate::sense::password::status::extend_heartbeat(&mut sense);
-                    // Sense Remote (D3c, H1): `sense.loc_rev`, likewise unsigned.
-                    crate::sense::identity_set::extend_heartbeat(&mut sense);
-                    // Sense Remote (karar #93): `sense.id_rev`, the panel edit applied here; only
-                    // for a panel that announces `name_push`.
-                    crate::sense::identity_set::extend_heartbeat_rev(&mut sense);
-                    // Sense Remote (Sürüm 11, SRV): `sense.srv` (the stored server list) and
-                    // `sense.relay_rtt` (relay measurements), likewise unsigned.
-                    crate::sense::server_list::extend_heartbeat(&mut sense);
-                    crate::sense::server_select::extend_heartbeat(&mut sense);
-                    crate::sense::server_select::tick();
-                    v["sense"] = sense;
-                }
-                let response = crate::post_request(url.clone(), v.to_string(), "").await;
-                if let Err(err) = &response {
-                    hbb_common::throttled_log!(API_LOG_INTERVAL, warn, "Heartbeat failed: {err:?}");
-                }
-                // Sense Remote (D3c, H1): panel reachability and the Host's location list
-                // (`sense_locations`) for the Host window.
-                crate::sense::identity_set::on_heartbeat_answer(response.as_deref().ok());
-                // Sense Remote (karar #93): a name / location edited in the panel is applied to
-                // this Host (only when the panel announces `name_push`).
-                crate::sense::identity_set::apply_pushed(response.as_deref().ok()).await;
-                // Sense Remote: only `sysinfo`, signed `sense_envelopes` and `sense_server_time`
-                // are acted on. The unsigned upstream `strategy`, `disconnect` and `modified_at`
-                // are never applied (anyone answering in the panel's name could set them).
-                if let Ok(s) = response {
-                    if let Some(answer) = crate::sense::envelope_apply::parse_answer(&s) {
-                        if answer.sysinfo {
-                            info_uploaded.uploaded = false;
-                            config::Status::set("sysinfo_hash", "".to_owned());
-                            log::info!("sysinfo required to forcely update");
-                        }
-                        if !answer.ignored.is_empty() {
-                            hbb_common::throttled_log!(
-                                API_LOG_INTERVAL,
-                                warn,
-                                "Sense Remote: heartbeat answer keys not applied: {:?}",
-                                answer.ignored
-                            );
-                        }
-                        // Sense Remote (S6): detailed health data only for a panel that takes it.
-                        crate::sense::health_v2::set_panel_caps(answer.panel_caps.as_deref());
-                        // Sense Remote (S4-4): signed report v2 and sysinfo only for a panel that
-                        // checks them.
-                        crate::sense::report_sig::set_panel_caps(answer.panel_caps.as_deref());
-                        // Sense Remote (karar #84): logs go to the panel when it takes them, and
-                        // when it asks for them.
-                        crate::sense::log_upload::on_answer(
-                            answer.panel_caps.as_deref(),
-                            answer.log_request,
+                        log::error!(
+                            "Sense Remote: heartbeat loop silent for {} s, restarting the server",
+                            silent.as_secs()
                         );
-                        sense_report.server_time(answer.server_time, now_s());
-                        sense_handle_envelopes(&answer.envelopes, &id, &mut sense_report).await;
-                        // Sense Remote (update plan 2026-11-21, §3.4): hint, release notice and
-                        // order go to the updater, which verifies them itself.
-                        crate::sense::update::on_answer(answer.update).await;
-                        // Sense Remote (Sürüm 9, R1): signed wake order for a computer on this LAN.
-                        crate::sense::wol::on_answer(&s);
-                        // Sense Remote (Sürüm 11, SRV): the signed server list, verified there.
-                        crate::sense::server_list::on_answer(&s);
+                        crate::sense::diag::kinds::hb_watchdog(silent.as_secs());
+                        // Let the event writer flush its line first.
+                        std::thread::sleep(Duration::from_secs(1));
+                        std::process::exit(crate::sense::envelope_apply::restart_exit_code(cfg!(
+                            target_os = "macos"
+                        )));
                     }
                 }
             }
+        });
+    if let Err(err) = spawned {
+        log::error!("Sense Remote: heartbeat watchdog could not start: {err}");
+    }
+}
+
+// Sense Remote (Sürüm 14, #188, KN-1): one `heartbeat_base` at a time; a hanging one is never
+// waited for twice.
+static SENSE_BASE_RUNNING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+struct SenseBaseGuard;
+
+impl Drop for SenseBaseGuard {
+    fn drop(&mut self) {
+        SENSE_BASE_RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Sense Remote (Sürüm 14, #188, KN-1): `heartbeat["sense"]` and the stored seq, waited for at
+/// most `HB_SENSE_TIMEOUT`; `None` (heartbeat without `sense`) on a time-out or while an earlier
+/// one still runs.
+#[cfg(not(any(target_os = "ios")))]
+async fn sense_heartbeat_base() -> Option<(Value, Option<u64>)> {
+    use std::sync::atomic::Ordering;
+    if SENSE_BASE_RUNNING.swap(true, Ordering::SeqCst) {
+        hbb_common::throttled_log!(
+            API_LOG_INTERVAL,
+            warn,
+            "Sense Remote: heartbeat sense part still running, heartbeat goes without it"
+        );
+        return None;
+    }
+    let task = tokio::task::spawn_blocking(|| {
+        let _guard = SenseBaseGuard;
+        crate::sense::report::heartbeat_base().map(|sense| (sense, sense_stored_seq().ok()))
+    });
+    match tokio::time::timeout(HB_SENSE_TIMEOUT, task).await {
+        Ok(Ok(base)) => base,
+        Ok(Err(_)) => None,
+        Err(_) => {
+            log::warn!(
+                "Sense Remote: heartbeat sense part took over {} s, heartbeat goes without it",
+                HB_SENSE_TIMEOUT.as_secs()
+            );
+            None
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "ios")))]
+#[tokio::main(flavor = "current_thread")]
+async fn start_hbbs_sync_async() {
+    // Sense Remote (Sürüm 14, #188): the first tick at once (was 3 s after the start).
+    let mut interval =
+        crate::rustdesk_interval(tokio::time::interval_at(Instant::now(), TIME_CONN));
+    // Sense Remote (Sürüm 14, #191, P3): POST requests of this loop keep their connection.
+    crate::common::sense_share_http_clients_on_this_thread();
+    let process_start = Instant::now();
+    // Sense Remote (update plan 2026-11-21, §3.6): the updater starts with the heartbeat loop
+    // (U0: nothing starts yet).
+    crate::sense::update::on_server_start();
+    let mut st = SyncState {
+        last_try: None,
+        failures: 0,
+        first_success: true,
+        health_sent_once: false,
+        trigger: Some("baslangic"),
+        last_conn_count: 0,
+        username_checked: None,
+        info_uploaded: InfoUploaded::default(),
+        sysinfo_ver: "".to_owned(),
+        sense_report: crate::sense::envelope_apply::Report::default(),
+        sense_report_ts: None,
+        sense_report_reserved: crate::sense::report_sig::parse_reservation(
+            &LocalConfig::get_option(SENSE_REPORT_TS),
+        ),
+    };
+    let mut last_tick_end: Option<(Instant, i64)> = None;
+    loop_beat();
+    start_watchdog();
+    loop {
+        tokio::select! {
+            _ = interval.tick() => {
+                loop_beat();
+                // Sense Remote (Sürüm 14, #188): a long gap since the last tick = woke from sleep.
+                if let Some((end, end_wall)) = last_tick_end {
+                    if let Some(secs) = slept_secs(now_s() - end_wall, end.elapsed()) {
+                        log::info!("Sense Remote: sistem.uyandi uyku_sn={secs}");
+                        st.trigger = st.trigger.or(Some("uyandi"));
+                        // Start the retries from the short wait again.
+                        st.failures = 0;
+                    }
+                }
+                sense_tick(&mut st, process_start).await;
+                last_tick_end = Some((Instant::now(), now_s()));
+            }
+        }
+    }
+}
+
+/// Sense Remote (Sürüm 14, #188): the loop's state between ticks.
+#[cfg(not(any(target_os = "ios")))]
+struct SyncState {
+    last_try: Option<Instant>,
+    failures: u32,
+    first_success: bool,
+    health_sent_once: bool,
+    trigger: Option<&'static str>,
+    last_conn_count: usize,
+    username_checked: Option<Instant>,
+    info_uploaded: InfoUploaded,
+    sysinfo_ver: String,
+    // Sense Remote: envelope state reported in every heartbeat (`sense.envelope_error`, ...).
+    sense_report: crate::sense::envelope_apply::Report,
+    // Sense Remote (wave 3, K-R2-3): `ts` of the last signed report, kept strictly increasing.
+    sense_report_ts: Option<i64>,
+    // Panel A7: stored upper bound of every `ts` sent, so `ts` also increases across restarts.
+    sense_report_reserved: Option<i64>,
+}
+
+/// One tick of the sync loop. Sense Remote (Sürüm 14, #188): the heartbeat first (sysinfo after
+/// it, and only while the panel answers), so a slow sysinfo never delays "online".
+#[cfg(not(any(target_os = "ios")))]
+async fn sense_tick(st: &mut SyncState, process_start: Instant) {
+    let url = heartbeat_url();
+    let id = Config::get_id();
+    if url.is_empty() {
+        *PRO.lock().unwrap() = false;
+        return;
+    }
+    if config::option2bool("stop-service", &Config::get_option("stop-service")) {
+        return;
+    }
+    let conns = Connection::alive_conns();
+    if st.info_uploaded.uploaded && (url != st.info_uploaded.url || id != st.info_uploaded.id) {
+        st.info_uploaded.uploaded = false;
+        *PRO.lock().unwrap() = false;
+    }
+    // Sense Remote (Sürüm 14, #188, P8): a connection opened or closed -> heartbeat at once
+    // ("Meşgul" shows without waiting).
+    if conns.len() != st.last_conn_count {
+        st.last_conn_count = conns.len();
+        st.trigger = st.trigger.or(Some("baglanti"));
+    }
+    // Sense Remote (Sürüm 14, #188): while the panel does not answer, a changed adapter list
+    // (cable back, Wi-Fi back) sends a heartbeat at once instead of after the retry wait.
+    if st.failures > 0
+        && crate::sense::report::network_quick_check_due()
+        && tokio::task::spawn_blocking(crate::sense::report::network_moved)
+            .await
+            .unwrap_or(false)
+    {
+        st.trigger = st.trigger.or(Some("ag_degisti"));
+        st.failures = 0;
+    }
+    // Sense Remote (#134): "Denetle" in the app asks the panel at once.
+    if crate::sense::update::take_check_now() {
+        st.trigger = st.trigger.or(Some("denetle"));
+    }
+    // Sense Remote (Sürüm 14): a finished health measurement goes at the next tick while someone
+    // looks in the panel, and the first one of the process (instead of 15 s later).
+    let health_push = crate::sense::report::health_waiting()
+        && (crate::sense::health_v2::live() || !st.health_sent_once);
+    // Never while the panel does not answer (the retry wait holds then).
+    let forced = st.trigger.is_some() || (health_push && st.failures == 0);
+    if hb_due(st.last_try, st.failures, !conns.is_empty(), forced, Instant::now()) {
+        if let Some(reason) = st.trigger.take() {
+            log::info!("Sense Remote: panel.heartbeat_tetik neden={reason}");
+        }
+        sense_heartbeat(st, &url, &id, &conns, process_start).await;
+        loop_beat();
+    }
+    // Sense Remote (Sürüm 14, #188): sysinfo only while the panel answers heartbeats (a sysinfo
+    // that waits for its time-out would only hold the next heartbeat back).
+    if st.failures == 0 && st.last_try.is_some() {
+        sense_sysinfo(st, &url, &id).await;
+        loop_beat();
+    }
+}
+
+/// The heartbeat of one tick, with its answer handled.
+#[cfg(not(any(target_os = "ios")))]
+async fn sense_heartbeat(
+    st: &mut SyncState,
+    url: &str,
+    id: &str,
+    conns: &[i32],
+    process_start: Instant,
+) {
+    st.last_try = Some(Instant::now());
+    let mut v = Value::default();
+    v["id"] = json!(id);
+    v["uuid"] = json!(crate::encode64(hbb_common::get_uuid()));
+    v["ver"] = json!(hbb_common::get_version_number(crate::VERSION));
+    if !conns.is_empty() {
+        v["conns"] = json!(conns);
+    }
+    let modified_at = LocalConfig::get_option("strategy_timestamp").parse::<i64>().unwrap_or(0);
+    v["modified_at"] = json!(modified_at);
+    // Sense Remote: `sense` = role, version, displays hash, health (when a background
+    // measurement finished), plus the envelope state (applied_seq, envelope_error, clock_skew_s).
+    // Not sent without an installed role.
+    // G2-5: `applied_seq` is left out when the stored seq cannot be read.
+    // Sense Remote (O8; Sürüm 14, #191): the health pace follows the session and the panel.
+    crate::sense::health_v2::set_connected(!conns.is_empty());
+    if let Some((mut sense, applied_seq)) = sense_heartbeat_base().await {
+        if sense.get("health").is_some() {
+            st.health_sent_once = true;
+        }
+        st.sense_report.extend(&mut sense, applied_seq);
+        // Sense Remote (wave 3, K-R2-3 / G2-1): signed with the device key, last.
+        // Sense Remote (S4-4): report v2 (health and connection count signed too)
+        // when the panel asks for it.
+        sense_sign_report(
+            &mut sense,
+            id,
+            &mut st.sense_report_ts,
+            &mut st.sense_report_reserved,
+            st.sense_report.server_offset_s,
+            conns.len(),
+        );
+        // Sense Remote (update plan 2026-11-21, §3.5): `sense.update`, display only
+        // and outside the signed report, so it is added after signing.
+        crate::sense::update::extend_heartbeat(&mut sense);
+        // Sense Remote (W16): wake orders carried out lately (`wol_done`), also
+        // outside the signed report.
+        crate::sense::wol::extend_heartbeat(&mut sense);
+        // Sense Remote (permanent password plan §3.5): `sense.access`, likewise
+        // outside the signed report (the ack signs itself); left out while `None`.
+        crate::sense::password::status::extend_heartbeat(&mut sense);
+        // Sense Remote (D3c, H1): `sense.loc_rev`, likewise unsigned.
+        crate::sense::identity_set::extend_heartbeat(&mut sense);
+        // Sense Remote (karar #93): `sense.id_rev`, the panel edit applied here; only
+        // for a panel that announces `name_push`.
+        crate::sense::identity_set::extend_heartbeat_rev(&mut sense);
+        // Sense Remote (Sürüm 11, SRV): `sense.srv` (the stored server list) and
+        // `sense.relay_rtt` (relay measurements), likewise unsigned.
+        crate::sense::server_list::extend_heartbeat(&mut sense);
+        crate::sense::server_select::extend_heartbeat(&mut sense);
+        crate::sense::server_select::tick();
+        v["sense"] = sense;
+    }
+    let sent = std::time::Instant::now();
+    // Sense Remote (Sürüm 14, #188): with the status, so a 5xx counts as a failure (fast retry);
+    // a 4xx means the panel answered.
+    let response = match crate::common::post_request_with_status(url.to_owned(), v.to_string(), "")
+        .await
+    {
+        Ok((status, _)) if status >= 500 => Err(format!("http {status}")),
+        Ok((_, body)) => Ok(body),
+        Err(err) => Err(format!("{err:?}")),
+    };
+    let ms = sent.elapsed().as_millis() as u64;
+    match &response {
+        Ok(_) => {
+            if st.failures > 0 || st.first_success {
+                crate::sense::diag::kinds::hb_sent(ms, st.failures + 1);
+            }
+            if st.first_success {
+                log::info!(
+                    "Sense Remote: panel.heartbeat sonuc=ok ilk_basari_ms={} ms={ms}",
+                    process_start.elapsed().as_millis()
+                );
+            } else if st.failures > 0 {
+                log::info!(
+                    "Sense Remote: panel.heartbeat sonuc=ok ardisik_hata={} ms={ms}",
+                    st.failures
+                );
+            }
+            st.first_success = false;
+            st.failures = 0;
+        }
+        Err(err) => {
+            st.failures = st.failures.saturating_add(1);
+            let next = hb_wait(st.failures).as_secs();
+            if hb_fail_recorded(st.failures) {
+                let kind = if err.contains("imed out") || err.contains("Timeout") {
+                    "zaman_asimi"
+                } else if err.starts_with("http ") {
+                    "sunucu"
+                } else {
+                    "baglanti"
+                };
+                crate::sense::diag::kinds::hb_fail(st.failures, kind, next);
+            }
+            hbb_common::throttled_log!(
+                API_LOG_INTERVAL,
+                warn,
+                "Heartbeat failed ({} in a row, next in {next} s): {err}",
+                st.failures
+            );
+        }
+    }
+    let response = response.ok();
+    // Sense Remote (D3c, H1): panel reachability and the Host's location list
+    // (`sense_locations`) for the Host window.
+    crate::sense::identity_set::on_heartbeat_answer(response.as_deref());
+    // Sense Remote (karar #93): a name / location edited in the panel is applied to
+    // this Host (only when the panel announces `name_push`).
+    crate::sense::identity_set::apply_pushed(response.as_deref()).await;
+    // Sense Remote: only `sysinfo`, signed `sense_envelopes` and `sense_server_time`
+    // are acted on. The unsigned upstream `strategy`, `disconnect` and `modified_at`
+    // are never applied (anyone answering in the panel's name could set them).
+    if let Some(s) = response {
+        if let Some(answer) = crate::sense::envelope_apply::parse_answer(&s) {
+            if answer.sysinfo {
+                st.info_uploaded.uploaded = false;
+                config::Status::set("sysinfo_hash", "".to_owned());
+                log::info!("sysinfo required to forcely update");
+            }
+            if !answer.ignored.is_empty() {
+                hbb_common::throttled_log!(
+                    API_LOG_INTERVAL,
+                    warn,
+                    "Sense Remote: heartbeat answer keys not applied: {:?}",
+                    answer.ignored
+                );
+            }
+            // Sense Remote (S6): detailed health data only for a panel that takes it.
+            // Sürüm 14 (#191): also whether someone looks at this computer in the panel.
+            crate::sense::health_v2::set_panel_caps(answer.panel_caps.as_deref());
+            // Sense Remote (S4-4): signed report v2 and sysinfo only for a panel that
+            // checks them.
+            crate::sense::report_sig::set_panel_caps(answer.panel_caps.as_deref());
+            // Sense Remote (karar #84): logs go to the panel when it takes them, and
+            // when it asks for them.
+            crate::sense::log_upload::on_answer(answer.panel_caps.as_deref(), answer.log_request);
+            st.sense_report.server_time(answer.server_time, now_s());
+            sense_handle_envelopes(&answer.envelopes, id, &mut st.sense_report).await;
+            // Sense Remote (update plan 2026-11-21, §3.4): hint, release notice and
+            // order go to the updater, which verifies them itself.
+            crate::sense::update::on_answer(answer.update).await;
+            // Sense Remote (Sürüm 9, R1): signed wake order for a computer on this LAN.
+            crate::sense::wol::on_answer(&s);
+            // Sense Remote (Sürüm 11, SRV): the signed server list, verified there.
+            crate::sense::server_list::on_answer(&s);
+        }
+    }
+}
+
+/// Sysinfo of one tick, when it has to go (first time, changed addresses / inventory / user,
+/// panel asked). Sense Remote (Sürüm 14, #191, P4): `get_sysinfo` (CPU / memory refresh, user
+/// name; a child process on macOS) only when an upload may follow, no longer every 3 s.
+#[cfg(not(any(target_os = "ios")))]
+async fn sense_sysinfo(st: &mut SyncState, url: &str, id: &str) {
+    let info_uploaded = &mut st.info_uploaded;
+    // For Windows:
+    // We can't skip uploading sysinfo when the username is empty, because the username may
+    // always be empty before login. We also need to upload the other sysinfo info.
+    //
+    // https://github.com/rustdesk/rustdesk/discussions/8031
+    // We still need to check the username after uploading sysinfo, because
+    // 1. The username may be empty when logining in, and it can be fetched after a while.
+    //    In this case, we need to upload sysinfo again.
+    // 2. The username may be changed after uploading sysinfo, and we need to upload sysinfo again.
+    //
+    // The Windows session will switch to the last user session before the restart,
+    // so it may be able to get the username before login.
+    // But strangely, sometimes we can get the username before login,
+    // we may not be able to get the username before login after the next restart.
+    // Sense Remote: changed adapters / IP addresses → upload sysinfo again, so the
+    // panel shows the current addresses (checked at most once a minute).
+    if info_uploaded.uploaded
+        && crate::sense::report::network_check_due()
+        && tokio::task::spawn_blocking(crate::sense::report::network_changed_since_sysinfo)
+            .await
+            .unwrap_or(false)
+    {
+        info_uploaded.uploaded = false;
+        log::info!("Sense Remote: network addresses changed, uploading sysinfo again");
+    }
+    let upload_allowed = info_uploaded
+        .last_uploaded
+        .map(|x| x.elapsed() >= UPLOAD_SYSINFO_TIMEOUT)
+        .unwrap_or(true);
+    let username_due = st
+        .username_checked
+        .map_or(true, |t| t.elapsed() >= USERNAME_CHECK);
+    if !upload_allowed || (info_uploaded.uploaded && !username_due) {
+        return;
+    }
+    st.username_checked = Some(Instant::now());
+    let mut v = crate::get_sysinfo();
+    let sys_username = v["username"].as_str().unwrap_or_default().to_string();
+    // Though the username comparison is only necessary on Windows,
+    // we still keep the comparison on other platforms for consistency.
+    let need_upload =
+        !info_uploaded.uploaded || info_uploaded.username.as_ref() != Some(&sys_username);
+    if !need_upload {
+        return;
+    }
+    v["version"] = json!(crate::VERSION);
+    v["id"] = json!(id);
+    v["uuid"] = json!(crate::encode64(hbb_common::get_uuid()));
+    let ab_name = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_NAME);
+    if !ab_name.is_empty() {
+        v[keys::OPTION_PRESET_ADDRESS_BOOK_NAME] = json!(ab_name);
+    }
+    let ab_tag = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_TAG);
+    if !ab_tag.is_empty() {
+        v[keys::OPTION_PRESET_ADDRESS_BOOK_TAG] = json!(ab_tag);
+    }
+    let ab_alias = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_ALIAS);
+    if !ab_alias.is_empty() {
+        v[keys::OPTION_PRESET_ADDRESS_BOOK_ALIAS] = json!(ab_alias);
+    }
+    let ab_password = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_PASSWORD);
+    if !ab_password.is_empty() {
+        v[keys::OPTION_PRESET_ADDRESS_BOOK_PASSWORD] = json!(ab_password);
+    }
+    let ab_note = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_NOTE);
+    if !ab_note.is_empty() {
+        v[keys::OPTION_PRESET_ADDRESS_BOOK_NOTE] = json!(ab_note);
+    }
+    let username = get_builtin_option(keys::OPTION_PRESET_USERNAME);
+    if !username.is_empty() {
+        v[keys::OPTION_PRESET_USERNAME] = json!(username);
+    }
+    let strategy_name = get_builtin_option(keys::OPTION_PRESET_STRATEGY_NAME);
+    if !strategy_name.is_empty() {
+        v[keys::OPTION_PRESET_STRATEGY_NAME] = json!(strategy_name);
+    }
+    let device_group_name = get_builtin_option(keys::OPTION_PRESET_DEVICE_GROUP_NAME);
+    if !device_group_name.is_empty() {
+        v[keys::OPTION_PRESET_DEVICE_GROUP_NAME] = json!(device_group_name);
+    }
+    let device_username = Config::get_option(keys::OPTION_PRESET_DEVICE_USERNAME);
+    if !device_username.is_empty() {
+        v["username"] = json!(device_username);
+    }
+    let device_name = Config::get_option(keys::OPTION_PRESET_DEVICE_NAME);
+    if !device_name.is_empty() {
+        v["hostname"] = json!(device_name);
+    }
+    let note = Config::get_option(keys::OPTION_PRESET_NOTE);
+    if !note.is_empty() {
+        v[keys::OPTION_PRESET_NOTE] = json!(note);
+    }
+    // Sense Remote: role, Sense version, platform, displays, network addresses.
+    // Measuring blocks (DXGI, adapters), so off the async loop.
+    if let Ok(Some(mut sense)) =
+        tokio::task::spawn_blocking(crate::sense::report::sysinfo_ext).await
+    {
+        // Sense Remote (security review S4-4): signed with the device key when
+        // the panel asks for it (inventory and addresses only from this computer).
+        if crate::sense::report_sig::panel_signed_ingest() {
+            sense_sign_sysinfo(
+                &mut sense,
+                id,
+                &mut st.sense_report_ts,
+                &mut st.sense_report_reserved,
+                st.sense_report.server_offset_s,
+            );
+        }
+        v["sense"] = sense;
+    }
+    let v = v.to_string();
+    let mut hash = "".to_owned();
+    if crate::is_public(url) {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(url.as_bytes());
+        hasher.update(&v.as_bytes());
+        let res = hasher.finalize();
+        hash = hbb_common::base64::encode(&res[..]);
+        let old_hash = config::Status::get("sysinfo_hash");
+        let ver = config::Status::get("sysinfo_ver"); // sysinfo_ver is the version of sysinfo on server's side
+        if hash == old_hash {
+            // When the api doesn't exist, Ok("") will be returned in test.
+            let samever =
+                match crate::post_request(url.replace("heartbeat", "sysinfo_ver"), "".to_owned(), "")
+                    .await
+                {
+                    Ok(x) => {
+                        st.sysinfo_ver = x.clone();
+                        *PRO.lock().unwrap() = true;
+                        x == ver
+                    }
+                    _ => {
+                        false // to make sure Pro can be assigned in below post for old
+                              // hbbs pro not supporting sysinfo_ver, use false for ensuring
+                    }
+                };
+            if samever {
+                *info_uploaded = InfoUploaded::uploaded(url.to_owned(), id.to_owned(), sys_username);
+                log::info!("sysinfo not changed, skip upload");
+                return;
+            }
+        }
+    }
+    match crate::post_request(url.replace("heartbeat", "sysinfo"), v, "").await {
+        Ok(x) => {
+            if x == "SYSINFO_UPDATED" {
+                *info_uploaded = InfoUploaded::uploaded(url.to_owned(), id.to_owned(), sys_username);
+                log::info!("sysinfo updated");
+                if !hash.is_empty() {
+                    config::Status::set("sysinfo_hash", hash);
+                    config::Status::set("sysinfo_ver", st.sysinfo_ver.clone());
+                }
+                *PRO.lock().unwrap() = true;
+            } else if x == "ID_NOT_FOUND" {
+                info_uploaded.last_uploaded = None; // next heartbeat will upload sysinfo again
+            } else {
+                info_uploaded.last_uploaded = Some(Instant::now());
+            }
+        }
+        _ => {
+            info_uploaded.last_uploaded = Some(Instant::now());
         }
     }
 }
@@ -1200,6 +1575,84 @@ mod strategy_tests {
             let expected = options.clone();
             filter_config_options(&mut options);
             assert_eq!(options, expected);
+        }
+    }
+}
+
+// Sense Remote (Sürüm 14, #188): the heartbeat loop's timing rules.
+#[cfg(test)]
+mod heartbeat_timing_tests {
+    use super::*;
+
+    // After a failure the next try comes after 3, 6, 12, then 15 s (was a flat 15 s); a panel that
+    // stays away for long is asked every 60 s, never in a tight loop.
+    #[test]
+    fn failed_heartbeats_are_retried_soon_then_less_often() {
+        let waits: Vec<u64> = (0..=14).map(|n| hb_wait(n).as_secs()).collect();
+        assert_eq!(&waits[..5], &[15, 3, 6, 12, 15]);
+        assert!(waits[5..HB_SLOW_AFTER as usize].iter().all(|w| *w == 15));
+        assert!(waits[HB_SLOW_AFTER as usize..].iter().all(|w| *w == 60));
+        assert_eq!(hb_wait(u32::MAX), HB_SLOW);
+        // The first retries together stay well inside the 15 s target.
+        assert!(hb_wait(1) + hb_wait(2) <= Duration::from_secs(9));
+    }
+
+    #[test]
+    fn a_heartbeat_is_due_on_a_trigger_at_start_and_after_its_wait() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        // Process start: the first tick sends at once.
+        assert!(hb_due(None, 0, false, false, t0));
+        // Idle and good: every 15 s.
+        assert!(!hb_due(Some(t0), 0, false, false, at(14)));
+        assert!(hb_due(Some(t0), 0, false, false, at(15)));
+        // A trigger (wake, network back, connection, "Denetle") sends at once.
+        assert!(hb_due(Some(t0), 0, false, true, at(1)));
+        assert!(hb_due(Some(t0), 5, false, true, at(1)));
+        // Failed: 3 s later, not 15 (KN-2: `last_sent` was written on failure too).
+        assert!(!hb_due(Some(t0), 1, false, false, at(2)));
+        assert!(hb_due(Some(t0), 1, false, false, at(3)));
+        // Session open and good: every tick (upstream); failing: the retry wait holds.
+        assert!(hb_due(Some(t0), 0, true, false, t0));
+        assert!(!hb_due(Some(t0), 2, true, false, at(5)));
+        assert!(hb_due(Some(t0), 2, true, false, at(6)));
+    }
+
+    // A gap between two ticks on either clock (one of them stops while asleep) = woke up.
+    #[test]
+    fn sleep_is_seen_on_either_clock() {
+        assert_eq!(slept_secs(3, Duration::from_secs(3)), None);
+        assert_eq!(slept_secs(13, Duration::from_secs(3)), None);
+        assert_eq!(slept_secs(300, Duration::from_secs(3)), Some(300), "macOS: monotonic stops");
+        assert_eq!(slept_secs(3, Duration::from_secs(300)), Some(300), "monotonic keeps going");
+        assert_eq!(slept_secs(-3600, Duration::from_secs(3)), None, "clock set back");
+    }
+
+    #[test]
+    fn the_watchdog_logs_then_restarts_but_not_after_its_own_sleep() {
+        let s = Duration::from_secs;
+        assert_eq!(watchdog_verdict(s(10), s(15)), WatchdogVerdict::Fine);
+        assert_eq!(watchdog_verdict(s(45), s(15)), WatchdogVerdict::Log);
+        assert_eq!(watchdog_verdict(s(119), s(15)), WatchdogVerdict::Log);
+        assert_eq!(watchdog_verdict(s(120), s(15)), WatchdogVerdict::Restart);
+        // The watchdog itself slept (computer asleep): the loop gets its next tick first.
+        assert_eq!(watchdog_verdict(s(3600), s(3600)), WatchdogVerdict::Asleep);
+        // A legal slow step (post request with its fallbacks, 12 s each) is never restarted.
+        assert!(s(4 * 12) < WATCHDOG_RESTART_AFTER);
+    }
+
+    #[test]
+    fn only_some_failures_go_into_the_event_record() {
+        let recorded: Vec<u32> = (1..=40).filter(|n| hb_fail_recorded(*n)).collect();
+        assert_eq!(recorded, vec![1, 2, 3, 4, 10, 20, 30, 40]);
+    }
+
+    // #191 P4: the user name (a child process on macOS) is not read every 3 s any more.
+    #[test]
+    fn the_user_name_is_compared_rarely() {
+        assert!(USERNAME_CHECK >= Duration::from_secs(60));
+        if cfg!(target_os = "macos") {
+            assert!(USERNAME_CHECK >= Duration::from_secs(600));
         }
     }
 }

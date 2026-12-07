@@ -261,18 +261,9 @@ pub async fn create_tcp_connection(
         }
     }
 
-    #[cfg(target_os = "macos")]
-    {
-        use std::process::Command;
-        if let Ok(task) = Command::new("/usr/bin/caffeinate")
-            .arg("-u")
-            .arg("-t 5")
-            .spawn()
-        {
-            super::CHILD_PROCESS.lock().unwrap().push(task);
-        }
-        log::info!("wake up macos");
-    }
+    // Sense Remote (Sürüm 14, #193): the Mac screen is woken (`caffeinate -u`) only after the
+    // login was accepted (`Connection::send_logon_response_and_keep_alive`), not for every
+    // incoming try from someone who knows the ID.
     Connection::start(
         addr,
         stream,
@@ -754,6 +745,17 @@ pub async fn start_server(is_server: bool, no_server: bool) {
     });
 
     if is_server {
+        // Sense Remote (Sürüm 14, #190 B3 B5): a server inside an app window (portable copy,
+        // renamed file, Mac app opened from the disk image) runs only on an installed computer.
+        if !crate::is_server()
+            && !crate::sense::conn_policy::in_process_server_allowed(
+                &crate::sense::installed_role_state(),
+            )
+        {
+            log::warn!("Sense Remote: no Sense role installed, the in-app server stays off");
+            crate::sense::diag::kinds::sec_unconfigured("in_process_server");
+            return;
+        }
         #[cfg(windows)]
         if !crate::is_server() {
             if let Err(err) = start_gui_ipc().await {
@@ -813,8 +815,15 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         allow_err!(crate::trusted_devices::initialize());
         #[cfg(target_os = "windows")]
         crate::platform::try_kill_broker();
+        // Sense Remote (Sürüm 14, #193): on a Host the GPU encoder probe waits for the first
+        // accepted connection (`Connection::send_logon_response_and_keep_alive`), so an idle
+        // museum screen does not run it at every start.
         #[cfg(feature = "hwcodec")]
-        scrap::hwcodec::start_check_process();
+        if crate::sense::conn_policy::hwcodec_check_at_start(crate::sense::installed_role()) {
+            scrap::hwcodec::start_check_process();
+        }
+        // Sense Remote (Sürüm 14, #193): lifts a maintenance curtain whose connection is gone.
+        connection::sense_start_privacy_watchdog();
         crate::RendezvousMediator::start_all().await;
     } else {
         match crate::ipc::connect(1000, "").await {

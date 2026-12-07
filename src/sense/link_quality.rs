@@ -18,6 +18,9 @@ use std::{
     time::Instant,
 };
 
+// Sense Remote (S16, Sürüm 14 SB-R): a frame lost before its texture is asked for again.
+pub mod render_watch;
+
 /// Host side: a new probe one second after the previous answer (`TEST_DELAY_TIMEOUT`).
 const PROBE_INTERVAL_MS: u64 = 1000;
 /// Scheduling jitter that is not counted as a stall.

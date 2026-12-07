@@ -47,6 +47,9 @@ pub fn core_main() -> Option<CoreMainAction> {
         return None;
     }
     crate::load_custom_client();
+    // Sense Remote (Sürüm 14, #193): no Windows error / "stopped working" dialog on screen.
+    #[cfg(windows)]
+    crate::sense::quiet_crash_dialogs();
     #[cfg(windows)]
     if !crate::platform::windows::bootstrap() {
         // return None to terminate the process
@@ -134,7 +137,16 @@ pub fn core_main() -> Option<CoreMainAction> {
     if _is_flutter_invoke_new_connection {
         return core_main_invoke_new_connection(std::env::args()).map(CoreMainAction::StartUi);
     }
-    let click_setup = cfg!(windows) && args.is_empty() && crate::common::is_setup(&arg_exe);
+    // Sense Remote (Sürüm 14, #190 K1): a Windows computer without a Sense role always opens the
+    // setup wizard, whatever the file is called; running it as a portable app (`--noinstall`)
+    // is off. `is_setup` (the file name) only matters with a role, as before.
+    let sense_setup = cfg!(windows)
+        && crate::sense::conn_policy::opens_setup_wizard(&crate::sense::installed_role_state());
+    if sense_setup {
+        args.retain(|arg| arg != "--noinstall");
+    }
+    let click_setup =
+        cfg!(windows) && args.is_empty() && (sense_setup || crate::common::is_setup(&arg_exe));
     if click_setup && !config::is_disable_installation() {
         args.push("--install".to_owned());
         flutter_args.push("--install".to_string());
@@ -165,6 +177,9 @@ pub fn core_main() -> Option<CoreMainAction> {
             && (is_quick_support_exe(&arg_exe)
                 || config::LocalConfig::get_option("pre-elevate-service") == "Y"
                 || (!click_setup && crate::platform::is_elevated(None).unwrap_or(false)));
+        // Sense Remote (Sürüm 14, #190 K1): no quick-support / portable service: an uninstalled
+        // computer takes no connection (the setup wizard is the only way in).
+        _is_quick_support = false;
         crate::portable_service::client::set_quick_support(_is_quick_support);
     }
     let mut log_name = "".to_owned();
@@ -271,13 +286,18 @@ pub fn core_main() -> Option<CoreMainAction> {
                         }
                     },
                 };
-                Toast::new(Toast::POWERSHELL_APP_ID)
-                    .title(&config::APP_NAME.read().unwrap())
-                    .text1(&translate(text))
-                    .sound(Some(Sound::Default))
-                    .duration(Duration::Short)
-                    .show()
-                    .ok();
+                // Sense Remote (Sürüm 14, #193): an update shows no toast and plays no sound on
+                // the customer's screen; the result is in the log and the panel report.
+                log::info!("Sense Remote: update result: {text}");
+                if crate::sense::conn_policy::OS_NOTIFICATIONS {
+                    Toast::new(Toast::POWERSHELL_APP_ID)
+                        .title(&config::APP_NAME.read().unwrap())
+                        .text1(&translate(text))
+                        .sound(Some(Sound::Default))
+                        .duration(Duration::Short)
+                        .show()
+                        .ok();
+                }
                 return None;
             } else if args[0] == "--after-install" {
                 if let Err(err) = platform::run_after_install() {
@@ -293,6 +313,16 @@ pub fn core_main() -> Option<CoreMainAction> {
                 if config::is_disable_installation() {
                     return None;
                 }
+                // Sense Remote (Sürüm 14, #190 K3): no install without a Sense sign-in. The
+                // setup wizard (sign-in + panel precheck) is the only way to install; a silent
+                // install runs only over an installed role (e.g. a repair by the service).
+                if !crate::sense::conn_policy::silent_install_allowed(
+                    &crate::sense::installed_role_state(),
+                ) {
+                    log::warn!("Sense Remote: --silent-install refused, no Sense role installed");
+                    crate::sense::diag::kinds::sec_unconfigured("silent_install");
+                    return None;
+                }
                 let (printer_override, debug) = parse_silent_install_args(&args);
                 let options = platform::get_silent_install_options(printer_override);
                 let res = platform::install_me(options, "".to_owned(), true, debug);
@@ -303,13 +333,17 @@ pub fn core_main() -> Option<CoreMainAction> {
                         translate("Installation failed!".to_string())
                     }
                 };
-                Toast::new(Toast::POWERSHELL_APP_ID)
-                    .title(&config::APP_NAME.read().unwrap())
-                    .text1(&text)
-                    .sound(Some(Sound::Default))
-                    .duration(Duration::Short)
-                    .show()
-                    .ok();
+                // Sense Remote (Sürüm 14, #193): no toast / sound on the customer's screen.
+                log::info!("Sense Remote: silent install result: {text}");
+                if crate::sense::conn_policy::OS_NOTIFICATIONS {
+                    Toast::new(Toast::POWERSHELL_APP_ID)
+                        .title(&config::APP_NAME.read().unwrap())
+                        .text1(&text)
+                        .sound(Some(Sound::Default))
+                        .duration(Duration::Short)
+                        .show()
+                        .ok();
+                }
                 return None;
             } else if args[0] == crate::sense::winos::UNINSTALL_CLEANUP_FLAG {
                 // Sense Remote (W1): elevated step of the uninstall script.

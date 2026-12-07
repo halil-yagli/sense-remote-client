@@ -196,4 +196,22 @@ void main() {
     expect(find.byKey(const Key('sense-finish-open')), findsOneWidget);
     await golden(tester, 'k7_done_controller');
   }, skip: _missing('k7_done_controller'), tags: const ['golden']);
+
+  // Sürüm 14 (#190, P14 "Kurulum: şirket dışı hesap reddi").
+  testWidgets('K2 Sense hesabı · şirket dışı hesap reddi (P14)', (tester) async {
+    final backend = FakeBackend();
+    await pumpWizard(tester, backend);
+    await signIn(tester, backend,
+        done: const SenseLoginStatus('done', email: 'ornek.kisi@gmail.com'));
+    await golden(tester, 's14_account_foreign');
+  }, skip: _missing('s14_account_foreign'), tags: const ['golden']);
+
+  // Sürüm 14 (#190, K5): the panel refuses before the install.
+  testWidgets('K5 rol · kurulum izni yok (ön denetim)', (tester) async {
+    final backend = FakeBackend()
+      ..precheckResult = const SensePrecheck.refused('permission_denied');
+    await pumpWizard(tester, backend);
+    await toInfo(tester, backend);
+    await golden(tester, 's14_precheck_refused');
+  }, skip: _missing('s14_precheck_refused'), tags: const ['golden']);
 }

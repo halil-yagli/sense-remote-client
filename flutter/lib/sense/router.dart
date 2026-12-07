@@ -1,10 +1,11 @@
 // Sense Remote (A2c): main entry and routing.
 //
-// - Role → home screen (role from `senseHomeRoleFrom`). The B/C screens are
-//   written in parallel; each one is registered in [senseRegisterScreens]
-//   with one line (see [SenseEntry] for the expected names). While an entry
-//   is missing, the existing screens are used (the RustDesk tab page with the
-//   Sense home branches inside it).
+// - Role → home screen (role from `senseHomeRoleFrom`). Each B/C screen is
+//   registered in [senseRegisterScreens] with one line (see [SenseEntry]).
+// - Sürüm 14 (#190, YH K8, G1): no role, an unreadable role or an invalid role
+//   opens only the locked "Bu bilgisayar kurulmamış" screen. The stock RustDesk
+//   pages are never a fallback any more (fail closed); a missing entry is
+//   locked too.
 // - Opening screen (YH T8): [SenseSplashGate] wraps the main window. It shows
 //   [SenseSplash] at start, after an update ("Sürüm N kuruluyor · Sense Remote
 //   yeniden açılıyor") and whenever [senseShowSplash] is called (e.g. after a
@@ -12,7 +13,7 @@
 //
 // Only dark theme (T1), only Turkish (T2). main.dart is not touched by B or C.
 import 'dart:async';
-import 'dart:io' show exit;
+import 'dart:io' show Platform, exit;
 
 import 'package:flutter/widgets.dart';
 
@@ -24,11 +25,15 @@ import 'screens/controller/settings/sense_settings_page.dart' show senseControll
 import 'screens/controller/shell/controller_shell.dart' show senseControllerScreen;
 import 'screens/host/shell/host_shell.dart' show senseHostScreen;
 import 'screens/splash/sense_splash.dart';
+import 'screens/unconfigured/sense_unconfigured_page.dart';
 import 'strings/common.dart';
 import 'tokens/sense_tokens.dart';
 
 // Sense Remote (D3f): main.dart starts the macOS app menu's channel with one line.
 export 'platform/sense_mac_menu.dart' show senseListenMacMenu;
+// Sense Remote (Sürüm 14, #190): main.dart reads the "kurulmamış" state once at start.
+export 'screens/unconfigured/sense_unconfigured_page.dart'
+    show SenseUnconfiguredReason, senseUnconfiguredReasonFor, senseSizeUnconfiguredWindow;
 
 /// Entry points the B/C screens provide. Expected functions (by name):
 /// - [hostHome]: `Widget senseHostScreen()` — B2, `screens/host/` (H1, H2).
@@ -80,12 +85,48 @@ SenseEntry? senseHomeEntryFor(SenseHomeRole role) {
   }
 }
 
-/// Home screen of [role]: the registered B/C entry, otherwise [fallback]
-/// (the existing screens).
-Widget senseHomeFor(SenseHomeRole role, {required Widget Function() fallback}) {
+/// Builds the "kurulmamış" screen (tests replace it to avoid window calls).
+@visibleForTesting
+Widget Function(SenseUnconfiguredReason reason) senseUnconfiguredBuilder =
+    (reason) => SenseUnconfiguredScreen(reason: reason, mac: Platform.isMacOS);
+
+/// Home screen of [role]: the registered B/C entry. Sürüm 14 (#190): when
+/// [unconfigured] is set (native state, `main_sense_unconfigured_state`), when
+/// there is no role, or when the role's entry is missing, the locked
+/// "kurulmamış" screen — never the stock RustDesk pages.
+Widget senseHomeFor(SenseHomeRole role, {SenseUnconfiguredReason? unconfigured}) {
+  final reason = unconfigured ??
+      (role == SenseHomeRole.none ? SenseUnconfiguredReason.noRole : null);
+  if (reason != null) return senseUnconfiguredBuilder(reason);
   final entry = senseHomeEntryFor(role);
   final builder = entry == null ? null : _entries[entry];
-  return builder != null ? builder() : fallback();
+  return builder != null
+      ? builder()
+      : senseUnconfiguredBuilder(SenseUnconfiguredReason.unreadable);
+}
+
+/// Sürüm 14 (K-1 "Tamamen kaldır", #190; YH G4, C1): a connection window may be
+/// opened from a link or the command line (`--connect`, `senseremote://`) only
+/// by a Controller (or Host + Controller) signed in with a Sense account.
+bool senseMayOpenConnection({required SenseHomeRole role, required bool signedIn}) =>
+    signedIn && (role == SenseHomeRole.controller || role == SenseHomeRole.both);
+
+/// Sürüm 14 (K-1): the local option that holds the Sense sign-in. Both Sense sign-ins write it:
+/// the Controller's "Google ile giriş yap" (`mainAccountAuth(rememberMe: true)` →
+/// `hbbs_http/account.rs` `LocalConfig::set_option("access_token", …)`) and the setup wizard
+/// (`sense::enroll::save_sign_in`); signing out empties it (`UserModel.reset`). The value never
+/// leaves the core's options; only whether it is empty is read here.
+const String kSenseSignInOption = 'access_token';
+
+/// Sürüm 14 (K-1): [senseMayOpenConnection] read from this computer ([role] from the hard
+/// settings, [option] = the local options). Any read error refuses (fail closed).
+bool senseLinkAllowed(
+    {required SenseHomeRole Function() role, required String Function(String key) option}) {
+  try {
+    return senseMayOpenConnection(role: role(), signedIn: option(kSenseSignInOption).isNotEmpty);
+  } catch (_) {
+    return false;
+  }
 }
 
 /// What the opening screen shows.

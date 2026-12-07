@@ -7,7 +7,10 @@
 //!   limits inside (`inventory_win` / `inventory_mac`). `inventory_changed` tells the sync loop to
 //!   upload sysinfo again when the read inventory differs from the one in the last sysinfo
 //!   (summary comparison, `health_model::inventory_summary`).
-//! - Live values: `extend_health`, called by `report::measure_health` once a minute.
+//! - Live values: `extend_health`, called by `report::measure_health` (in the background, at the
+//!   pace of `pace()`). Sense Remote (Sürüm 14, #191): the heavy parts (process list and the
+//!   platform tools) only when `take_heavy` says so: while someone looks at this computer in the
+//!   panel (`health_live`), or rarely with a panel that cannot tell.
 
 // Sense Remote: platform parts are unused on other targets.
 #![allow(dead_code)]
@@ -27,6 +30,12 @@ use std::{
 
 static PANEL_V2: AtomicBool = AtomicBool::new(false);
 static CONNECTED: AtomicBool = AtomicBool::new(false);
+/// Sense Remote (Sürüm 14, #191): the panel tells when someone looks (`health_watch`).
+static PANEL_WATCH: AtomicBool = AtomicBool::new(false);
+/// Sense Remote (Sürüm 14, #191): last answer that said someone looks (`health_live`).
+static LIVE_SEEN: Mutex<Option<Instant>> = Mutex::new(None);
+/// Sense Remote (Sürüm 14, #191): last measurement with the heavy readings.
+static LAST_HEAVY: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Sense Remote (O8): whether a remote session is open on this computer (sync loop, from the
 /// `--server` connection list). Shortens the health interval (`health_model::health_interval`).
@@ -38,6 +47,28 @@ pub fn connected() -> bool {
     CONNECTED.load(Ordering::Relaxed)
 }
 
+/// Sense Remote (Sürüm 14, #191): someone looks at this computer in the panel now.
+pub fn live() -> bool {
+    live_now(*LIVE_SEEN.lock().unwrap_or_else(|e| e.into_inner()), Instant::now())
+}
+
+/// Sense Remote (Sürüm 14, #191): the health pace now (idle / session / someone looking).
+pub fn pace() -> HealthPace {
+    health_pace(live(), connected())
+}
+
+/// Sense Remote (Sürüm 14, #191): whether the measurement starting now runs the heavy readings
+/// (`health_model::heavy_due`); records it when it does.
+pub fn take_heavy(pace: HealthPace) -> bool {
+    let now = Instant::now();
+    let mut last = LAST_HEAVY.lock().unwrap_or_else(|e| e.into_inner());
+    let heavy = heavy_due(pace, PANEL_WATCH.load(Ordering::Relaxed), *last, now);
+    if heavy {
+        *last = Some(now);
+    }
+    heavy
+}
+
 #[derive(Default)]
 struct InventoryState {
     latest: Option<Inventory>,
@@ -45,8 +76,9 @@ struct InventoryState {
     sent_summary: Option<String>,
     started: Option<Instant>,
     running: bool,
-    /// Sense Remote (Sürüm 10, #117): the last reading failed (retry after `INVENTORY_RETRY`).
-    failed: bool,
+    /// Sense Remote (Sürüm 10, #117; Sürüm 14, #191): failed readings in a row (wait before the
+    /// next one: `health_model::inventory_wait`).
+    failures: u32,
 }
 
 static INVENTORY: Mutex<InventoryState> = Mutex::new(InventoryState {
@@ -55,7 +87,7 @@ static INVENTORY: Mutex<InventoryState> = Mutex::new(InventoryState {
     sent_summary: None,
     started: None,
     running: false,
-    failed: false,
+    failures: 0,
 });
 
 /// Whether the panel takes the v2 fields (last heartbeat answer).
@@ -69,6 +101,16 @@ pub fn set_panel_caps(caps: Option<&[String]>) {
     if PANEL_V2.swap(v2, Ordering::Relaxed) != v2 {
         log::info!("Sense Remote: panel health_v2 {}", if v2 { "on" } else { "off" });
     }
+    // Sense Remote (Sürüm 14, #191): whether the panel tells when someone looks, and whether
+    // someone looks now.
+    let has = |cap: &str| caps.is_some_and(|caps| caps.iter().any(|c| c == cap));
+    let watch = has(CAP_HEALTH_WATCH);
+    if PANEL_WATCH.swap(watch, Ordering::Relaxed) != watch {
+        log::info!("Sense Remote: panel health_watch {}", if watch { "on" } else { "off" });
+    }
+    if has(CAP_HEALTH_LIVE) {
+        *LIVE_SEEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    }
     if v2 {
         start_inventory_if_due();
     }
@@ -77,7 +119,7 @@ pub fn set_panel_caps(caps: Option<&[String]>) {
 /// Sense Remote (Sürüm 10, denetim K45): the event record's hardware (`diag::sys`) asks for the
 /// inventory without reading it itself. Starts the background reading when it is due (also
 /// without the panel's `health_v2`: the reading is only kept here then, not sent in sysinfo).
-/// Never blocks; a failed reading is retried after `INVENTORY_RETRY`.
+/// Never blocks; a failed reading is retried after `health_model::inventory_wait`.
 pub fn request_inventory() {
     start_inventory_if_due();
 }
@@ -88,7 +130,7 @@ fn start_inventory_if_due() {
     }
     {
         let mut state = INVENTORY.lock().unwrap_or_else(|e| e.into_inner());
-        if !inventory_refresh_due(state.started, state.running, state.failed, Instant::now()) {
+        if !inventory_refresh_due(state.started, state.running, state.failures, Instant::now()) {
             return;
         }
         state.running = true;
@@ -115,7 +157,8 @@ fn start_inventory_if_due() {
         }
         let mut state = INVENTORY.lock().unwrap_or_else(|e| e.into_inner());
         state.running = false;
-        state.failed = read.is_none();
+        state.failures = if read.is_some() { 0 } else { state.failures.saturating_add(1) };
+        let failures = state.failures;
         let changed = match read {
             Some(inventory) => {
                 // Sürüm 10 (#117): a part whose query failed this time keeps the last value, so a
@@ -135,8 +178,8 @@ fn start_inventory_if_due() {
             Some(true) => log::info!("Sense Remote: inventory read (changed)"),
             Some(false) => {}
             None => log::warn!(
-                "Sense Remote: inventory could not be read, next try in {}s",
-                INVENTORY_RETRY.as_secs()
+                "Sense Remote: inventory could not be read ({failures} in a row), next try in {}s",
+                inventory_wait(failures).as_secs()
             ),
         }
     });
@@ -212,7 +255,9 @@ static NETWORKS: Mutex<Option<(Networks, Instant)>> = Mutex::new(None);
 
 /// Adds the v2 live fields to `health`. `system` has fresh CPU / memory values (the caller's
 /// kept `System`, so process CPU shares are averages since the previous health).
-pub fn extend_health(health: &mut SenseHealth, system: &mut System) {
+/// Sense Remote (Sürüm 14, #191): `heavy` = also the process list and the platform tools
+/// (`take_heavy`); without it only in-process readings (no child process, no process scan).
+pub fn extend_health(health: &mut SenseHealth, system: &mut System, heavy: bool) {
     if total_mb(system.available_memory()) > 0 {
         health.mem_available_mb = Some(total_mb(system.available_memory()));
     }
@@ -220,18 +265,20 @@ pub fn extend_health(health: &mut SenseHealth, system: &mut System) {
         health.swap_total_mb = Some(total_mb(system.total_swap()));
         health.swap_used_mb = Some(total_mb(system.used_swap().min(system.total_swap())));
     }
-    system.refresh_processes();
-    health.top_processes = top_processes(
-        system
-            .processes()
-            .values()
-            .map(|p| (p.name(), p.cpu_usage())),
-        system.cpus().len(),
-    );
+    if heavy {
+        system.refresh_processes();
+        health.top_processes = top_processes(
+            system
+                .processes()
+                .values()
+                .map(|p| (p.name(), p.cpu_usage())),
+            system.cpus().len(),
+        );
+    }
 
     let inventory = inventory_snapshot();
     health.net_io = net_io(inventory.as_ref());
-    platform_extend(health, inventory.as_ref());
+    platform_extend(health, inventory.as_ref(), heavy);
 }
 
 fn total_mb(bytes: u64) -> u64 {
@@ -239,22 +286,22 @@ fn total_mb(bytes: u64) -> u64 {
 }
 
 #[cfg(windows)]
-fn platform_extend(health: &mut SenseHealth, inventory: Option<&Inventory>) {
+fn platform_extend(health: &mut SenseHealth, inventory: Option<&Inventory>, heavy: bool) {
     let base_mhz = inventory.and_then(|i| i.cpu.as_ref()).and_then(|c| c.base_mhz);
-    super::health_win::extend(health, base_mhz);
+    super::health_win::extend(health, base_mhz, heavy);
 }
 
 #[cfg(target_os = "macos")]
-fn platform_extend(health: &mut SenseHealth, inventory: Option<&Inventory>) {
+fn platform_extend(health: &mut SenseHealth, inventory: Option<&Inventory>, heavy: bool) {
     let gpu = inventory
         .and_then(|i| i.gpus.as_ref())
         .filter(|g| g.len() == 1)
         .map(|g| (g[0].name.clone(), g[0].integrated == Some(true)));
-    super::health_mac::extend(health, gpu);
+    super::health_mac::extend(health, gpu, heavy);
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn platform_extend(_health: &mut SenseHealth, _inventory: Option<&Inventory>) {}
+fn platform_extend(_health: &mut SenseHealth, _inventory: Option<&Inventory>, _heavy: bool) {}
 
 /// Traffic per adapter since the previous health. With an inventory only its adapters (by name
 /// on Windows, by BSD name on macOS); without one, adapters that do not look virtual.
@@ -326,7 +373,7 @@ mod tests {
         let mut system = System::new();
         system.refresh_memory();
         let mut health = SenseHealth::default();
-        extend_health(&mut health, &mut system);
+        extend_health(&mut health, &mut system, true);
         let value = serde_json::to_value(&health).unwrap();
         let back: SenseHealth = serde_json::from_value(value).unwrap();
         assert_eq!(back, health);

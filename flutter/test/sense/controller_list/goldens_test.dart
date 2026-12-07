@@ -76,7 +76,7 @@ Future<void> _shot(WidgetTester tester, String name, Widget child, {bool overlay
 void main() {
   testWidgets('a05: Sense hesabınla gir', (tester) async {
     final c = SenseLoginController(FakeLogin());
-    await _shot(tester, 'login_a05', _window(SenseLoginPage(controller: c, onConnect: (_) {}), signedIn: false));
+    await _shot(tester, 'login_a05', _window(SenseLoginPage(controller: c), signedIn: false));
     c.dispose();
   }, skip: goldenSkip('login_a05'), tags: const ['golden']);
 

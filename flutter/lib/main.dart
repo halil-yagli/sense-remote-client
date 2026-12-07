@@ -7,7 +7,6 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/overlay.dart';
-import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/pages/install_page.dart';
 import 'package:flutter_hbb/sense/screens/install/sense_install_page.dart'
     show senseInstallBoot, senseInstallSizeWindow; // Sense Remote (Mac M3, U7, S7)
@@ -171,10 +170,14 @@ void runMainApp(bool startService, {bool envReady = false}) async {
   // register uni links
   // Sense Remote (Mac M3): `envReady` when main() already initialised it (macOS).
   if (!envReady) await initEnv(kAppTypeMain);
+  // Sense Remote (Sürüm 14, #190; YH K8, G1): read once whether this computer is installed. Not
+  // installed (no role, unreadable or invalid role): the locked "kurulmamış" screen only — no
+  // service start, no link handling, no stock pages.
+  final unconfigured = await _senseUnconfigured();
   checkUpdate();
   // trigger connection status updater
   await bind.mainCheckConnectStatus();
-  if (startService) {
+  if (startService && unconfigured == null) {
     gFFI.serverModel.startService();
   }
   await Future.wait([gFFI.abModel.loadCache(), gFFI.groupModel.loadCache()]);
@@ -183,7 +186,7 @@ void runMainApp(bool startService, {bool envReady = false}) async {
   senseListenMacMenu(); // Sense Remote (D3f): macOS menu "Sense Remote Hakkında"
   // Sense Remote (A2c, T8): right after an update the opening screen says
   // which version was installed.
-  runApp(App(justUpdatedTo: await _senseJustUpdatedTo()));
+  runApp(App(justUpdatedTo: await _senseJustUpdatedTo(), unconfigured: unconfigured));
 
   bool? alwaysOnTop;
   if (isDesktop) {
@@ -197,6 +200,17 @@ void runMainApp(bool startService, {bool envReady = false}) async {
   windowManager.waitUntilReadyToShow(windowOptions, () async {
     // Restore the location of the main window before window hide or show.
     await restoreWindowPosition(WindowType.Main);
+    // Sense Remote (Sürüm 14, #190): the "kurulmamış" screen has its own small window and
+    // opens no connection from a link or the command line.
+    if (unconfigured != null) {
+      await senseSizeUnconfiguredWindow();
+      windowManager.show();
+      windowManager.focus();
+      rustDeskWinManager.registerActiveWindow(kWindowMainId);
+      windowManager.setOpacity(1);
+      windowManager.setTitle(getWindowName());
+      return;
+    }
     // Sense Remote (Y2, T3, T9): the Controller window opens at 1180x720 (fitted to the screen),
     // on the first opening only: a saved position and size win (it was just restored above).
     if (isDesktop && senseControllerWindowApplies(_senseWindowRole())) {
@@ -227,6 +241,16 @@ void runMainApp(bool startService, {bool envReady = false}) async {
     // Do not use `windowManager.setResizable()` here.
     setResizable(!bind.isIncomingOnly());
   });
+}
+
+/// Sense Remote (Sürüm 14, #190): why this computer is not installed (native state of GUV-Ç
+/// first, then the Dart role reading); null = installed. An unreadable state never unlocks.
+Future<SenseUnconfiguredReason?> _senseUnconfigured() async {
+  var state = '';
+  try {
+    state = await bind.mainSenseUnconfiguredState();
+  } catch (_) {}
+  return senseUnconfiguredReasonFor(role: _senseRole(), stateJson: state);
 }
 
 /// Sense Remote (Y2): role of this computer for the window size (same reading as
@@ -520,8 +544,11 @@ WindowOptions getHiddenTitleBarWindowOptions(
 
 class App extends StatefulWidget {
   // Sense Remote (A2c, T8): version installed just before this start.
-  App({Key? key, this.justUpdatedTo}) : super(key: key);
+  App({Key? key, this.justUpdatedTo, this.unconfigured}) : super(key: key);
   final int? justUpdatedTo;
+
+  /// Sense Remote (Sürüm 14, #190): set when this computer is not installed.
+  final SenseUnconfiguredReason? unconfigured;
 
   @override
   State<App> createState() => _AppState();
@@ -587,13 +614,13 @@ class _AppState extends State<App> with WidgetsBindingObserver {
           theme: senseAppDarkTheme(),
           darkTheme: senseAppDarkTheme(),
           themeMode: ThemeMode.dark,
-          // Sense Remote (A2c): role → Sense home (router); the existing
-          // screens while a B/C entry is not registered. Opening screen (T8).
+          // Sense Remote (A2c): role → Sense home (router). Opening screen (T8).
+          // Sürüm 14 (#190): not installed → the locked "kurulmamış" screen, never the
+          // stock pages.
           home: isDesktop
               ? SenseSplashGate(
                   updatingToVersion: widget.justUpdatedTo,
-                  child: senseHomeFor(_senseRole(),
-                      fallback: () => const DesktopTabPage()))
+                  child: senseHomeFor(_senseRole(), unconfigured: widget.unconfigured))
               : isWeb
                   ? WebHomePage()
                   : HomePage(),
@@ -637,7 +664,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
 }
 
 /// Sense Remote (A2c): role the installer applied; none before the native
-/// side is ready.
+/// side is ready (Sürüm 14 #190: none = the locked "kurulmamış" screen).
 SenseHomeRole _senseRole() {
   try {
     return senseHomeRoleFrom(

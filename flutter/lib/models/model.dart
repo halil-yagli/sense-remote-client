@@ -60,6 +60,9 @@ import 'package:flutter_hbb/sense/strings/common.dart' show SenseCommonStrings;
 import 'package:flutter_hbb/sense/screens/shared/reveal_file.dart'
     show senseRevealFile;
 import 'package:flutter_hbb/sense/tokens/sense_tokens.dart' show SenseLevel;
+import 'package:flutter_hbb/sense/screens/session/data/screen_still.dart'
+    show SenseFirstImageWatch, kSenseDrawWatchRebind;
+import 'package:flutter_hbb/sense/diag_log.dart' show senseUiEvent;
 import 'package:path_provider/path_provider.dart' show getDownloadsDirectory;
 import 'dart:io' show File;
 import 'package:url_launcher/url_launcher.dart' show launchUrl;
@@ -152,6 +155,11 @@ class FfiModel with ChangeNotifier {
   Timer? waitForImageTimer;
   RxBool waitForFirstImage = true.obs;
   bool isRefreshing = false;
+
+  // Sense Remote (Sürüm 14, SB-D; siyah ilk ekran Ç-4): the first image watch of this display
+  // info, and when the display info came (for the `ui/first_image` event).
+  SenseFirstImageWatch? _senseFirstImageWatch;
+  DateTime? senseInfoAt;
 
   Timer? timerScreenshot;
 
@@ -281,6 +289,50 @@ class FfiModel with ChangeNotifier {
     clearPermissions();
     waitForImageTimer?.cancel();
     timerScreenshot?.cancel();
+    senseCancelFirstImageWatch();
+    senseInfoAt = null;
+  }
+
+  /// Sense Remote (Ç-4): the first image came (or the session ended): stop the watch.
+  void senseCancelFirstImageWatch() {
+    _senseFirstImageWatch?.cancel();
+    _senseFirstImageWatch = null;
+  }
+
+  /// Sense Remote (Sürüm 14, SB-D; siyah ilk ekran Ç-4): no image drawn some time after the
+  /// display info: ask for a fresh frame, then make the texture of the shown display again.
+  void _senseStartFirstImageWatch() {
+    senseCancelFirstImageWatch();
+    final watch = SenseFirstImageWatch(
+      isWaiting: () =>
+          waitForFirstImage.isTrue &&
+          !isRefreshing &&
+          parent.target?.closed == false,
+      onStep: _senseFirstImageStep,
+    );
+    _senseFirstImageWatch = watch;
+    watch.start();
+  }
+
+  Future<void> _senseFirstImageStep(String step, int ms) async {
+    final ffi = parent.target;
+    if (ffi == null || ffi.closed) return;
+    final d = _pi.currentDisplay;
+    senseUiEvent('draw_watch', {
+      'adim': step,
+      'sn': (ms / 1000).toStringAsFixed(1),
+      'ekran': d,
+      'doku_id': ffi.textureModel.getTextureId(d < 0 ? 0 : d).value,
+    });
+    try {
+      if (step == kSenseDrawWatchRebind) {
+        await ffi.textureModel.rebind(d);
+      }
+      if (ffi.closed) return;
+      await sessionRefreshVideo(sessionId, _pi);
+    } catch (e) {
+      debugPrint('Sense draw watch $step failed: $e');
+    }
   }
 
   setConnectionType(
@@ -1613,6 +1665,16 @@ class FfiModel with ChangeNotifier {
     } catch (e) {
       //
     }
+    // Sense Remote (Sürüm 14, SB-D; siyah ilk ekran Ç-2): make the texture of the shown display
+    // now, before any await, instead of waiting for `pi.isSet` and the next frame of the page.
+    // The Host's first (key) frame races this; a frame that comes before the texture is bound
+    // is dropped. Idempotent: the page's later call finds the texture made.
+    if (isDesktop &&
+        parent.target?.connType == ConnType.defaultConn &&
+        _pi.currentDisplay != kAllDisplayValue &&
+        _pi.currentDisplay >= 0) {
+      parent.target?.textureModel.updateCurrentDisplay(_pi.currentDisplay);
+    }
 
     final connType = parent.target?.connType;
     if (isPeerAndroid) {
@@ -1710,6 +1772,14 @@ class FfiModel with ChangeNotifier {
     }
 
     _pi.isSet.value = true;
+    // Sense Remote (Sürüm 14, SB-D; Ç-4): watch the first image of this display info.
+    if (isDesktop &&
+        connType == ConnType.defaultConn &&
+        _pi.displays.isNotEmpty &&
+        waitForFirstImage.isTrue) {
+      senseInfoAt = DateTime.now();
+      _senseStartFirstImageWatch();
+    }
     // Sense Remote (S7, #91, #135): Mac <-> Windows swaps Ctrl and Cmd by default.
     if (isDesktop) {
       final sid = parent.target?.sessionId;
@@ -4442,7 +4512,6 @@ class FFI {
     // If tabWindowId != null, this session is a "tab -> window" one.
     // Else this session is a new one.
     if (isNewPeer) {
-      // ignore: unused_local_variable
       final addRes = bind.sessionAddSync(
         sessionId: sessionId,
         id: id,
@@ -4458,6 +4527,17 @@ class FFI {
         connToken: connToken,
         loginMethod: loginMethod,
       );
+      // Sense Remote (Sürüm 14, K-1): the core refused to open the session (signed out, grants
+      // expired, no "connect"); the connecting card says why (no session to start).
+      if (addRes.contains('sense_refused')) {
+        SenseSessionHub.whenConnectReady(
+            id,
+            () => ffiModel.handleMsgBox(
+                {'type': 'error', 'title': 'Connection Error', 'text': addRes, 'link': ''},
+                sessionId,
+                id));
+        return;
+      }
     } else if (display != null) {
       if (displays == null) {
         debugPrint(
@@ -4615,6 +4695,8 @@ class FFI {
     }
     if (ffiModel.waitForFirstImage.value == true) {
       ffiModel.waitForFirstImage.value = false;
+      ffiModel.senseCancelFirstImageWatch();
+      _senseFirstImageEvent();
       ffiModel.cancelPendingRestoreTimer();
       ffiModel.resetRestartReconnectState();
       dialogManager.dismissAll();
@@ -4632,6 +4714,23 @@ class FFI {
         _applyPendingMonitorRestore();
       }
     }
+  }
+
+  /// Sense Remote (Sürüm 14, SB-D): `ui/first_image`: the first image reached the page.
+  void _senseFirstImageEvent() {
+    final pi = ffiModel.pi;
+    final d = pi.currentDisplay;
+    final shown = d == kAllDisplayValue ? 0 : d;
+    final at = ffiModel.senseInfoAt;
+    final rect = ffiModel.rect;
+    senseUiEvent('first_image', {
+      'ekran': d,
+      'gorunen_doku_id': textureModel.getTextureId(shown < 0 ? 0 : shown).value,
+      'gpu': textureModel.isGpuTexture(shown),
+      if (rect != null) 'rect': '${rect.width.round()}x${rect.height.round()}',
+      if (at != null)
+        'pi_set_sonrasi_ms': DateTime.now().difference(at).inMilliseconds,
+    });
   }
 
   void _applyPendingMonitorRestore() {
