@@ -56,7 +56,7 @@ pub fn stalled(since_last_frame: Duration) -> bool {
 
 /// A frame ready for RustDesk's capturer: exactly `w`×`h`.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Fitted {
+pub(crate) struct Fitted {
     pub data: Vec<u8>,
     pub stride: usize,
     pub bgra: bool,
@@ -64,7 +64,7 @@ pub struct Fitted {
 
 /// Passes a frame of the right size through as it came (BGRA with the camera's row stride);
 /// anything else is cropped to the aspect and scaled to `w`×`h` RGBA. `None` for a short buffer.
-pub fn fit(raw: Raw, w: u32, h: u32) -> Option<Fitted> {
+pub(crate) fn fit(raw: Raw, w: u32, h: u32) -> Option<Fitted> {
     if raw.width == w && raw.height == h {
         if raw.stride < w as usize * 4 || raw.data.len() < raw.stride * h as usize {
             return None;
