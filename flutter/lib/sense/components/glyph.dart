@@ -36,6 +36,12 @@ enum SenseGlyphKind {
 
   /// ▾ list / menu opener (drawn, like `SenseSelect`).
   caretDown,
+
+  /// Sürüm 14 (O11): microphone of the call strip.
+  mic,
+
+  /// Sürüm 14 (O11): camera of the call strip.
+  camera,
 }
 
 class SenseGlyph extends StatelessWidget {
@@ -67,6 +73,8 @@ class SenseGlyph extends StatelessWidget {
     SenseGlyphKind.up: Icons.arrow_upward_rounded,
     SenseGlyphKind.down: Icons.arrow_downward_rounded,
     SenseGlyphKind.drag: Icons.drag_indicator_rounded,
+    SenseGlyphKind.mic: Icons.mic_none_rounded,
+    SenseGlyphKind.camera: Icons.videocam_outlined,
   };
 
   /// The Material icon of [kind]; null for [SenseGlyphKind.caretDown] (drawn).

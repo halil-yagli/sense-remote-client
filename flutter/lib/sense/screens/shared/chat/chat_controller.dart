@@ -243,12 +243,31 @@ class SenseChatController extends ChangeNotifier {
 
   Future<void> endCall() async {
     if (_phase == SenseCallPhase.idle) return;
+    _endedHere = true;
     _setPhase(SenseCallPhase.idle);
     await call.end();
   }
 
   /// Call events from RustDesk (waiting / started / closed / incoming).
-  void setPhase(SenseCallPhase p) => _setPhase(p);
+  void setPhase(SenseCallPhase p) {
+    // A new ring / call forgets who ended the last one; an end keeps it.
+    if (p != _phase && p != SenseCallPhase.idle) _endedHere = false;
+    _setPhase(p);
+  }
+
+  /// Sürüm 14 (O11): the last call end came from this side ("Aramayı bitir", "İptal",
+  /// "Reddet"), not from the other side or the link.
+  bool get endedHere => _endedHere;
+  bool _endedHere = false;
+
+  /// The Host card answered "Reddet" through the connection manager directly.
+  void noteEndedHere() => _endedHere = true;
+
+  /// Sürüm 14 (O11 V3): a faded line of this side in the chat ("Cevap yok · 14:02").
+  void addNote(String text) {
+    _entries.add(SenseChatNote(at: _now(), text: text));
+    _changed();
+  }
 
   void _setPhase(SenseCallPhase p) {
     if (p == _phase) return;
