@@ -9,6 +9,14 @@ abstract final class SenseSessionStrings {
   static const String serverRelay = 'aktarma';
   static const String serverPathUnknown = 'yol ölçülüyor';
 
+  /// Sürüm 14 (#186): the "Sunucu" row of the connection card: `Türkiye (İstanbul) · 4 ms`,
+  /// `—` without a name.
+  static String serverValue(String? name, int? ms) {
+    final n = (name ?? '').trim();
+    if (n.isEmpty) return '—';
+    return ms == null ? n : '$n · $ms ms';
+  }
+
   /// `Sunucu: Türkiye (İstanbul) · doğrudan · 4 ms`; an empty name gives `Sunucu: —`.
   static String serverLine(String? name, bool? direct, int? ms) {
     final n = (name ?? '').trim();
@@ -41,6 +49,13 @@ abstract final class SenseSessionStrings {
   static const String end = 'Bitir';
   static const String endTooltip = 'Bağlantıyı bitir';
   static const String ghostTooltip = 'Sahadaki ekranlarda "Bakım yapılıyor" perdesi';
+
+  // Sürüm 14 (O1, #184 #185): window buttons of the session windows (prototype `.p14wc`).
+  static const String winMinimize = 'Küçült';
+  static const String winMaximize = 'Büyüt';
+  static const String winRestore = 'Geri al';
+  static const String winCloseMain = 'Bitir · bağlantıyı sonlandırır (oturum notu sorulur)';
+  static const String winCloseExtra = 'Bu ekranı kapat · bağlantı sürer';
 
   // Status tags next to the lists (O1).
   static const String tagRecording = 'Kayıt';
@@ -122,6 +137,10 @@ abstract final class SenseSessionStrings {
   static const String whyNotTaken = 'henüz alınmadı';
   static const String whyCustomQuality = 'Özel kalite açıkken';
   static const String whyPanel = 'panelden yönetilir';
+  /// Sürüm 14 (7a): "Uzak imleci göster" is locked by "Uzak imleci izle", not by the panel.
+  static const String whyFollowCursor = 'Uzak imleci izle açıkken hep görünür';
+  /// Sürüm 14 (O5, K190): without the control right "Yalnız izle" stays on.
+  static const String whyNoControl = 'kontrol yetkin yok';
   static const String whyOldVersion = 'bu bilgisayarın sürümü desteklemiyor';
   static const String whyNotReady = 'bağlantı hazır olunca';
   static const String whyScreenshotBusy = 'bitince yeniden açılır';
@@ -323,6 +342,8 @@ abstract final class SenseSessionStrings {
   static const String fingerprintCopied = 'Parmak izi kopyalandı';
   static const String fingerprintNone = 'Parmak izi yok';
   static const String typed = 'Panodaki metin yazıldı';
+  /// Sürüm 14 (7a, K188): nothing was typed, so no "yazıldı".
+  static const String clipboardEmpty = 'Panoda metin yok';
 
   // ---- Kamera penceresi (O6 "Kamerayı görüntüle") ----
   static const String cameraWindow = 'Kamera';

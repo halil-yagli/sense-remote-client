@@ -317,8 +317,12 @@ class FakeBackend extends SenseSessionBackend {
         recordingOn = !recordingOn;
         calls.add('recording');
       });
+  bool clipboardHasText = true;
   @override
-  void typeClipboard() => _call('typeClipboard');
+  Future<bool> typeClipboard() async {
+    _call('typeClipboard');
+    return clipboardHasText;
+  }
   @override
   bool fileCopyPaste = true;
   @override

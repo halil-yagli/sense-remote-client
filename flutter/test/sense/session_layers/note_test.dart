@@ -352,12 +352,14 @@ void main() {
   });
 
   group('FO-A12: the line under the computer name while connecting again', () {
-    test('red "Kesildi · Yeniden bağlanılıyor (N. deneme)", at least the 1st', () {
+    test('red "Kesildi · Yeniden bağlanılıyor (N. deneme)"; no number before the 1st (E9)', () {
       const s = bar.SenseLinkSample(fps: 0, rttMs: 20, reconnectAttempt: 3);
       final line = bar.senseLinkLine(s);
       expect(line.text, 'Kesildi · Yeniden bağlanılıyor (3. deneme)');
       expect(line.level, SenseLevel.hot);
       expect(bar.senseLinkLine(const bar.SenseLinkSample(reconnectAttempt: 0)).text,
+          'Kesildi · Yeniden bağlanılıyor…');
+      expect(bar.senseLinkLine(const bar.SenseLinkSample(reconnectAttempt: 1)).text,
           'Kesildi · Yeniden bağlanılıyor (1. deneme)');
       expect(bar.senseLinkLine(const bar.SenseLinkSample(fps: 60, rttMs: 18)).text, '60 fps · 18 ms',
           reason: 'not lost: the usual line');

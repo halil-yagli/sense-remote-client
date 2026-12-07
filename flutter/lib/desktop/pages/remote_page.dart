@@ -33,6 +33,7 @@ import '../../sense/screens/session/layers/connect_cards.dart'
 import '../../sense/screens/session/layers/data/session_bridge.dart'
     show SenseFfiConnectHost;
 import '../../sense/screens/shared/owned_get.dart' show SenseOwnedGet;
+import '../../sense/screens/session/session_shortcuts.dart' show SenseSessionShortcuts;
 import '../../sense/screens/shared/page_churn.dart' show SenseMountedPages, senseIsTreeChurn;
 import '../widgets/kb_layout_type_chooser.dart';
 import '../widgets/tabbar_widget.dart';
@@ -199,6 +200,8 @@ class _RemotePageState extends State<RemotePage>
             tabController: widget.tabController,
             toolbarState: widget.toolbarState);
         registerToolbarShortcuts(context, widget.id, _ffi);
+        // Sense Remote (Sürüm 14, K186): Ctrl+Alt+Shift+Q / +C take the Sense Bitir and chat.
+        SenseSessionShortcuts.apply(_ffi);
       }
     });
     _ffi.canvasModel.initializeEdgeScrollFallback(this);

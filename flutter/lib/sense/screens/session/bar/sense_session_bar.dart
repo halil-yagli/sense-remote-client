@@ -10,7 +10,14 @@
 //         dot of its worst value; the open one underlined.
 //  Right  Hayalet mod (white "Hayalet mod açık" when on; no window) · Tam ekran · red Bitir
 //         (no note window, decision 4).
+//  Window Sürüm 14 (#184, #185): – küçült · ▢ büyüt / geri al · × kapat at the right end
+//         (Windows, Linux); on macOS the system's traffic lights, with
+//         `SenseSizes.sessionMacTrafficInset` kept free on the left (#187). An extra screen
+//         window has no Bitir; its × closes only that window.
 // The two middle groups are equally wide around the centre, where the Sense island hangs.
+// Sürüm 14 (7a, K183): the window moves / maximises only from the empty bar: the buttons are
+// not inside the drag area, so a 2–3 px slip still presses them, a click is not held back for
+// a double click, and a quick double press never maximises the window.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -20,6 +27,7 @@ import '../../../components/button.dart';
 import '../../../components/caret.dart';
 import '../../../components/sense_dismiss.dart' show SenseDismissLogo;
 import '../../../components/sense_mark.dart';
+import '../../../components/window_buttons.dart';
 import '../../../diag_log.dart';
 import '../../../strings/session.dart';
 import '../../../tokens/sense_tokens.dart';
@@ -48,6 +56,21 @@ abstract class SenseBarPopups implements Listenable {
   void onMenu(bool open);
 }
 
+/// Sürüm 14 (O1, #184 #185 #187): what the window around the bar asks of it.
+class SenseBarWindow {
+  const SenseBarWindow({this.leadingInset = 0, this.buttons, this.extraScreen = false});
+
+  /// Room kept free on the left (macOS traffic lights: `SenseSizes.sessionMacTrafficInset`;
+  /// 0 in full screen, where the lights are gone).
+  final double leadingInset;
+
+  /// – ▢ × at the right end; null on macOS (the system draws its own).
+  final SenseWindowButtons? buttons;
+
+  /// "Her ekranı ayrı pencerede aç": a window of one more screen. No Bitir in it (#184).
+  final bool extraScreen;
+}
+
 /// Gap kept free in the middle of the bar for the island.
 const double kSenseBarCentreGap = 40;
 
@@ -63,9 +86,13 @@ class SenseSessionBar extends StatefulWidget {
     this.links = const {},
     this.onDragStart,
     this.onDoubleTap,
+    this.window = const SenseBarWindow(),
   });
 
   final SenseSessionBackend backend;
+
+  /// Sürüm 14: window buttons, the macOS inset, extra screen window.
+  final SenseBarWindow window;
   final SenseBarController menus;
   final SenseBarPopups popups;
 
@@ -278,6 +305,8 @@ class _SenseSessionBarState extends State<SenseSessionBar> {
           // shows the current values. Ekran bilgisi opens only from its own button.
           // One popup at a time: open lists and popups close first.
           // Sürüm 12 (#150): not tied to `ready`: the card opens while values are measured.
+          // Sürüm 14 (#186, K-2): logo + name + line are one area and always open this card;
+          // only the logo's dot brings closed cards back.
           onTap: b.link.onRestoreLayer != null
               ? () {
                   final open = b.link.onRestoreLayer!;
@@ -317,31 +346,54 @@ class _SenseSessionBarState extends State<SenseSessionBar> {
               label: b.fullscreen ? SenseSessionStrings.fullscreenExit : labels.fullscreen,
               onPressed: b.toggleFullscreen,
             ),
-            const SizedBox(width: 6),
-            SenseButton(
-              key: const ValueKey('sense-bar-end'),
-              label: labels.end,
-              tooltip: SenseSessionStrings.endTooltip,
-              kind: SenseButtonKind.danger,
-              onPressed: b.end,
-            ),
+            // Sürüm 14 (#184): Bitir only in the main window; an extra screen window closes
+            // with its own ×.
+            if (!widget.window.extraScreen) ...[
+              const SizedBox(width: 6),
+              SenseButton(
+                key: const ValueKey('sense-bar-end'),
+                label: labels.end,
+                tooltip: SenseSessionStrings.endTooltip,
+                kind: SenseButtonKind.danger,
+                onPressed: b.end,
+              ),
+            ],
           ]),
         );
+        final buttons = widget.window.buttons;
+        final rightEnd = buttons == null
+            ? right
+            : Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                right,
+                const SizedBox(width: 4),
+                buttons,
+              ]);
+        final drag = widget.onDragStart != null || widget.onDoubleTap != null;
 
-        return GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onPanStart: widget.onDragStart == null ? null : (_) => widget.onDragStart!(),
-          onDoubleTap: widget.onDoubleTap,
-          child: Container(
-            key: const ValueKey('sense-session-bar'),
-            height: SenseSizes.sessionToolbarHeight,
-            decoration: const BoxDecoration(
-              color: SenseColors.bg,
-              border: Border(bottom: BorderSide(color: SenseColors.line)),
-            ),
-            child: CustomMultiChildLayout(
-              delegate: _BarLayout(),
-              children: [
+        return Container(
+          key: const ValueKey('sense-session-bar'),
+          height: SenseSizes.sessionToolbarHeight,
+          decoration: const BoxDecoration(
+            color: SenseColors.bg,
+            border: Border(bottom: BorderSide(color: SenseColors.line)),
+          ),
+          child: Stack(children: [
+            // Sürüm 14 (7a, K183): the drag area lies under the bar's content, so it gets only
+            // the clicks no button took (the empty bar, as in the side windows' title bar).
+            if (drag)
+              Positioned.fill(
+                child: GestureDetector(
+                  key: const ValueKey('sense-bar-drag'),
+                  behavior: HitTestBehavior.opaque,
+                  onPanStart: widget.onDragStart == null ? null : (_) => widget.onDragStart!(),
+                  onDoubleTap: widget.onDoubleTap,
+                ),
+              ),
+            Padding(
+              padding: EdgeInsets.only(left: widget.window.leadingInset),
+              child: CustomMultiChildLayout(
+                delegate: _BarLayout(),
+                children: [
                 LayoutId(id: _Slot.left, child: left),
                 LayoutId(
                     id: _Slot.lists,
@@ -355,10 +407,11 @@ class _SenseSessionBarState extends State<SenseSessionBar> {
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
                         child: SizedBox(height: SenseSizes.sessionToolbarHeight - 1, child: popups))),
-                LayoutId(id: _Slot.right, child: right),
-              ],
+                LayoutId(id: _Slot.right, child: rightEnd),
+                ],
+              ),
             ),
-          ),
+          ]),
         );
       },
     );
@@ -428,21 +481,23 @@ class _Brand extends StatelessWidget {
       SenseLevel.hot => SenseColors.hot,
       SenseLevel.unknown => SenseColors.textDim,
     };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+    // Sürüm 14 (#186, K-2): logo + name + line are one area; a press anywhere on it opens the
+    // connection card. Only the logo's dot (closed cards, #180) takes its own click.
+    return DecoratedBox(
       decoration: const BoxDecoration(border: Border(right: BorderSide(color: SenseColors.line))),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        // Sürüm 13 (#180): cards fly into this logo; a dot while a closed warning holds, a click
-        // brings the last closed card back.
-        SenseDismissLogo(scope: scope, child: const SenseMark(width: 26, height: 24)),
-        const SizedBox(width: 10),
-        Flexible(
-          child: SenseInteractive(
-            key: const ValueKey('sense-bar-link'),
-            onTap: onTap,
-            semanticLabel: SenseSessionStrings.linkDetail,
-            tooltip: hint ?? SenseSessionStrings.linkDetail,
-            builder: (context, s) => Column(
+      child: SenseInteractive(
+        key: const ValueKey('sense-bar-link'),
+        onTap: onTap,
+        semanticLabel: SenseSessionStrings.linkDetail,
+        tooltip: hint ?? SenseSessionStrings.linkDetail,
+        builder: (context, s) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            // Sürüm 13 (#180): cards fly into this logo; a dot while a closed warning holds.
+            SenseDismissLogo(scope: scope, dotOnly: true, child: const SenseMark(width: 26, height: 24)),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -469,10 +524,11 @@ class _Brand extends StatelessWidget {
                   ),
                 ]),
               ],
+              ),
             ),
-          ),
+          ]),
         ),
-      ]),
+      ),
     );
   }
 }

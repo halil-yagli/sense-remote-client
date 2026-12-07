@@ -126,24 +126,38 @@ class SenseCameraBar extends StatelessWidget {
         ),
       ),
     );
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onPanStart: onDragStart == null ? null : (_) => onDragStart!(),
-      onDoubleTap: onDoubleTap,
-      child: Container(
-        key: const ValueKey('sense-camera-bar'),
-        height: SenseSizes.sessionToolbarHeight,
-        decoration: const BoxDecoration(
-          color: SenseColors.bg,
-          border: Border(bottom: BorderSide(color: SenseColors.line)),
+    void pan(DragStartDetails _) => onDragStart?.call();
+    // Sürüm 14 (7a, K183): the window moves / maximises only from the empty bar. The camera
+    // choice and Bitir are not inside the drag area (a 2–3 px slip still presses them, no
+    // double-click wait, a quick double press never maximises the window). The name block
+    // is no button: it moves the window too (no double click there, so the logo is not held
+    // back).
+    return Container(
+      key: const ValueKey('sense-camera-bar'),
+      height: SenseSizes.sessionToolbarHeight,
+      decoration: const BoxDecoration(
+        color: SenseColors.bg,
+        border: Border(bottom: BorderSide(color: SenseColors.line)),
+      ),
+      child: Stack(children: [
+        Positioned.fill(
+          child: GestureDetector(
+            key: const ValueKey('sense-camera-drag'),
+            behavior: HitTestBehavior.opaque,
+            onPanStart: onDragStart == null ? null : pan,
+            onDoubleTap: onDoubleTap,
+          ),
         ),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // Left block at most 360 px, the camera choice centred, Bitir at the right edge.
-          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 360), child: left),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: GestureDetector(onPanStart: onDragStart == null ? null : pan, child: left),
+          ),
           Expanded(child: Center(child: choice)),
           right,
         ]),
-      ),
+      ]),
     );
   }
 }

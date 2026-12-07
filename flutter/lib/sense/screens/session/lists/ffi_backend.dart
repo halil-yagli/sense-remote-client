@@ -28,7 +28,6 @@ import '../../../../common/widgets/toolbar.dart'
 import '../../../../consts.dart';
 import '../../../diag_log.dart';
 import '../../../components/popup_host.dart' show SensePopupHost;
-import '../../../components/sense_dismiss.dart' show SenseDismissStack;
 import '../../../strings/terminal.dart' show SenseTerminalStrings;
 import '../../terminal/terminal_admin.dart' show senseRequestAdminTerminal;
 import '../bar/session_popups.dart' show SenseSessionPopups;
@@ -50,6 +49,7 @@ import '../data/peer_status.dart' show SensePeerStatusFeed;
 import '../data/session_state.dart';
 import '../layers/layer_controller.dart' show SenseLayerController;
 import '../sense_remote_window.dart' show SenseAutoGhost, senseGhostToggle;
+import '../session_shortcuts.dart' show SenseSessionShortcuts;
 import '../record_notice.dart' show senseOpenRecordFolder;
 import 'backend.dart';
 import 'favorites/favorites_ffi.dart';
@@ -105,6 +105,20 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
   }) {
     _signals = SenseSessionEvents.of(ffi.id);
     _listen();
+    // Sürüm 14 (7a, K186): Ctrl+Alt+Shift+Q / +C take the Sense way (Bitir with the note step,
+    // the Sense chat), not RustDesk's tab close and floating chat.
+    SenseSessionShortcuts.bind(ffi, end: end, chat: _toggleChat);
+  }
+
+  /// Sürüm 14 (K186): Ctrl+Alt+Shift+C opens / closes the Sense chat of this connection.
+  void _toggleChat() {
+    final chat = ffi.chatModel.senseChat;
+    if (chat == null) return;
+    if (chat.isOpen) {
+      chat.minimize();
+    } else {
+      chat.open();
+    }
   }
 
   final FFI ffi;
@@ -165,6 +179,10 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
     _workers.add(ever(toolbarState.hide, (_) => syncInset()));
     watch(toolbarState.hide);
     _workers.add(ever(_pi.isSet, (_) => syncInset()));
+    // Sürüm 14 (7a, #169, K184): the account's quality, scale and key bindings are put in the
+    // session as soon as it is ready, not when a list is opened for the first time.
+    _workers.add(ever(_pi.isSet, (_) => _applyAccountOnce()));
+    _applyAccountOnce();
     watch(ffi.inputModel.relativeMouseMode);
     // Karar #95: ghost mode opens by itself when the first image arrives.
     _workers.add(ever(_m.waitForFirstImage, (_) => _autoGhostOnImage()));
@@ -186,6 +204,7 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
   @override
   void dispose() {
     _disposed = true;
+    SenseSessionShortcuts.unbind(ffi);
     _m.removeListener(_notify);
     ffi.qualityMonitorModel.removeListener(_onQuality);
     ffi.qualityMonitorModel.removeListener(_notify);
@@ -447,11 +466,26 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
     }
   }
 
-  // Sürüm 13 (#180): a card closed into the logo comes back first (prototype `#qual`: `popBack`).
+  /// Sürüm 14 (#186): the connection area opens the connection card, always and only it (a weak
+  /// or lost card closed with "×" is that same card). Other closed cards come back only from
+  /// the logo's dot (K-2), so `restoreLast` is not called here any more.
   void _openLinkCard() {
-    final closed = SenseDismissStack.find(ffi.id);
-    if (closed != null && closed.restoreLast()) return;
-    SenseLayerController.find(ffi.id)?.openCard();
+    final layer = SenseLayerController.find(ffi.id);
+    if (layer == null) return;
+    // A second press closes the open card (prototype `p14LinkToggle`).
+    if (layer.infoOpen) {
+      layer.closeInfo();
+    } else {
+      layer.openCard();
+    }
+  }
+
+  /// U169, Sürüm 14 (K184): once per session, when it is ready.
+  Future<void> _applyAccountOnce() async {
+    if (_disposed || !ready || _accountApplied) return;
+    _accountApplied = true;
+    await _applyAccount();
+    if (!_disposed) await refresh();
   }
 
   @override
@@ -831,7 +865,15 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
 
   /// "Görünümü sıfırla": RustDesk's mobile "Reset canvas", wired for the desktop (TK9 §3).
   @override
-  void resetView() => ffi.cursorModel.reset();
+  /// Sürüm 14 (7a): on the desktop only the view is reset. RustDesk's `cursorModel.reset()`
+  /// also moves the remote mouse to the screen's top left corner (stock offers it on mobile only).
+  void resetView() {
+    if (isDesktop) {
+      ffi.canvasModel.reset();
+    } else {
+      ffi.cursorModel.reset();
+    }
+  }
 
   @override
   bool get canAdjustWindow => _canAdjust;
@@ -1160,13 +1202,14 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
   @override
   void toggleRecording() => ffi.recordingModel.toggle();
 
+  /// Sürüm 14 (7a, K188): false when the clipboard held no text (nothing was typed).
   @override
-  void typeClipboard() async {
+  Future<bool> typeClipboard() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
-    if (text != null && text.isNotEmpty) {
-      bind.sessionInputString(sessionId: _sid, value: text);
-    }
+    if (text == null || text.isEmpty) return false;
+    await bind.sessionInputString(sessionId: _sid, value: text);
+    return true;
   }
 
   @override

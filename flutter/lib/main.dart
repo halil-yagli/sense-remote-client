@@ -39,6 +39,7 @@ import 'sense/screens/controller/sense_update_model.dart'; // Sense Remote (A2c)
 import 'sense/screens/controller/shell/controller_window.dart'; // Sense Remote (Y2)
 import 'sense/strings/common.dart'; // Sense Remote (A2c)
 import 'sense/diag_log.dart'; // Sense Remote (karar #86)
+import 'sense/platform/quiet_start.dart'; // Sense Remote (Sürüm 14, #193)
 
 /// Basic window and launch properties.
 int? kWindowId;
@@ -231,8 +232,14 @@ void runMainApp(bool startService, {bool envReady = false}) async {
     if (handledByUniLinks || handleUriLink(cmdArgs: kBootArgs)) {
       windowManager.hide();
     } else {
-      windowManager.show();
-      windowManager.focus();
+      // Sense Remote (Sürüm 14, #193): a window an update reopened stays behind the others
+      // (Windows: started minimized without the focus; macOS: background marker), so it is
+      // shown but does not take the focus.
+      await windowManager.show();
+      final minimized = await windowManager.isMinimized().catchError((_) => false);
+      if (senseMayTakeFocus(minimized: minimized, markerAge: senseBackgroundMarkerAge())) {
+        windowManager.focus();
+      }
       // Move registration of active main window here to prevent from async visible check.
       rustDeskWinManager.registerActiveWindow(kWindowMainId);
     }

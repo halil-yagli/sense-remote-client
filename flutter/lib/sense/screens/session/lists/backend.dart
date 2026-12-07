@@ -189,7 +189,8 @@ abstract class SenseSessionBackend extends ChangeNotifier {
   void restart();
   void setBlockInput(bool v);
   void toggleRecording();
-  void typeClipboard();
+  /// Sürüm 14 (K188): false when there was no text to type.
+  Future<bool> typeClipboard();
   bool get fileCopyPaste;
   void setFileCopyPaste(bool v);
   bool get clipboardDisabled;

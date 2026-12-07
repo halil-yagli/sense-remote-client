@@ -333,6 +333,12 @@ class SenseListEntryView extends StatelessWidget {
     if (onTap == null) return line(null);
     void run() {
       senseUiButton(e.id, where: _where);
+      final after = e.toastAfterTap;
+      if (after != null) {
+        // Sürüm 14 (K188): the toast waits for the real result.
+        after().then(notify).catchError((Object _) {});
+        return;
+      }
       onTap();
       notify(e.toast ?? e.label);
     }
