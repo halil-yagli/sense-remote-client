@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart' show WindowType;
 import 'package:flutter_hbb/sense/router.dart';
+import 'package:flutter_hbb/sense/screens/controller/login/login_controller.dart' show kSenseLoginRememberMe;
 import 'package:flutter_hbb/sense/screens/controller/sense_home_strings.dart';
 import 'package:flutter_hbb/sense/screens/splash/sense_splash.dart';
 import 'package:flutter_hbb/sense/screens/unconfigured/sense_unconfigured_page.dart';
@@ -108,6 +109,30 @@ void main() {
       expect(senseMayOpenConnection(role: SenseHomeRole.both, signedIn: true), isTrue);
       expect(senseMayOpenConnection(role: SenseHomeRole.host, signedIn: true), isFalse);
       expect(senseMayOpenConnection(role: SenseHomeRole.none, signedIn: true), isFalse);
+    });
+
+    // Security review (2026-12-07): the K-1 gate reads the option the Sense sign-in really
+    // writes. Bug it catches: a gate on an option no sign-in writes refuses every link of a
+    // signed-in Controller.
+    test('K-1: links read the Sense sign-in option ("access_token")', () {
+      expect(kSenseSignInOption, 'access_token');
+      expect(kSenseLoginRememberMe, isTrue, reason: 'the Controller sign-in must keep the token');
+      final opts = <String, String>{};
+      bool allowed(SenseHomeRole r) => senseLinkAllowed(role: () => r, option: (k) => opts[k] ?? '');
+      expect(allowed(SenseHomeRole.controller), isFalse);
+      opts[kSenseSignInOption] = 'set-by-sign-in';
+      expect(allowed(SenseHomeRole.controller), isTrue);
+      expect(allowed(SenseHomeRole.both), isTrue);
+      expect(allowed(SenseHomeRole.host), isFalse);
+      opts[kSenseSignInOption] = ''; // signed out
+      expect(allowed(SenseHomeRole.controller), isFalse);
+      // A read error refuses.
+      expect(
+          senseLinkAllowed(role: () => throw StateError('x'), option: (_) => 'set'), isFalse);
+      expect(
+          senseLinkAllowed(
+              role: () => SenseHomeRole.controller, option: (_) => throw StateError('x')),
+          isFalse);
     });
 
     testWidgets('registered entry is used for its role only', (tester) async {

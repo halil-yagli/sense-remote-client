@@ -111,6 +111,24 @@ Widget senseHomeFor(SenseHomeRole role, {SenseUnconfiguredReason? unconfigured})
 bool senseMayOpenConnection({required SenseHomeRole role, required bool signedIn}) =>
     signedIn && (role == SenseHomeRole.controller || role == SenseHomeRole.both);
 
+/// Sürüm 14 (K-1): the local option that holds the Sense sign-in. Both Sense sign-ins write it:
+/// the Controller's "Google ile giriş yap" (`mainAccountAuth(rememberMe: true)` →
+/// `hbbs_http/account.rs` `LocalConfig::set_option("access_token", …)`) and the setup wizard
+/// (`sense::enroll::save_sign_in`); signing out empties it (`UserModel.reset`). The value never
+/// leaves the core's options; only whether it is empty is read here.
+const String kSenseSignInOption = 'access_token';
+
+/// Sürüm 14 (K-1): [senseMayOpenConnection] read from this computer ([role] from the hard
+/// settings, [option] = the local options). Any read error refuses (fail closed).
+bool senseLinkAllowed(
+    {required SenseHomeRole Function() role, required String Function(String key) option}) {
+  try {
+    return senseMayOpenConnection(role: role(), signedIn: option(kSenseSignInOption).isNotEmpty);
+  } catch (_) {
+    return false;
+  }
+}
+
 /// What the opening screen shows.
 @immutable
 class SenseSplashRequest {

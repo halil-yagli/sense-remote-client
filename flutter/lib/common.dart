@@ -49,7 +49,7 @@ import 'sense/components/button.dart' show SenseButtonKind;
 import 'sense/components/spinner.dart' show SenseSpinner;
 import 'sense/strings/connect.dart';
 import 'sense/screens/controller/data/tray_link.dart'; // Sense Remote (D3e)
-import 'sense/router.dart' show senseMayOpenConnection; // Sense Remote (Sürüm 14, K-1)
+import 'sense/router.dart' show senseLinkAllowed; // Sense Remote (Sürüm 14, K-1)
 import 'sense/screens/controller/sense_home_strings.dart' show senseHomeRoleFrom; // Sense Remote (K-1)
 
 import 'package:flutter_hbb/native/win32.dart'
@@ -2293,18 +2293,12 @@ setEnvTerminalAdmin() {
 
 /// Sense Remote (Sürüm 14, K-1): this computer's role and its Sense sign-in (the panel token is
 /// kept in the local options; it never reaches the UI). Any read error refuses.
-bool _senseLinkAllowed() {
-  try {
-    return senseMayOpenConnection(
-        role: senseHomeRoleFrom(
-            incomingOnly: bind.isIncomingOnly(),
-            outgoingOnly: bind.isOutgoingOnly(),
-            settingsDisabled: bind.isDisableSettings()),
-        signedIn: bind.mainGetLocalOption(key: 'access_token').isNotEmpty);
-  } catch (_) {
-    return false;
-  }
-}
+bool _senseLinkAllowed() => senseLinkAllowed(
+    role: () => senseHomeRoleFrom(
+        incomingOnly: bind.isIncomingOnly(),
+        outgoingOnly: bind.isOutgoingOnly(),
+        settingsDisabled: bind.isDisableSettings()),
+    option: (key) => bind.mainGetLocalOption(key: key));
 
 // uri link handler
 bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
