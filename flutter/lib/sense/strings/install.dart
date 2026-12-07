@@ -278,7 +278,7 @@ const Map<String, String> kSenseInstallTr = {
   'perm-lead':
       'macOS bu izinleri yalnız bilgisayarın başında, bir kez onaylatır. Sırayla aç; durum burada kendiliğinden güncellenir.',
   'perm-lead-one':
-      'macOS bu izni yalnız bilgisayarın başında, bir kez onaylatır. Durum burada kendiliğinden güncellenir.',
+      'macOS bu izinleri yalnız bilgisayarın başında, bir kez onaylatır. Durum burada kendiliğinden güncellenir.',
   'perm-screen': 'Ekran Kaydı',
   'perm-screen-desc': 'Ekip bu bilgisayarın ekranını görebilsin.',
   'perm-accessibility': 'Erişilebilirlik',

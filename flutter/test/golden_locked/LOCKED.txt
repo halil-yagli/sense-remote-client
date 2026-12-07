@@ -14,5 +14,8 @@ bağlantı kartları        | ^flutter/test/goldens/connect_cards/
 ana ekran (liste)        | ^flutter/test/goldens/controller_list/
 Ayarlar                  | ^flutter/test/goldens/controller_settings/settings_
 Host kartı               | ^flutter/test/goldens/host/
-kamera görünümü (O22)    | ^flutter/test/goldens/camera/camera_view_(live|denied|busy).png
+kamera görünümü (O22)    | ^flutter/test/goldens/camera/camera_view_
+görüntülü görüşme       | ^flutter/test/goldens/call/
+kurulmamış ekranı       | ^flutter/test/goldens/unconfigured/
+K6 macOS izinleri       | ^flutter/test/goldens/install/(i07_|k6_)
 kilitli klasör           | ^flutter/test/golden_locked/

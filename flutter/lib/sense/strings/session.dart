@@ -95,7 +95,9 @@ abstract final class SenseSessionStrings {
 
   // Remote image scale (O1).
   static String scaleNote(int w, int h, int pct) => '$w×$h · %$pct ölçekte';
-  static String scaleNoteShort(int pct) => '%$pct ölçekte';
+  /// Sürüm 14 (Y2): the bar line drops this tail first when the left side is too narrow.
+  static const String scaleSuffix = ' ölçekte';
+  static String scaleNoteShort(int pct) => '%$pct$scaleSuffix';
 
   /// Sürüm 12 (FO-B2): the bar line "59 fps · 19 ms · %31 ölçekte".
   static String barLineWithScale(String line, int pct) =>
@@ -358,6 +360,7 @@ abstract final class SenseSessionStrings {
   static const String cameraWindow = 'Kamera';
   static String cameraN(int n) => 'Kamera $n';
   static const String cameraConnecting = 'Kamera bağlanıyor…';
+  static const String cameraNoAuth = 'Kamera yetkisi kapalı';
   static const String cameraNone = 'Kamera bulunamadı';
   static String cameraCount(int n) => '$n kamera';
   /// Sürüm 14 (KG): the camera's rate in the size chip (prototype "1280×720 · 30 fps").
