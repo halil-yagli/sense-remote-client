@@ -34,11 +34,11 @@ class SenseCamOnPill extends StatelessWidget {
       listenable: hub,
       builder: (context, _) {
         if (!senseHostCamOn(hub)) return const SizedBox.shrink();
-        final tail = '· ${SenseCallStrings.seesYou}${hub.micOn ? ' · ${SenseCallStrings.micAlsoOn}' : ''}';
+        final tail = '${SenseCallStrings.seesYou}${hub.micOn ? ' · ${SenseCallStrings.micAlsoOn}' : ''}';
         return Semantics(
           container: true,
           liveRegion: true,
-          label: '${SenseCallStrings.camOnHost} $tail',
+          label: '${SenseCallStrings.camOnHost} · $tail',
           child: IgnorePointer(
             child: Container(
               key: const Key('sense-cam-on-pill'),
@@ -46,20 +46,21 @@ class SenseCamOnPill extends StatelessWidget {
               decoration: BoxDecoration(
                 color: SenseColors.surface.withOpacity(SenseCamIndicatorSize.fillOpacity),
                 border: Border.all(color: SenseColors.hot.withOpacity(SenseCamIndicatorSize.frameOpacity)),
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(SenseRadii.categoryLarge),
               ),
               child: ExcludeSemantics(
+                // Two lines: the column beside the Host card is one tile wide, the
+                // sentence must be read whole (G-D2), never cut.
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   const SenseStatusDot(color: SenseColors.hot, size: SenseCamIndicatorSize.dot, blinking: true),
                   const SizedBox(width: SenseCamIndicatorSize.gap),
-                  Text(SenseCallStrings.camOnHost,
-                      style: SenseTextStyles.of(size: SenseFontSize.bodySmall, weight: SenseFontWeight.bold)),
-                  const SizedBox(width: 4),
                   Flexible(
-                    child: Text(tail,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: SenseTextStyles.of(size: SenseFontSize.bodySmall, color: SenseColors.textMuted)),
+                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(SenseCallStrings.camOnHost,
+                          style: SenseTextStyles.of(size: SenseFontSize.bodySmall, weight: SenseFontWeight.bold)),
+                      Text(tail,
+                          style: SenseTextStyles.of(size: SenseFontSize.hint, color: SenseColors.textMuted)),
+                    ]),
                   ),
                 ]),
               ),

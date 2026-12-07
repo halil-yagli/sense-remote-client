@@ -98,6 +98,8 @@ class SenseCallStrip extends StatelessWidget {
           ),
         ],
         const Spacer(),
+        // With a status the time gives way (it is also in the chat's "Görüşmede" row).
+        if (status == null) ...[
         Text(
           senseCallMmss(elapsed),
           key: const Key('sense-call-strip-time'),
@@ -106,6 +108,7 @@ class SenseCallStrip extends StatelessWidget {
             color: SenseColors.textSecondary,
           ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
         ),
+        ],
         const SizedBox(width: SenseCallStripSize.gap),
         SenseButton(
           key: const Key('sense-call-strip-end'),
