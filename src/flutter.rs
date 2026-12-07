@@ -825,14 +825,12 @@ impl InvokeUiSession for FlutterHandler {
 
     // Sense Remote (S16, SB-R): safety net of `display` in every window that shows it
     // (`render_watch`). Steps 1–2 and a held-back refresh return true (the video thread asks the
-    // Host for a key frame); step 3 sends `sense_rebind_texture {display}` to that window, whose
-    // app binds the display's texture again (SB-D).
+    // Host for a key frame). Binding the texture again is the app's own 4 s watch (SB-D).
     fn sense_draw_tick(&self, display: usize) -> bool {
         use sense_rw::Action;
         let now = sense_rw::now_ms();
         let mut refresh = false;
-        let mut rebind: Vec<SessionID> = Vec::new();
-        for (sid, h) in self.session_handlers.read().unwrap().iter() {
+        for (_, h) in self.session_handlers.read().unwrap().iter() {
             if !(h.displays.is_empty() || h.displays.contains(&display)) {
                 continue;
             }
@@ -847,16 +845,8 @@ impl InvokeUiSession for FlutterHandler {
                     crate::sense::diag::kinds::video_draw_watch(display, step, ms);
                     refresh = true;
                 }
-                Some(Action::Rebind { ms }) => {
-                    log::info!("Sense Remote: display {display} not drawn {ms} ms, texture again");
-                    crate::sense::diag::kinds::video_draw_watch(display, 3, ms);
-                    rebind.push(*sid);
-                }
                 None => {}
             }
-        }
-        for sid in rebind.iter() {
-            self.push_event_to("sense_rebind_texture", &[("display", json!(display))], &[sid]);
         }
         refresh
     }
@@ -2827,7 +2817,7 @@ mod sense_render_tests {
         assert!(r.sense_confirm(0, now).is_some());
         assert!(r.sense_confirm(0, now).is_none());
         r.register_pixelbuffer_texture(0, 0);
-        r.register_pixelbuffer_texture(0, 0x11);
+        assert!(r.register_pixelbuffer_texture(0, 0x11), "0 = no texture: the new one asks");
         assert!(r.sense_confirm(0, now).is_some());
     }
 

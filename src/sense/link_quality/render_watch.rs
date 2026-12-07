@@ -12,9 +12,11 @@
 //! - when a texture is bound, or the size is set, after a loss, a fresh key frame is asked for
 //!   (at most one per [`REFRESH_GAP_MS`]; a refresh held back by that gap goes out on the next
 //!   tick);
-//! - a texture bound in place of one that already showed a picture also asks (it starts blank);
+//! - a texture bound after the app took the display's texture away (pointer 0: page built again,
+//!   texture rebuilt) also asks: the new texture starts blank;
 //! - safety net: a frame was lost and still nothing was drawn after 1,5 s → new key frame, 3 s →
-//!   again, 4,5 s → the app binds the texture again. Once, until something is drawn.
+//!   again. Once, until something is drawn. Binding the texture again (4 s) is the app's own
+//!   watch (SB-D, #171); its new texture asks here when it is bound.
 //!
 //! "Drawn" here is "written into a bound texture" (Rust side) or "the app says it showed the
 //! first picture" (`session_sense_first_image`). A frame written into a texture the app no longer
@@ -28,7 +30,6 @@ pub const REFRESH_GAP_MS: u64 = 1_000;
 /// Safety net, measured from the first frame that was lost while nothing was drawn.
 pub const WATCH_REFRESH_MS: u64 = 1_500;
 pub const WATCH_AGAIN_MS: u64 = 3_000;
-pub const WATCH_REBIND_MS: u64 = 4_500;
 /// An old Host (no multi UI session) draws every frame into the one texture there is, whatever
 /// display the frame says; its state is kept under this key.
 pub const SINGLE_KEY: usize = usize::MAX;
@@ -90,8 +91,6 @@ pub enum Action {
     AfterBind,
     /// Safety net step 1 or 2: ask for a key frame; `ms` since the first undrawn loss.
     Refresh { step: u8, ms: u64 },
-    /// Safety net step 3: the app binds the display's texture again.
-    Rebind { ms: u64 },
 }
 
 /// State of one display of one UI session.
@@ -107,7 +106,7 @@ pub struct DisplayDraw {
     pending: bool,
     /// Time of the first loss while nothing was drawn (safety net start).
     undrawn_since: Option<u64>,
-    /// Safety net steps taken (0–3); back to 0 only when something is drawn.
+    /// Safety net steps taken (0–2); back to 0 only when something is drawn.
     step: u8,
     last_refresh: Option<u64>,
     /// `video/render_drop` written since the last bind / draw.
@@ -147,11 +146,10 @@ impl DisplayDraw {
         }
     }
 
-    /// The display's texture was taken away (pointer 0).
+    /// The display's texture was taken away (pointer 0): "no texture"; the next one starts blank
+    /// and asks for a key frame when it is bound.
     pub fn unbound(&mut self) {
-        if self.drawn {
-            self.blank_next = true;
-        }
+        self.blank_next = true;
         self.drawn = false;
         self.confirmed = false;
     }
@@ -205,17 +203,14 @@ impl DisplayDraw {
         let (due, action) = match self.step {
             0 => (WATCH_REFRESH_MS, Action::Refresh { step: 1, ms }),
             1 => (WATCH_AGAIN_MS, Action::Refresh { step: 2, ms }),
-            2 => (WATCH_REBIND_MS, Action::Rebind { ms }),
             _ => return None,
         };
         if ms < due {
             return None;
         }
         self.step += 1;
-        if matches!(action, Action::Refresh { .. }) {
-            self.last_refresh = Some(now);
-            self.pending = false;
-        }
+        self.last_refresh = Some(now);
+        self.pending = false;
         Some(action)
     }
 
@@ -279,12 +274,14 @@ mod tests {
         assert!(!d.sized(true, 2_000), "nothing lost since");
     }
 
-    /// Page built again / zombie texture (KN-2): the new texture starts blank, so it asks for a
-    /// picture although no frame was lost.
+    /// Page built again / zombie texture (KN-2): the app sends 0, then binds a new texture; it
+    /// starts blank, so it asks for a picture although no frame was lost (drawn or not).
     #[test]
     fn a_texture_bound_in_place_of_a_shown_one_asks() {
         let mut d = DisplayDraw::default();
         assert!(!d.bound(Path::Pixel, 0));
+        d.unbound();
+        assert!(d.bound(Path::Pixel, 2_000), "0 before anything was drawn");
         d.drew();
         d.unbound();
         assert!(d.bound(Path::Pixel, 5_000));
@@ -310,7 +307,7 @@ mod tests {
         assert_eq!(d.tick(5_000), None);
     }
 
-    /// Safety net 1,5 / 3 / 4,5 s, once until something is drawn.
+    /// Safety net 1,5 / 3 s, once until something is drawn.
     #[test]
     fn safety_net_steps_once() {
         let mut d = DisplayDraw::default();
@@ -319,15 +316,15 @@ mod tests {
         assert_eq!(d.tick(2_500), Some(Action::Refresh { step: 1, ms: 1_500 }));
         assert_eq!(d.tick(3_900), None);
         assert_eq!(d.tick(4_000), Some(Action::Refresh { step: 2, ms: 3_000 }));
-        assert_eq!(d.tick(5_400), None);
-        assert_eq!(d.tick(5_500), Some(Action::Rebind { ms: 4_500 }));
         assert_eq!(d.tick(60_000), None, "the chain runs once");
-        // The rebind brings a texture: still lost, so it asks (no loop of rebinds).
+        // The app rebuilds the texture (SB-D, 4 s): 0, then the new one, which asks.
+        d.unbound();
         assert!(d.bound(Path::Pixel, 60_100));
         d.lost(Path::Pixel, 60_200);
-        assert_eq!(d.tick(70_000), None);
-        // Drawn: a later loss starts a new chain.
+        assert_eq!(d.tick(70_000), None, "still once");
+        // Drawn, then a new texture whose frame is lost: a new chain.
         d.drew();
+        d.bound(Path::Pixel, 79_000);
         d.lost(Path::Pixel, 80_000);
         assert_eq!(d.tick(81_500), Some(Action::Refresh { step: 1, ms: 1_500 }));
     }
