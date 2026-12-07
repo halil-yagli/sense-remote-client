@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../sense.dart';
+import '../../../strings/common.dart';
 import '../../../strings/controller.dart';
 import '../computers/widgets.dart';
 import 'login_controller.dart';
@@ -67,9 +68,11 @@ class _SenseLoginPageState extends State<SenseLoginPage> {
       if (c.stage == SenseLoginStage.failed) ...[
         const SizedBox(height: _kGap - 4),
         SenseMeta(
-          c.error == SenseLoginError.noProvider
-              ? SenseControllerStrings.loginNoProvider
-              : SenseControllerStrings.loginFailed,
+          switch (c.error) {
+            SenseLoginError.noProvider => SenseControllerStrings.loginNoProvider,
+            SenseLoginError.panelUnreachable => SenseCommonStrings.panelUnreachable,
+            _ => SenseControllerStrings.loginFailed,
+          },
           color: SenseColors.dangerText,
         ),
       ],

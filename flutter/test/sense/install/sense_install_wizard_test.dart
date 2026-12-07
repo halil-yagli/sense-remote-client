@@ -131,6 +131,24 @@ class FakeBackend implements SenseInstallBackend {
     agentRestarts++;
     return restartResult;
   }
+
+  // macOS camera and microphone (Surum 14 MK).
+  SenseMacAvPermissions avPermissions = const SenseMacAvPermissions();
+  final requestedAv = <SenseMacAv>[];
+  final openedAvSettings = <SenseMacAv>[];
+
+  @override
+  Future<SenseMacAvPermissions> macAvPermissions() async => avPermissions;
+
+  @override
+  Future<String> requestMacAv(SenseMacAv permission) async {
+    requestedAv.add(permission);
+    return '';
+  }
+
+  @override
+  Future<void> openMacAvSettings(SenseMacAv permission) async =>
+      openedAvSettings.add(permission);
 }
 
 /// A few frames; never waits for the spinners (they turn for ever).
@@ -956,6 +974,117 @@ void main() {
       expect(find.byKey(const Key('sense-perm-inputMonitoring')), findsOneWidget);
       expect(find.byKey(const Key('sense-perm-screenRecording')), findsNothing);
       expect(find.text(t('perm-lead-one')), findsOneWidget);
+    });
+  });
+
+  group('K6 macOS kamera ve mikrofon (Sürüm 14 MK)', () {
+    Future<void> toPermissions(WidgetTester tester, FakeBackend backend,
+        {bool host = true, bool controller = false}) async {
+      await pumpWizard(tester, backend, mac: true);
+      await toSummary(tester, backend, host: host, controller: controller);
+      await tap(tester, 'sense-install');
+      await tester.pump(const Duration(seconds: 1));
+      await frames(tester);
+    }
+
+    Future<void> readAv(WidgetTester tester, FakeBackend backend, SenseMacAvPermissions p) async {
+      backend.avPermissions = p;
+      await tester.pump(const Duration(seconds: 1));
+      await frames(tester);
+    }
+
+    String status(WidgetTester tester, SenseMacAv p) =>
+        tester.widget<SenseChip>(find.byKey(Key('sense-perm-status-${p.kind}'))).label;
+
+    testWidgets('Host gets the two optional rows', (tester) async {
+      final backend = FakeBackend();
+      await toPermissions(tester, backend);
+      expect(find.byKey(const Key('sense-perm-camera')), findsOneWidget);
+      expect(find.byKey(const Key('sense-perm-microphone')), findsOneWidget);
+      expect(find.text(t('perm-av-lead')), findsOneWidget);
+      expect(status(tester, SenseMacAv.camera), t('perm-missing'));
+    });
+
+    testWidgets('Controller gets the two optional rows', (tester) async {
+      final backend = FakeBackend();
+      await toPermissions(tester, backend, host: false, controller: true);
+      expect(find.byKey(const Key('sense-perm-camera')), findsOneWidget);
+      expect(find.byKey(const Key('sense-perm-microphone')), findsOneWidget);
+      expect(find.byKey(const Key('sense-perm-screenRecording')), findsNothing);
+    });
+
+    testWidgets('Izin iste shows the prompt; the row turns green by itself', (tester) async {
+      final backend = FakeBackend();
+      await toPermissions(tester, backend);
+      await readAv(tester, backend,
+          const SenseMacAvPermissions(camera: SenseMacAvState.undetermined));
+      await tap(tester, 'sense-perm-request-camera');
+      expect(backend.requestedAv, [SenseMacAv.camera]);
+      expect(backend.openedAvSettings, isEmpty);
+      await readAv(tester, backend, const SenseMacAvPermissions(
+          camera: SenseMacAvState.granted, microphone: SenseMacAvState.undetermined));
+      expect(status(tester, SenseMacAv.camera), t('perm-granted'));
+      expect(find.byKey(const Key('sense-perm-request-camera')), findsNothing);
+      expect(find.byKey(const Key('sense-perm-request-microphone')), findsOneWidget);
+    });
+
+    testWidgets('refusal: explanation in the row and Sistem Ayarlari', (tester) async {
+      final backend = FakeBackend();
+      await toPermissions(tester, backend);
+      await readAv(tester, backend,
+          const SenseMacAvPermissions(microphone: SenseMacAvState.denied));
+      expect(status(tester, SenseMacAv.microphone), t('perm-denied'));
+      expect(find.byKey(const Key('sense-perm-note-microphone')), findsOneWidget);
+      expect(find.text(t('perm-av-denied')), findsOneWidget);
+      expect(find.byKey(const Key('sense-perm-request-microphone')), findsNothing);
+      await tap(tester, 'sense-perm-open-microphone');
+      expect(backend.openedAvSettings, [SenseMacAv.microphone]);
+      expect(backend.requestedAv, isEmpty);
+    });
+
+    testWidgets('restricted by an administrator: explained, no button', (tester) async {
+      final backend = FakeBackend();
+      await toPermissions(tester, backend);
+      await readAv(tester, backend,
+          const SenseMacAvPermissions(camera: SenseMacAvState.restricted));
+      expect(status(tester, SenseMacAv.camera), t('perm-restricted'));
+      expect(find.text(t('perm-av-restricted')), findsOneWidget);
+      expect(find.byKey(const Key('sense-perm-request-camera')), findsNothing);
+      expect(find.byKey(const Key('sense-perm-open-camera')), findsNothing);
+    });
+
+    testWidgets('unknown answer is handled like undetermined', (tester) async {
+      final backend = FakeBackend();
+      await toPermissions(tester, backend);
+      expect(status(tester, SenseMacAv.camera), t('perm-missing'));
+      expect(find.byKey(const Key('sense-perm-request-camera')), findsOneWidget);
+      expect(SenseMacAvState.parse('not ready'), SenseMacAvState.unknown);
+      expect(SenseMacAvState.parse('restricted'), SenseMacAvState.restricted);
+    });
+
+    testWidgets('never holds the step back: required granted, camera and mic denied',
+        (tester) async {
+      final backend = FakeBackend()
+        ..permissions = const SenseMacPermissions(
+            screenRecording: true, accessibility: true, inputMonitoring: true)
+        ..avPermissions = const SenseMacAvPermissions(
+            camera: SenseMacAvState.denied, microphone: SenseMacAvState.denied);
+      await toPermissions(tester, backend);
+      expect(find.byKey(const Key('sense-perm-next')), findsOneWidget);
+      await tap(tester, 'sense-perm-next');
+      expect(currentStep(tester), SenseInstallStep.done);
+      expect(find.text(t('done-permissions-missing')), findsNothing);
+    });
+
+    testWidgets('required missing: Daha sonra flow is unchanged', (tester) async {
+      final backend = FakeBackend()
+        ..avPermissions = const SenseMacAvPermissions(
+            camera: SenseMacAvState.granted, microphone: SenseMacAvState.granted);
+      await toPermissions(tester, backend);
+      await tap(tester, 'sense-perm-later');
+      expect(find.byKey(const Key('sense-perm-warning')), findsOneWidget);
+      await tap(tester, 'sense-perm-later');
+      expect(currentStep(tester), SenseInstallStep.done);
     });
   });
 

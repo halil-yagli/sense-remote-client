@@ -123,6 +123,10 @@ String senseOsLabel(String platform) {
   return '';
 }
 
+/// Sürüm 14 (#188): panel or connection server "online" → online. [panel] null = the panel sent
+/// nothing, [idServer] is the connection server's answer.
+bool senseOnlineOf(bool? panel, bool idServer) => (panel ?? false) || idServer;
+
 SenseComputer senseComputerOf(Peer peer, SensePanelOrder? order) {
   final extra = order?.extras[peer.id];
   final name = peer.hostname.trim().isNotEmpty
@@ -134,12 +138,13 @@ SenseComputer senseComputerOf(Peer peer, SensePanelOrder? order) {
     name: name,
     location: peer.note.trim(),
     os: senseOsLabel(peer.platform),
-    // The panel's view first (the numbers above the list are the panel's);
-    // the connection server's answer when the panel did not send one.
-    online: extra?.online ?? peer.online,
+    // Sürüm 14 (#188, S15): online when the panel OR the connection server says so (a Host that
+    // reached the connection server is connectable even while the panel's heartbeat is late).
+    // The connection still asks for the password and the grants; "Meşgul" stays the panel's.
+    online: senseOnlineOf(extra?.online, peer.online),
     displayCount: order?.displayCounts[peer.id],
     // A computer that is not online is never "busy" (panel rule, S8).
-    busyBy: (extra?.online ?? peer.online) ? extra?.busyBy : null,
+    busyBy: senseOnlineOf(extra?.online, peer.online) ? extra?.busyBy : null,
     lastSeenAt: extra?.lastSeenAt,
     listHealth: senseListHealthOf(extra),
   );
@@ -251,9 +256,41 @@ List<({String name, int count})> senseLocationsOf(List<SenseProject> projects) {
   return [for (final n in names) (name: n, count: counts[n]!)];
 }
 
-/// Search (computer, project, location, ID) and location filter. A project
-/// whose name matches keeps all its computers. Empty groups are dropped.
-List<SenseProject> senseFilter(List<SenseProject> projects, {String query = '', String? location}) {
+/// Sürüm 14 (#176, #49): the place chips of ONE project: each place its computers have, once, with
+/// the count inside this project, sorted the Turkish way. The same place name in two projects is
+/// two separate lists.
+List<({String name, int count})> senseLocationsIn(SenseProject project) =>
+    senseLocationsOf([project.withComputers(project.computers)]);
+
+/// Sürüm 14 (#176): the place chosen in [project] if its computers still have it; null = Tümü.
+String? senseValidLocation(SenseProject project, Map<String, String> chosen) {
+  final l = chosen[project.key];
+  if (l == null || l.isEmpty) return null;
+  return project.computers.any((c) => c.location == l) ? l : null;
+}
+
+/// Local option holding the chosen place per project (JSON `{projectKey: place}`), per account.
+String senseLocationFilterKey(String account) => 'sense-loc-filter-${senseFold(account)}';
+
+/// Reads the saved place per project; anything unreadable is "no filter".
+Map<String, String> senseReadLocations(String raw) {
+  try {
+    final v = jsonDecode(raw);
+    if (v is! Map) return const {};
+    return {
+      for (final e in v.entries)
+        if (e.key is String && e.value is String && (e.value as String).isNotEmpty) e.key as String: e.value as String,
+    };
+  } catch (_) {
+    return const {};
+  }
+}
+
+/// Search (computer, project, location, ID) and, per project, the place chosen there
+/// ([projectLocations] by project key; a global [location] still works for older callers). A
+/// project whose name matches keeps all its computers. Empty groups are dropped.
+List<SenseProject> senseFilter(List<SenseProject> projects,
+    {String query = '', String? location, Map<String, String> projectLocations = const {}}) {
   final q = senseFold(query.trim());
   final qId = q.replaceAll(RegExp(r'\s+'), '');
   bool hit(SenseComputer c) =>
@@ -262,7 +299,8 @@ List<SenseProject> senseFilter(List<SenseProject> projects, {String query = '', 
       (qId.isNotEmpty && RegExp(r'^\d+$').hasMatch(qId) && c.id.contains(qId));
   final out = <SenseProject>[];
   for (final p in projects) {
-    var list = location == null ? p.computers : p.computers.where((c) => c.location == location).toList();
+    final place = projectLocations[p.key] ?? location;
+    var list = place == null || place.isEmpty ? p.computers : p.computers.where((c) => c.location == place).toList();
     if (q.isNotEmpty && !senseFold(p.name).contains(q)) list = list.where(hit).toList();
     if (list.isNotEmpty) out.add(p.withComputers(list));
   }
@@ -385,6 +423,54 @@ String senseHealthTitle(SenseLevel level, {required bool online}) {
 /// "8 sn önce" from Unix seconds; null when unknown.
 String? senseAgoFrom(int? at, int now) =>
     at == null ? null : senseAgo(Duration(seconds: now - at < 0 ? 0 : now - at));
+
+// ------------------------------------------------------------------ list refresh (#188, #191)
+
+/// Answer of `GET /api/devices/rev` (panel contract: `ETag` = the list's revision; 304 when the
+/// `If-None-Match` revision is current). Status 0 = no answer at all.
+class SenseRevResult {
+  const SenseRevResult(this.status, [this.etag]);
+  final int status;
+  final String? etag;
+}
+
+/// How long a list may go without a full pull even when the revision did not change (health
+/// values and "son veri" are not part of the revision).
+const Duration kSenseFullPullEvery = Duration(seconds: 60);
+
+/// How often the Controller list looks at the revision and asks the connection server who is
+/// online (#188: was 30 s and 20 s).
+const Duration kSenseListEvery = Duration(seconds: 10);
+
+/// Whether the full list must be pulled after [r]: never pulled yet, the full-pull time is up, the
+/// revision changed, or the panel has no revision endpoint / did not answer (an ordinary pull).
+bool senseNeedsPull(
+  SenseRevResult r, {
+  required String? knownEtag,
+  required DateTime? lastPullAt,
+  required DateTime now,
+  Duration fullEvery = kSenseFullPullEvery,
+}) {
+  if (lastPullAt == null || now.difference(lastPullAt) >= fullEvery) return true;
+  if (r.status == 304) return false;
+  if (r.status == 200) return r.etag == null || r.etag != knownEtag;
+  return true;
+}
+
+/// `GET /api/devices/rev` with the known revision; never throws.
+Future<SenseRevResult> senseFetchRev(String? etag) async {
+  try {
+    final api = await bind.mainGetApiServer();
+    if (api.trim().isEmpty) return const SenseRevResult(0);
+    final headers = getHttpHeaders();
+    if (etag != null) headers['If-None-Match'] = etag;
+    final resp = await http.get(Uri.parse('$api/api/devices/rev'), headers: headers)
+        .timeout(const Duration(seconds: 6));
+    return SenseRevResult(resp.statusCode, resp.headers['etag']);
+  } catch (_) {
+    return const SenseRevResult(0);
+  }
+}
 
 // ------------------------------------------------------------------ backend
 

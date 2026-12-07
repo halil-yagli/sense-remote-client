@@ -14,11 +14,12 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../common.dart' show gFFI;
 import '../../../../models/platform_model.dart' show bind;
 import '../../../../models/user_model.dart' show UserModel;
+import '../../../data/panel_error.dart';
 
 enum SenseLoginStage { idle, starting, waiting, failed, done }
 
 /// Why the last attempt stopped.
-enum SenseLoginError { noProvider, failed }
+enum SenseLoginError { noProvider, failed, panelUnreachable }
 
 abstract class SenseLoginBackend {
   /// The OIDC provider to use ("google" when the panel offers it); null when
@@ -157,12 +158,12 @@ class SenseLoginController extends ChangeNotifier {
     _timer = Timer.periodic(interval, (_) => unawaited(_poll(attempt)));
   }
 
-  void _fail(int attempt) {
+  void _fail(int attempt, [SenseLoginError error = SenseLoginError.failed]) {
     if (attempt != _attempt) return;
     _timer?.cancel();
     _set(() {
       _stage = SenseLoginStage.failed;
-      _error = SenseLoginError.failed;
+      _error = error;
       _code = '';
     });
   }
@@ -188,7 +189,14 @@ class SenseLoginController extends ChangeNotifier {
         return;
       }
       final failed = v['failed_msg'];
-      if (failed is String && failed.isNotEmpty) return _fail(attempt);
+      if (failed is String && failed.isNotEmpty) {
+        // Sürüm 14: a page or server error from the panel is told in plain words, never raw.
+        return _fail(
+            attempt,
+            failed == kSensePanelUnreachable || senseLooksTechnical(failed)
+                ? SenseLoginError.panelUnreachable
+                : SenseLoginError.failed);
+      }
       final url = v['url'] is String ? v['url'] as String : '';
       final code = v['pairing_code'] is String ? v['pairing_code'] as String : '';
       final launched = v['url_launched'] == true;

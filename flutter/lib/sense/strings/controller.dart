@@ -59,6 +59,13 @@ abstract final class SenseControllerStrings {
   static const String location = 'Yer';
   static const String all = 'Tümü';
 
+  /// Sürüm 14 (#176): a project whose chosen place has no computer (prototype "Bu yerde bilgisayar yok.").
+  /// Sürüm 14 (#188): the list could not be refreshed for a minute; the last known list stays.
+  static const String staleTitle = 'Liste güncellenemiyor';
+  static const String staleText = 'Son bilinen liste gösteriliyor. İnternet bağlantını denetle; sorun sürerse Sense ekibine bildir.';
+
+  static const String noComputerHere = 'Bu yerde bilgisayar yok.';
+
   // Project group.
   static String groupSummary(int online, int offline) => '$online çevrimiçi · $offline kapalı';
   static const String noProject = 'Projesiz';
@@ -98,6 +105,9 @@ abstract final class SenseControllerStrings {
   // Left menu dots (FU-A3).
   static const String navUpdateDot = 'güncelleme var';
   static const String navHostDot = 'Host hazır değil';
+
+  /// Sürüm 14 (E5): a macOS permission is missing.
+  static const String navMacDot = 'macOS izni eksik';
 
   // LED detail (250 px box).
   static const String healthOk = 'Sağlıklı';

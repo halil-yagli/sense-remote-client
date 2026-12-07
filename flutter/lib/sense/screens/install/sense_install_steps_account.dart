@@ -46,7 +46,7 @@ extension _SenseInstallAccountStep on _SenseInstallWizardState {
       ], key: const Key('sense-login-timeout'));
     } else if (s.isFailed) {
       box = _statusBox(SenseLevel.hot, _t('login-failed'), [
-        _meta(s.detail.isNotEmpty ? s.detail : _t('login-failed-hint')),
+        _meta(senseFriendlyFailure(error: s.error, detail: s.detail, fallback: _t('login-failed-hint'))),
         _boxActions([
           _button(_t('retry'), _startLogin, primary: true, key: const Key('sense-login-retry')),
         ]),

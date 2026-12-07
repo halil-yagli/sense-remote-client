@@ -12,6 +12,7 @@ import '../../../components/sense_version_chip.dart' show senseAppVersion;
 import '../../../diag_log.dart';
 import '../../../sense.dart';
 import '../../../strings/controller.dart';
+import '../../host/mac_dot.dart';
 import '../../host/sense_home_mac.dart' show SenseMacPermissionCard;
 import '../../host/this_computer/this_computer_page.dart';
 import '../about/sense_about_page.dart';
@@ -71,6 +72,9 @@ class _SenseControllerShellState extends State<SenseControllerShell> with Widget
   late final SenseGrantsWatch _grants = SenseGrantsWatch(widget.grantsBackend);
   late final SenseLoginController _login = SenseLoginController(widget.loginBackend);
   SenseControllerNav _nav = SenseControllerNav.computers;
+
+  /// Sürüm 14 (7b): the settings category to open first (set only by "Ayarlar'da aç").
+  String? _settingsOpen;
   SenseLevel? _aboutLevel;
   SenseLevel? _hostLevel;
 
@@ -99,6 +103,7 @@ class _SenseControllerShellState extends State<SenseControllerShell> with Widget
   // Sense Remote (karar #103): every screen change of the Controller leaves a record.
   void _goto(SenseControllerNav n) {
     if (n != _nav) senseUiScreen('controller.${n.name}', from: 'controller.${_nav.name}');
+    if (n != SenseControllerNav.settings) _settingsOpen = null;
     setState(() => _nav = n);
   }
 
@@ -133,10 +138,16 @@ class _SenseControllerShellState extends State<SenseControllerShell> with Widget
           // T8: the opening screen with "yeni rolle açılıyor" (A2c router).
           // Sense Remote (D3b): splash, then the app reopens with the new role.
           onRoleRestart: senseRoleChangeReopen,
-          onOpenSettingsPassword: () => _goto(SenseControllerNav.settings),
+          // Sürüm 14 (7b): the password row lives in Güvenlik, not in the role category.
+          onOpenSettingsPassword: () {
+            _settingsOpen = SenseSettingsCategory.security;
+            _goto(SenseControllerNav.settings);
+          },
         ));
       case SenseControllerNav.settings:
-        return const SenseSettingsPage();
+        return SenseSettingsPage(
+            key: ValueKey('sense-settings-${_settingsOpen ?? ''}'),
+            initialOpen: _settingsOpen ?? SenseSettingsCategory.role);
       case SenseControllerNav.about:
         return const SenseAboutPage();
     }
@@ -155,12 +166,15 @@ class _SenseControllerShellState extends State<SenseControllerShell> with Widget
           hide: const {'signed_out'},
           builder: (context, wait) => SenseUpdateWatch(
           onStatus: _onUpdateStatus,
-          builder: (context, strip) => SenseControllerShellView(
+          builder: (context, strip) => _withMacDot((macLevel) => SenseControllerShellView(
             role: widget.role,
             nav: _nav,
             onNav: _goto,
             aboutLevel: _aboutLevel,
-            thisComputerLevel: _hostLevel,
+            // Sürüm 14 (E5): on a Mac a missing permission puts a dot next to "Ayarlar" (where the
+            // permissions are listed) and, for Host + Controller, next to "Bu bilgisayar".
+            settingsLevel: macLevel,
+            thisComputerLevel: widget.role == SenseHomeRole.both ? senseWorseDot(_hostLevel, macLevel) : _hostLevel,
             signedIn: signedIn,
             name: senseAccountName(user.displayName.value, email),
             email: email,
@@ -184,9 +198,13 @@ class _SenseControllerShellState extends State<SenseControllerShell> with Widget
                 ? _page(email)
                 // K-1 (Sürüm 14): signed out = sign in only, no connecting by ID.
                 : _scroll(SenseLoginPage(controller: _login)),
-          ),
+          )),
         ));
       });
+
+  Widget _withMacDot(Widget Function(SenseLevel? macLevel) build) => isMacOS
+      ? SenseMacDotWatch(role: widget.role, builder: (_, level) => build(level))
+      : build(null);
 }
 
 /// Pure view of the window (goldens and tests).
@@ -204,6 +222,7 @@ class SenseControllerShellView extends StatelessWidget {
     this.version,
     this.aboutLevel,
     this.thisComputerLevel,
+    this.settingsLevel,
     this.strip,
     this.splash = false,
     this.onSignOut,
@@ -228,6 +247,9 @@ class SenseControllerShellView extends StatelessWidget {
   /// FU-A3: dots in the menu (null / ok = none): Hakkında (update waits), Bu bilgisayar (Host not ready).
   final SenseLevel? aboutLevel;
   final SenseLevel? thisComputerLevel;
+
+  /// Sürüm 14 (E5): the dot next to "Ayarlar" (a macOS permission is missing).
+  final SenseLevel? settingsLevel;
   final Widget? strip;
   final bool splash;
   final VoidCallback? onSignOut;
@@ -300,7 +322,8 @@ class SenseControllerShellView extends StatelessWidget {
                     level: thisComputerLevel, levelLabel: SenseControllerStrings.navHostDot),
               ],
               const SizedBox(height: _kNavGap),
-              _item(SenseControllerNav.settings, SenseControllerStrings.settings),
+              _item(SenseControllerNav.settings, SenseControllerStrings.settings,
+                  level: settingsLevel, levelLabel: SenseControllerStrings.navMacDot),
               const SizedBox(height: _kNavGap),
               _item(SenseControllerNav.about, SenseControllerStrings.about,
                   level: aboutLevel, levelLabel: SenseControllerStrings.navUpdateDot),
