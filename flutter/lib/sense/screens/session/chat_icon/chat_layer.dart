@@ -17,6 +17,11 @@ import '../../../sense.dart';
 import '../../../strings/chat.dart';
 import '../../shared/chat/chat_controller.dart';
 import '../../shared/chat/chat_popup.dart';
+import '../../shared/call/call_card.dart';
+import '../../shared/call/call_flow.dart';
+import '../../shared/call/call_hub.dart';
+import '../../shared/call/call_tiles.dart';
+import '../../shared/call/data/cam_state.dart';
 import '../popups/status/status_widgets.dart' show SenseChatIconPlacement;
 import 'chat_icon.dart';
 import 'chat_notice.dart';
@@ -33,6 +38,9 @@ abstract final class SenseChatLayerSize {
 
   /// Notification card gap from the bottom-right corner.
   static const double noticeInset = 20;
+
+  /// Sürüm 14: ringing card from the top (`.p14ring`).
+  static const double callCardTop = 14;
 }
 
 class SenseChatLayer extends StatefulWidget {
@@ -49,9 +57,26 @@ class SenseChatLayer extends StatefulWidget {
     this.dropBuilder,
     this.animate = true,
     this.iconPlacement,
+    this.callHub,
+    this.callFlow,
+    this.callTop = 0,
+    this.callPicture,
   });
 
   final SenseChatController controller;
+
+  /// Sürüm 14 (O11): the video call of this connection — tiles over the remote screen,
+  /// camera ring on the icon. Null = voice only, as before.
+  final SenseCallHub? callHub;
+
+  /// Sürüm 14 (O11 G-A1 G-A2): ringing card at the top centre, 30 sn, "Cevap yok".
+  final SenseCallFlow? callFlow;
+
+  /// Tiles and the ringing card stay below this (the session bar).
+  final double callTop;
+
+  /// Goldens: a still picture for the tiles.
+  final SenseCallPicture? callPicture;
 
   /// Sense Remote (C1): where the icon is, for the right popups to end above it.
   final ValueNotifier<SenseChatIconPlacement?>? iconPlacement;
@@ -108,7 +133,12 @@ class SenseChatLayerState extends State<SenseChatLayer> {
     _sub = c.incoming.listen(_onIncoming);
     widget.popups?.addListener(_onPopups);
     c.addListener(_onChat);
+    widget.callHub?.addListener(_onHub);
     _watchFocus(widget.windowFocused);
+  }
+
+  void _onHub() {
+    if (mounted) setState(() {});
   }
 
   void _watchFocus(ValueListenable<bool>? source) {
@@ -137,6 +167,10 @@ class SenseChatLayerState extends State<SenseChatLayer> {
       widget.popups?.addListener(_onPopups);
     }
     if (old.windowFocused != widget.windowFocused) _watchFocus(widget.windowFocused);
+    if (old.callHub != widget.callHub) {
+      old.callHub?.removeListener(_onHub);
+      widget.callHub?.addListener(_onHub);
+    }
   }
 
   @override
@@ -146,6 +180,7 @@ class SenseChatLayerState extends State<SenseChatLayer> {
     widget.popups?.removeListener(_onPopups);
     _focusSource?.removeListener(_onFocus);
     c.removeListener(_onChat);
+    widget.callHub?.removeListener(_onHub);
     super.dispose();
   }
 
@@ -255,7 +290,33 @@ class SenseChatLayerState extends State<SenseChatLayer> {
           WidgetsBinding.instance.addPostFrameCallback((_) => place.value = next);
         }
       }
+      final hub = widget.callHub;
+      final flow = widget.callFlow;
       return Stack(clipBehavior: Clip.none, children: [
+        // Sürüm 14 (O11): a layer, not a popup — under the chat and the icon.
+        if (hub != null)
+          Positioned.fill(
+            child: SenseCallTiles(
+              hub: hub,
+              peerName: widget.labels.peer,
+              top: widget.callTop,
+              island: true,
+              picture: widget.callPicture,
+            ),
+          ),
+        if (flow != null)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: widget.callTop + SenseChatLayerSize.callCardTop,
+            child: Center(
+              child: SenseCallCard(
+                flow: flow,
+                peerName: widget.labels.peer,
+                video: hub?.state.videoCall ?? false,
+              ),
+            ),
+          ),
         if (!c.isOpen)
           Positioned(
             left: icon.dx,
@@ -263,6 +324,7 @@ class SenseChatLayerState extends State<SenseChatLayer> {
             child: SenseChatIcon(
               unread: c.unread,
               inCall: c.phase == SenseCallPhase.active || c.phase == SenseCallPhase.calling,
+              camOn: hub != null && hub.running && hub.state.video && hub.state.me == SenseCamStatus.on,
               transferring: c.transferring,
               onTap: c.open,
               onDrag: _drag,
@@ -322,6 +384,8 @@ class SenseChatLayerState extends State<SenseChatLayer> {
           dropBuilder: widget.dropBuilder,
           from: bottomHalf ? SensePopupFrom.bottom : SensePopupFrom.top,
           animateIn: widget.animate,
+          videoCall: widget.callHub?.state.videoCall ?? false,
+          callExtra: widget.callHub == null ? null : SenseCallHint(hub: widget.callHub!),
         ),
       ),
     );

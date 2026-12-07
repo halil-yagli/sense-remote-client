@@ -17,6 +17,8 @@ import '../../../models/server_model.dart';
 import '../../sense.dart';
 import '../../strings/chat.dart';
 import '../../strings/host_live.dart';
+import '../shared/call/call_hub.dart';
+import '../shared/call/cam_indicator.dart';
 import '../shared/chat/chat_bubbles.dart';
 import '../shared/chat/chat_call.dart';
 import '../shared/chat/chat_composer.dart';
@@ -98,6 +100,7 @@ class SenseHostCard extends StatefulWidget {
     this.endedInfo,
     this.chatVisible = false,
     this.adminLine,
+    this.callHub,
   });
 
   /// The one connection (#40: one Controller at a time).
@@ -143,6 +146,10 @@ class SenseHostCard extends StatefulWidget {
 
   /// #157: "Yönetici terminali açık · e-posta"; null when no admin terminal is open.
   final String? adminLine;
+
+  /// Sürüm 14 (H4 G-D1 G-D2): the connection's video call — "görüntülü arıyor", and
+  /// "Kameran açık" with "Kamerayı kapat" while the camera is on. Null = voice only.
+  final SenseCallHub? callHub;
 
   @override
   State<SenseHostCard> createState() => _SenseHostCardState();
@@ -234,10 +241,12 @@ class _SenseHostCardState extends State<SenseHostCard> {
                         ],
                         onEnd: widget.actions.onEnd,
                       ),
+                      if (widget.callHub != null) SenseHostCamRow(hub: widget.callHub!),
+                      if (widget.callHub != null) const SizedBox(height: SenseHostCardSize.boxGap),
                     ],
                     if (live && c.phase == SenseCallPhase.incoming) ...[
                       SenseIncomingCallBox(
-                        text: SenseChatLabels.host.incomingCall,
+                        text: SenseChatLabels.host.incoming(video: widget.callHub?.state.videoCall ?? false),
                         keyPrefix: 'sense-host',
                         onAnswer: widget.actions.onAnswerCall,
                       ),
@@ -312,6 +321,8 @@ class _SenseHostCardState extends State<SenseHostCard> {
     switch (e) {
       case SenseChatText():
         return SenseChatBubble(text: e.text, author: author, time: time, mine: e.mine);
+      case SenseChatNote():
+        return SenseChatNoteLine(text: e.text);
       case SenseChatFileEntry():
         final job = c.job(e.jobId);
         if (job == null) return const SizedBox.shrink();

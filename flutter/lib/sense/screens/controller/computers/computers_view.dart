@@ -40,11 +40,13 @@ class SenseComputersView extends StatefulWidget {
     this.canRelay = false,
     this.onConnectRelay,
     this.grantsMissing = false,
+    this.stale = false,
     this.onRetry,
     this.onTileOrder,
     this.onGroupOrder,
     this.initialQuery = '',
-    this.initialLocation,
+    this.initialLocations = const {},
+    this.onLocations,
     this.initialIdOpen = false,
     this.ledOpenId,
     this.moreOpenId,
@@ -83,6 +85,9 @@ class SenseComputersView extends StatefulWidget {
 
   /// The grants envelope could not be read ("Yetkiler panelden alınamadı").
   final bool grantsMissing;
+
+  /// Sürüm 14 (#188): the list could not be refreshed for a minute (the last list stays shown).
+  final bool stale;
   final VoidCallback? onRetry;
 
   /// New in-group order of a project (ids of all its computers).
@@ -93,7 +98,11 @@ class SenseComputersView extends StatefulWidget {
 
   /// Goldens and tests.
   final String initialQuery;
-  final String? initialLocation;
+
+  /// Sürüm 14 (#176): the place chosen in each project (project key → place), as saved; changes go
+  /// to [onLocations] so the page can keep them.
+  final Map<String, String> initialLocations;
+  final ValueChanged<Map<String, String>>? onLocations;
   final bool initialIdOpen;
 
   /// Goldens: the LED box of this computer is shown open.
@@ -109,7 +118,7 @@ class SenseComputersView extends StatefulWidget {
 class _SenseComputersViewState extends State<SenseComputersView> {
   late final TextEditingController _search = TextEditingController(text: widget.initialQuery);
   late String _query = widget.initialQuery;
-  late String? _location = widget.initialLocation;
+  late final Map<String, String> _locations = {...widget.initialLocations};
   late bool _idOpen = widget.initialIdOpen;
 
   /// The group the person opened (null with [_chosen] = all closed).
@@ -130,10 +139,15 @@ class _SenseComputersViewState extends State<SenseComputersView> {
       old.health?.removeListener(_changed);
       widget.health?.addListener(_changed);
     }
-    // A location that is no longer in the list is dropped.
-    if (_location != null && !senseLocationsOf(widget.projects).any((l) => l.name == _location)) {
-      _location = null;
+    // A place that a project no longer has is dropped (the saved choice follows the list).
+    var dropped = false;
+    for (final p in widget.projects) {
+      if (_locations.containsKey(p.key) && senseValidLocation(p, _locations) == null) {
+        _locations.remove(p.key);
+        dropped = true;
+      }
     }
+    if (dropped) WidgetsBinding.instance.addPostFrameCallback((_) => widget.onLocations?.call({..._locations}));
   }
 
   @override
@@ -149,7 +163,7 @@ class _SenseComputersViewState extends State<SenseComputersView> {
 
   bool _isOpen(SenseProject p, int index) {
     if (_chosen) return p.key == _openKey;
-    return index == 0 || _query.trim().isNotEmpty || _location != null;
+    return index == 0 || _query.trim().isNotEmpty || _locations.containsKey(p.key);
   }
 
   void _toggle(SenseProject p, int index) => setState(() {
@@ -194,6 +208,26 @@ class _SenseComputersViewState extends State<SenseComputersView> {
           onConnectRelay: widget.onConnectRelay,
           enabled: widget.canConnect,
           disabledTip: SenseControllerStrings.noRightTip,
+        ),
+      if (widget.stale && all.isNotEmpty)
+        SenseBox(
+          key: const Key('sense-list-stale'),
+          title: SenseControllerStrings.staleTitle,
+          level: SenseLevel.warn,
+          children: [
+            const SenseMeta(SenseControllerStrings.staleText),
+            const SizedBox(height: SenseUi.rowPadV - 1),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SenseButton(
+                key: const Key('sense-list-stale-retry'),
+                label: SenseControllerStrings.retry,
+                kind: SenseButtonKind.primary,
+                size: SenseButtonSize.small,
+                onPressed: widget.onRetry,
+              ),
+            ),
+          ],
         ),
       if (widget.grantsMissing)
         const SenseBox(
@@ -265,10 +299,9 @@ class _SenseComputersViewState extends State<SenseComputersView> {
           ];
       }
     }
-    final shown = senseFilter(all, query: _query, location: _location);
+    // Sürüm 14 (#176): the search narrows the groups; the place chips live inside each group.
+    final shown = senseFilter(all, query: _query);
     final out = <Widget>[_tiles(counts)];
-    final locations = senseLocationsOf(all);
-    if (locations.isNotEmpty) out.add(_locationBar(locations));
     if (shown.isEmpty) {
       _want(const [], const []);
       out.add(SenseBox(
@@ -294,9 +327,12 @@ class _SenseComputersViewState extends State<SenseComputersView> {
     for (var i = 0; i < shown.length; i++) {
       final p = shown[i];
       final full = all.firstWhere((x) => x.key == p.key, orElse: () => p);
+      final place = senseValidLocation(p, _locations);
       out.add(SenseProjectGroup(
         key: ValueKey('sense-pg-${p.key}'),
         project: p,
+        shown: place == null ? null : p.computers.where((c) => c.location == place).toList(),
+        locationBar: _locationBar(p, place),
         open: open[i],
         onToggle: () => _toggle(p, i),
         level: senseGroupLevel(full, (id) => widget.health?.of(id)),
@@ -415,40 +451,52 @@ class _SenseComputersViewState extends State<SenseComputersView> {
         ]),
       );
 
-  Widget _locationBar(List<({String name, int count})> locations) => Wrap(
-        key: const Key('sense-list-locations'),
-        spacing: _kLocGap,
-        runSpacing: _kLocGap,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(right: _kLocGap - 2),
-            child: Text(senseUpperTr(SenseControllerStrings.location),
-                style: SenseTextStyles.of(
-                    size: SenseFontSize.hint, color: SenseColors.textMuted, letterSpacingEm: SenseLetterSpacing.caps)),
-          ),
+  /// Place chips of one project (prototype `locBarP`): "YER · Tümü N · Ana salon 1 …", the chosen
+  /// place white. Null when none of the project's computers has a place.
+  Widget? _locationBar(SenseProject p, String? place) {
+    final locations = senseLocationsIn(p);
+    if (locations.isEmpty) return null;
+    void choose(String? name) {
+      setState(() {
+        if (name == null) {
+          _locations.remove(p.key);
+        } else {
+          _locations[p.key] = name;
+        }
+      });
+      widget.onLocations?.call({..._locations});
+    }
+
+    return Wrap(
+      key: Key('sense-list-locations-${p.key}'),
+      spacing: _kLocGap,
+      runSpacing: _kLocGap,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(right: _kLocGap - 2),
+          child: Text(senseUpperTr(SenseControllerStrings.location),
+              style: SenseTextStyles.of(
+                  size: SenseFontSize.hint, color: SenseColors.textMuted, letterSpacingEm: SenseLetterSpacing.caps)),
+        ),
+        _LocationChip(
+          key: Key('sense-loc-all-${p.key}'),
+          label: SenseControllerStrings.all,
+          count: p.computers.length,
+          selected: place == null,
+          onTap: () => choose(null),
+        ),
+        for (final l in locations)
           _LocationChip(
-            key: const Key('sense-loc-all'),
-            label: SenseControllerStrings.all,
-            selected: _location == null,
-            onTap: () => setState(() {
-              _location = null;
-              _chosen = false;
-            }),
+            key: Key('sense-loc-${p.key}-${l.name}'),
+            label: l.name,
+            count: l.count,
+            selected: place == l.name,
+            onTap: () => choose(place == l.name ? null : l.name),
           ),
-          for (final l in locations)
-            _LocationChip(
-              key: Key('sense-loc-${l.name}'),
-              label: l.name,
-              count: l.count,
-              selected: _location == l.name,
-              onTap: () => setState(() {
-                _location = _location == l.name ? null : l.name;
-                _chosen = false;
-              }),
-            ),
-        ],
-      );
+      ],
+    );
+  }
 }
 
 /// Location chip (`.locbar button`): selected white.

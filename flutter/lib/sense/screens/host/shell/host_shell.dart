@@ -5,6 +5,7 @@
 // H1): Hakkında and the version open the Sense About inside this window.
 import 'package:flutter/widgets.dart';
 
+import '../../../../common.dart' show isMacOS;
 import '../../../router.dart' show senseAboutRequest, senseRoleChangeReopen;
 import '../../../sense.dart';
 import '../../../strings/host.dart';
@@ -12,6 +13,7 @@ import '../../controller/sense_update_view.dart' show SenseUpdateWatch;
 import '../../controller/shell/nav_dots.dart' show SenseHostDotWatch, senseAboutNavLevel;
 import '../../controller/update/sense_update_model.dart' show SenseUpdateStatus;
 import '../../controller/sense_home_strings.dart' show SenseHomeRole;
+import '../mac_dot.dart';
 import '../this_computer/this_computer_page.dart';
 import '../../unconfigured/sense_role_wait.dart' show SenseRoleWaitWatch, senseStripWithWait;
 import '../../../../desktop/pages/desktop_tab_page.dart' show DesktopTabPage;
@@ -77,10 +79,11 @@ class _SenseHostShellState extends State<SenseHostShell> {
   Widget build(BuildContext context) => SenseRoleWaitWatch(
       builder: (context, wait) => SenseUpdateWatch(
         onStatus: _onUpdateStatus,
-        builder: (context, strip) => SenseHostShellView(
+        builder: (context, strip) => _withMacDot((macLevel) => SenseHostShellView(
           nav: _nav,
           version: senseAppVersion(),
-          navLevel: _hostLevel,
+          // Sürüm 14 (E5): on a Mac a missing permission also puts a dot next to "Bu bilgisayar".
+          navLevel: senseWorseDot(_hostLevel, macLevel),
           aboutLevel: _aboutLevel,
           onNav: (n) => setState(() => _nav = n),
           strip: senseStripWithWait(strip, wait),
@@ -93,8 +96,12 @@ class _SenseHostShellState extends State<SenseHostShell> {
                     // opening screen covers the window while the app reopens.
                     onRoleRestart: senseRoleChangeReopen,
                   )),
-        ),
+        )),
       ));
+
+  Widget _withMacDot(Widget Function(SenseLevel? macLevel) build) => isMacOS
+      ? SenseMacDotWatch(role: SenseHomeRole.host, builder: (_, level) => build(level))
+      : build(null);
 }
 
 /// Pure view of the window (goldens and tests).

@@ -26,6 +26,16 @@ class GroupModel {
   var _cacheLoadOnceFlag = false;
   var _statusCode = 200;
 
+  // Sense Remote (#188, S15): the connection server's "online" answers are only trusted for
+  // [kSenseOnlinesTrust]; a failed user refresh no longer freezes the list; a list that could not
+  // be refreshed for [kSenseStaleAfter] is told on the screen.
+  DateTime? _onlinesAt;
+  DateTime? _userRetryAt;
+  int _userRetryStep = 0;
+  bool _pullOk = false;
+  DateTime? senseLastOkAt;
+  final RxBool senseStale = false.obs;
+
   final Map<String, VoidCallback> _peerIdUpdateListeners = {};
 
   bool get emtpy => deviceGroups.isEmpty && users.isEmpty && peers.isEmpty;
@@ -37,22 +47,52 @@ class GroupModel {
         name: PeersModelName.group,
         getInitPeers: () => peers,
         loadEvent: LoadEvent.group);
+    // Sense Remote: when the connection server last answered "who is online".
+    platformFFI.registerEventHandler('callback_query_onlines', 'sense-group-onlines', (evt) async {
+      _onlinesAt = DateTime.now();
+    });
+  }
+
+  /// Sense Remote: the user refresh failed (`networkError`); try it again with a growing wait
+  /// (30 s, 60 s, 2 min, 5 min) instead of leaving the list frozen until the next start.
+  void _senseRetryUser() {
+    final now = DateTime.now();
+    if (_userRetryAt != null && now.isBefore(_userRetryAt!)) return;
+    final secs = senseUserRetrySeconds(_userRetryStep);
+    _userRetryStep++;
+    _userRetryAt = now.add(Duration(seconds: secs));
+    gFFI.userModel.refreshCurrentUser();
   }
 
   Future<void> pull({force = true, quiet = false}) async {
     if (bind.isDisableGroupPanel()) return;
     if (!gFFI.userModel.isLogin || groupLoading.value) return;
-    if (gFFI.userModel.networkError.isNotEmpty) return;
+    // Sense Remote (#188): was `return` — one failed user refresh froze the list until a restart.
+    if (gFFI.userModel.networkError.isNotEmpty) {
+      _senseRetryUser();
+    } else {
+      _userRetryStep = 0;
+      _userRetryAt = null;
+    }
     if (!force && initialized) return;
     if (!quiet) {
       groupLoading.value = true;
       groupLoadError.value = "";
     }
+    _pullOk = false;
     try {
       await _pull();
       _tryHandlePullError();
     } catch (e) {
       print("pull accessibles error: $e");
+    }
+    // Sense Remote (#188): the screen says so when the list stays stale.
+    final nowAt = DateTime.now();
+    if (_pullOk && _statusCode == 200) {
+      senseLastOkAt = nowAt;
+      senseStale.value = false;
+    } else if (senseIsStale(senseLastOkAt, nowAt)) {
+      senseStale.value = true;
     }
     groupLoading.value = false;
     initialized = true;
@@ -99,13 +139,18 @@ class GroupModel {
       selectedAccessibleItemName.value = '';
     }
     // recover online
-    final oldOnlineIDs = peers.where((e) => e.online).map((e) => e.id).toList();
+    // Sense Remote (#188): an old "online" is carried over only while the connection server's
+    // answer is fresh; the next answer replaces it.
+    final oldOnlineIDs = senseOnlinesFresh(_onlinesAt, DateTime.now())
+        ? peers.where((e) => e.online).map((e) => e.id).toList()
+        : <String>[];
     peers.value = tmpPeers;
     peers
         .where((e) => oldOnlineIDs.contains(e.id))
         .map((e) => e.online = true)
         .toList();
     groupLoadError.value = '';
+    _pullOk = true;
     _callbackPeerUpdate();
   }
 
@@ -306,6 +351,8 @@ class GroupModel {
     }
   }
 
+  String? _savedCache;
+
   void _saveCache() {
     try {
       final map = (<String, dynamic>{
@@ -314,7 +361,11 @@ class GroupModel {
         "users": users.map((e) => e.toGroupCacheJson()).toList(),
         'peers': peers.map((e) => e.toGroupCacheJson()).toList()
       });
-      bind.mainSaveGroup(json: jsonEncode(map));
+      // Sense Remote (#191, R3): an unchanged cache is not written to the disk again.
+      final text = jsonEncode(map);
+      if (text == _savedCache) return;
+      _savedCache = text;
+      bind.mainSaveGroup(json: text);
     } catch (e) {
       debugPrint('group save:$e');
     }
@@ -388,4 +439,23 @@ class GroupModel {
       deviceGroups.clear();
     }
   }
+}
+
+/// Sense Remote (#188): how long the connection server's "online" answer is trusted.
+const Duration kSenseOnlinesTrust = Duration(seconds: 40);
+
+/// Sense Remote (#188): the list counts as stale after this long without a good refresh.
+const Duration kSenseStaleAfter = Duration(seconds: 60);
+
+/// Whether the last "who is online" answer ([at]) is still fresh at [now].
+bool senseOnlinesFresh(DateTime? at, DateTime now) => at != null && now.difference(at) < kSenseOnlinesTrust;
+
+/// Whether a list last refreshed at [lastOk] is stale at [now] (never refreshed = not stale yet:
+/// the loading and error boxes cover that).
+bool senseIsStale(DateTime? lastOk, DateTime now) => lastOk != null && now.difference(lastOk) > kSenseStaleAfter;
+
+/// Wait before the [step]-th retry of the user refresh: 30 s, 60 s, 2 min, then 5 min.
+int senseUserRetrySeconds(int step) {
+  const steps = [30, 60, 120, 300];
+  return steps[step < 0 ? 0 : (step >= steps.length ? steps.length - 1 : step)];
 }

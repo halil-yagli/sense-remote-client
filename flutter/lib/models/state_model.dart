@@ -55,6 +55,10 @@ class StateGlobal {
 
   /// Sense Remote: height of the Sense session bar (0 while hidden); set by the bar.
   final RxDouble senseBarHeight = 0.0.obs;
+
+  /// Sense Remote (Sürüm 14, KG, O22): height of the bar under the camera picture (0 in every
+  /// other window); the canvas ends above it.
+  final RxDouble senseBottomBarHeight = 0.0.obs;
   RxBool get showTabBar => _showTabBar;
   RxDouble get resizeEdgeSize => _resizeEdgeSize;
   RxDouble get windowBorderWidth => _windowBorderWidth;

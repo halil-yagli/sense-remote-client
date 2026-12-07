@@ -132,6 +132,36 @@ class SenseCm {
         work, kSenseCmIconSize * scale, kSenseCmMargin * scale));
   }
 
+  /// Sürüm 14 (H4 G-D1): a video call runs — the open card's window carries the tiles'
+  /// column ([senseCmPanelSizeFor]).
+  static bool _callColumn = false;
+  static Size get _panelSize => senseCmPanelSizeFor(call: _callColumn);
+
+  /// Asks for the column (from the root's build); the window is resized after the frame.
+  static void wantCallColumn(bool on) {
+    if (on == _callColumn) return;
+    _callColumn = on;
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_resizeOpenPanel()));
+  }
+
+  /// The open card keeps the icon's corner and grows / shrinks away from it.
+  static Future<void> _resizeOpenPanel() async {
+    if (!open.value || _busy) return;
+    _busy = true;
+    try {
+      final info = await _windowInfo();
+      if (info != null) {
+        final (frame, area, scale) = info;
+        final icon = senseCmIconRectFromPanel(frame, kSenseCmIconSize * scale, area, _anchor);
+        await _setBounds(senseCmPanelRect(icon, _panelSize * scale, area, _anchor));
+      } else {
+        await windowManager.setSize(_panelSize);
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+
   /// Opens the card out of the icon (from the edge tab it opens beside the
   /// icon's way back).
   static Future<void> openPanel() async {
@@ -154,10 +184,10 @@ class SenseCm {
         _anchor = senseCmAnchorFor(frame, area);
         open.value = true;
         await _setBounds(senseCmPanelRect(
-            frame, kSenseCmPanelSize * scale, area, _anchor));
+            frame, _panelSize * scale, area, _anchor));
       } else {
         open.value = true;
-        await windowManager.setSize(kSenseCmPanelSize);
+        await windowManager.setSize(_panelSize);
       }
       // #193: the open card takes the keyboard (chat); the icon never does.
       senseCmSetNoActivate(false);

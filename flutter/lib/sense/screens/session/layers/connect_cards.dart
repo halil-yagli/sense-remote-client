@@ -371,7 +371,11 @@ class SenseConnectController extends ChangeNotifier {
     busySince = card == SenseConnectCard.busy ? senseBusySinceOf(text) : null;
     refused = card == SenseConnectCard.refused ? senseRefusedReasonOf(text) : null;
     if (card == SenseConnectCard.busy || card == SenseConnectCard.offline) _loadPanel();
+    // Sürüm 14 (KG, D13-5): RustDesk connects a tunnel again only when a program uses it, so an
+    // automatic "yeniden deneniyor" would take the error card down after ~1 s for nothing
+    // (`card_hide why=user`). A tunnel's error card stays until the user acts on it.
     final retryable = hasRetry &&
+        kind != SenseConnectKind.tunnel &&
         (card == SenseConnectCard.timeout ||
             card == SenseConnectCard.network ||
             card == SenseConnectCard.failed ||
@@ -460,10 +464,10 @@ class SenseConnectController extends ChangeNotifier {
 
   /// The card goes away for good (no dot): the tunnel's "Bağlanılıyor" after its retry, which
   /// RustDesk does not reconnect (`ui/card_hide why=user`).
-  void putAway() {
+  void putAway({String why = 'user'}) {
     if (_card == null) return;
     _retryIn = null;
-    _set(null, why: 'user');
+    _set(null, why: why);
   }
 
   /// A click on the logo: the card comes back (reverse flight).

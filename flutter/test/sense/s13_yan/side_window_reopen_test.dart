@@ -175,17 +175,19 @@ void main() {
         kind: SenseConnectKind.tunnel, host: SenseTunnelConnectHost(inner, id: 't'), session: inner);
     tearDown(() => SenseConnectCards.remove('t'));
 
-    test('automatic retry: the card goes back to the rule list, a later error still gets its card', () async {
+    // Sürüm 14 (KG, D13-5): replaces "automatic retry takes the card down after ~1 s". RustDesk
+    // does not reconnect a tunnel, so there is no automatic retry: the error card stays until the
+    // user acts, and a later error still gets its card.
+    test('no automatic retry: the error card stays, a later error still gets its card', () async {
       final inner = FakeConnectHost();
       final c = tunnel(inner);
       expect(c.onMessage('error', 'Connection Error', 'Timeout', true), isTrue);
       expect(c.card, SenseConnectCard.timeout);
-      c.tick(); // retryIn 1 → automatic retry
-      expect(inner.calls, ['retry']);
-      await Future<void>.delayed(Duration.zero);
-      expect(c.card, isNull, reason: 'RustDesk does not reconnect a tunnel on retry: no endless "Bağlanılıyor"');
       c.tick();
-      expect(c.card, isNull);
+      await Future<void>.delayed(Duration.zero);
+      c.tick();
+      expect(inner.calls, isEmpty);
+      expect(c.card, SenseConnectCard.timeout, reason: 'the card waits for the user');
       expect(c.onMessage('error', 'Connection Error', 'Timeout', true), isTrue);
       expect(c.card, SenseConnectCard.timeout);
     });

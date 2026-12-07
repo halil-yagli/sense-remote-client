@@ -5,8 +5,10 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import 'sense_mac_av_permissions.dart';
 import 'sense_mac_permissions.dart';
 
+export 'sense_mac_av_permissions.dart';
 export 'sense_mac_permissions.dart';
 
 /// Limits match the panel contract (`EnrollBody`) and `src/sense/enroll.rs`.
@@ -372,4 +374,13 @@ abstract class SenseInstallBackend {
 
   /// Restarts the background agent after Screen Recording was granted; "" on success.
   Future<String> restartAgent();
+
+  /// Camera and microphone state for the video call (optional permissions; no system prompt).
+  Future<SenseMacAvPermissions> macAvPermissions();
+
+  /// Shows the macOS prompt of an `undetermined` camera / microphone permission; "" when asked.
+  Future<String> requestMacAv(SenseMacAv permission);
+
+  /// Opens the System Settings pane of the camera / microphone permission.
+  Future<void> openMacAvSettings(SenseMacAv permission);
 }

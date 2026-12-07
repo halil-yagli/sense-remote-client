@@ -175,6 +175,12 @@ abstract final class SenseHostStrings {
   static const String roleErrNetwork = 'Panele ulaşılamadı. Ağ bağlantısını denetleyip yeniden dene.';
   static const String roleErrOther = 'Rol değiştirilemedi. Yeniden dene.';
 
+  /// Sürüm 14 (#34, 7b A4/A9): the service did not finish in time / the app could not reopen itself.
+  static const String roleErrApplyTimeout =
+      'Rol uygulanamadı (süre doldu). Yeniden doğrula ya da Vazgeç ile geri dön.';
+  static const String roleErrReopen =
+      'Rol kaydedildi ama uygulama kendini yeniden açamadı. Sense Remote’u kapatıp yeniden aç.';
+
   // Recent connections (H2).
   static const String recent = 'Son bağlantılar';
   static const String recentNone = 'henüz yok';

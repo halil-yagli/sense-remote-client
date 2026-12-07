@@ -188,6 +188,20 @@ void main() {
     await golden(tester, 'k6_mac_controller_only');
   }, skip: _missing('k6_mac_controller_only'), tags: const ['golden']);
 
+  testWidgets('K6 macOS izinleri · kamera reddedildi, mikrofon sorulacak', (tester) async {
+    final backend = FakeBackend()
+      ..avPermissions = const SenseMacAvPermissions(
+          camera: SenseMacAvState.denied, microphone: SenseMacAvState.undetermined);
+    await pumpWizard(tester, backend, mac: true);
+    await toSummary(tester, backend);
+    await tap(tester, 'sense-install');
+    backend.permissions = const SenseMacPermissions(screenRecording: true, accessibility: true);
+    await tester.pump(const Duration(seconds: 1));
+    await frames(tester);
+    expect(find.byKey(const Key('sense-perm-note-camera')), findsOneWidget);
+    await golden(tester, 'k6_mac_av_denied');
+  }, skip: _missing('k6_mac_av_denied'), tags: const ['golden']);
+
   testWidgets('K7 Kuruldu · Controller', (tester) async {
     final backend = FakeBackend();
     await pumpWizard(tester, backend);

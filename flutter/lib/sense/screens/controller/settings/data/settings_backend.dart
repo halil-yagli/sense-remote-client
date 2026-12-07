@@ -10,8 +10,10 @@ import 'package:file_picker/file_picker.dart';
 
 import '../../../../../common.dart' show option2bool, bool2option, defaultOptionNo;
 import '../../../../../models/platform_model.dart';
+import '../../../../../common/widgets/keyboard_shortcuts/shortcut_constants.dart' show kShortcutLocalConfigKey;
 import '../../../../../models/shortcut_model.dart';
 import '../../../../data/option_keys.dart';
+import '../../../session/data/account_view_prefs.dart';
 import '../../sense_home_strings.dart' show SenseHomeRole, senseHomeRoleFrom;
 import 'incoming.dart';
 
@@ -56,6 +58,24 @@ abstract class SenseSettingsBackend {
 
   /// Keeps the choice in the account; false when it could not be stored.
   Future<bool> setGhostStartAccount(bool value) async => false;
+
+  /// Sürüm 14 (#2, 7b): the account's "Görüntü kalitesi" and "Uzak ekranı göster" (`view.quality`,
+  /// `view.scale`); null when nothing is kept for the account (signed out, old core). A session
+  /// applies these over the local defaults, so the settings read and write them too.
+  Future<SenseAccountView?> accountView() async => null;
+
+  /// Keeps the quality mode (`best` | `balanced` | `low`) in the account; false when not stored.
+  Future<bool> setAccountQuality(String mode) async => false;
+
+  /// Keeps the scaling (`adaptive` | `original`) in the account; false when not stored.
+  Future<bool> setAccountScale(String viewStyle) async => false;
+
+  /// The key bindings of this computer (Sürüm 14, #169).
+  List<Map<String, dynamic>> bindings() => const [];
+
+  /// Keeps the key bindings on this computer and in the account; false when the account
+  /// could not store them (they still apply here).
+  Future<bool> setBindings(List<Map<String, dynamic>> bindings) async => false;
 }
 
 class SenseSettingsBridge extends SenseSettingsBackend {
@@ -141,6 +161,29 @@ class SenseSettingsBridge extends SenseSettingsBackend {
     } catch (_) {
       return false;
     }
+  }
+
+  @override
+  Future<SenseAccountView?> accountView() => const SenseAccountViewPrefs().read();
+
+  @override
+  Future<bool> setAccountQuality(String mode) => const SenseAccountViewPrefs().writeQuality(mode);
+
+  @override
+  Future<bool> setAccountScale(String viewStyle) => const SenseAccountViewPrefs().writeScale(viewStyle);
+
+  @override
+  List<Map<String, dynamic>> bindings() => ShortcutModel.readBindings();
+
+  @override
+  Future<bool> setBindings(List<Map<String, dynamic>> bindings) async {
+    final merged = SenseAccountViewPrefs.mergeBindings(
+        bind.mainGetLocalOption(key: kShortcutLocalConfigKey), bindings);
+    if (merged != null) {
+      await bind.mainSetLocalOption(key: kShortcutLocalConfigKey, value: merged);
+      bind.mainReloadKeyboardShortcuts();
+    }
+    return const SenseAccountViewPrefs().writeBindings(bindings);
   }
 
   @override

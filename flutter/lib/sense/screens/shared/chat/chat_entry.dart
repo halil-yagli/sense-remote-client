@@ -228,3 +228,11 @@ class SenseChatFileEntry extends SenseChatEntry {
 
   final String jobId;
 }
+
+/// Sürüm 14 (O11 V3): a faded line of this side about the call ("Cevap yok · 14:02",
+/// "Görüşme bitti · 01:35"). Not sent to the other side; goes with the chat (#56).
+class SenseChatNote extends SenseChatEntry {
+  const SenseChatNote({required super.at, required this.text}) : super(mine: true);
+
+  final String text;
+}

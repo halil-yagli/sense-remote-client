@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../data/panel_error.dart';
 import '../../sense.dart';
 import '../../strings/install.dart';
 import 'sense_install_model.dart';
@@ -171,6 +172,7 @@ class _SenseInstallWizardState extends State<SenseInstallWizard> {
   bool? _inApplications;
   bool _appsRechecked = false;
   SenseMacPermissions? _permissions;
+  SenseMacAvPermissions? _avPermissions;
   Timer? _permissionPoll;
   bool _permissionPolling = false;
   bool _laterWarned = false;

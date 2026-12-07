@@ -1,12 +1,10 @@
-// Sense Remote: the bar of the camera window (YH O6 "Kamerayı görüntüle"). The same 46 px
-// black bar as the session (O1): Sense mark, computer name and a status line on the left,
-// the camera choice in the middle when the computer has more than one, Bitir on the right.
-// The camera image stays under the bar; the bar never covers it. Pure widget: the window
-// glue (sense_camera_frame.dart) gives the values.
+// Sense Remote: the bar of the camera window (YH O6 / O22 "Kamerayı görüntüle"). The same 46 px
+// black bar as the session (O1): Sense mark, computer name and a status line. Sürüm 14 (KG,
+// O22): the camera choice, "Görüntü al" and "Ekrana dön" moved to the bar under the picture
+// (sense_camera_controls.dart, prototype `.cbar`); the picture stays between the two bars and
+// neither covers it. Pure widget: the window glue (sense_camera_frame.dart) gives the values.
 import 'package:flutter/material.dart';
 
-import '../../components/button.dart';
-import '../../components/segment.dart';
 import '../../components/sense_dismiss.dart' show SenseDismissLogo;
 import '../../components/sense_mark.dart';
 import '../../strings/session.dart';
@@ -15,7 +13,10 @@ import '../../tokens/theme.dart';
 
 typedef _S = SenseSessionStrings;
 
-/// What the camera bar shows.
+/// Why the camera picture is not there (prototype P14CS).
+enum SenseCameraProblem { none, noAuth, noCamera, busy }
+
+/// What the camera bars show.
 @immutable
 class SenseCameraBarState {
   const SenseCameraBarState({
@@ -24,6 +25,10 @@ class SenseCameraBarState {
     this.cameras = 0,
     this.current = 0,
     this.relay,
+    this.names,
+    this.width = 0,
+    this.height = 0,
+    this.problem,
   });
 
   final String name;
@@ -36,12 +41,36 @@ class SenseCameraBarState {
   /// True relay, false direct, null not known yet.
   final bool? relay;
 
+  /// Device names of the cameras (index = camera), when the computer sends them; null or an
+  /// empty entry = "Kamera N". (Core need: the camera list carries no names to the UI yet.)
+  final List<String>? names;
+
+  /// Picture size of the current camera (0 = not known).
+  final int width, height;
+
+  /// Set by the core when it knows why there is no picture (permission off, camera in use);
+  /// null = derived from the camera list.
+  final SenseCameraProblem? problem;
+
+  /// The label of camera [i]: its device name or "Kamera N".
+  String cameraLabel(int i) {
+    final n = (names != null && i >= 0 && i < names!.length) ? names![i].trim() : '';
+    return n.isNotEmpty ? n : _S.cameraN(i + 1);
+  }
+
+  /// What stands over the picture instead of it.
+  SenseCameraProblem get shownProblem =>
+      problem ?? (ready && cameras <= 0 ? SenseCameraProblem.noCamera : SenseCameraProblem.none);
+
+  /// "1280×720", null while not known.
+  String? get resolution => width > 0 && height > 0 ? '$width×$height' : null;
+
   /// "Kamera 1 · Doğrudan", "Kamera bağlanıyor…", "Kamera bulunamadı".
   String get line {
     if (!ready) return _S.cameraConnecting;
     if (cameras <= 0) return _S.cameraNone;
     final path = relay == null ? null : (relay! ? _S.relay : _S.direct);
-    final cam = _S.cameraN(current + 1);
+    final cam = cameraLabel(current);
     return path == null ? cam : '$cam · $path';
   }
 
@@ -53,8 +82,6 @@ class SenseCameraBar extends StatelessWidget {
   const SenseCameraBar({
     super.key,
     required this.state,
-    required this.onPick,
-    required this.onEnd,
     this.onDragStart,
     this.onDoubleTap,
     this.scope,
@@ -64,8 +91,6 @@ class SenseCameraBar extends StatelessWidget {
   final String? scope;
 
   final SenseCameraBarState state;
-  final ValueChanged<int>? onPick;
-  final VoidCallback onEnd;
   final VoidCallback? onDragStart;
   final VoidCallback? onDoubleTap;
 
@@ -94,38 +119,6 @@ class SenseCameraBar extends StatelessWidget {
         ),
       ]),
     );
-    final choice = s.showChoice
-        ? ConstrainedBox(
-            key: const ValueKey('sense-camera-choice'),
-            constraints: const BoxConstraints(maxWidth: 420),
-            // The segment fills any height it is given; IntrinsicHeight keeps it at the
-            // height of a normal button instead of the whole bar.
-            child: IntrinsicHeight(
-              child: SenseSegment<int>(
-                expand: false,
-                semanticLabel: _S.cameraWindow,
-                options: [
-                  for (var i = 0; i < s.cameras; i++) SenseSegmentOption(value: i, label: _S.cameraN(i + 1)),
-                ],
-                value: s.current,
-                onChanged: onPick,
-              ),
-            ),
-          )
-        : const SizedBox.shrink();
-    final right = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: const BoxDecoration(border: Border(left: BorderSide(color: SenseColors.line))),
-      child: Center(
-        child: SenseButton(
-          key: const ValueKey('sense-camera-end'),
-          label: _S.end,
-          tooltip: _S.cameraEndTooltip,
-          kind: SenseButtonKind.danger,
-          onPressed: onEnd,
-        ),
-      ),
-    );
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onPanStart: onDragStart == null ? null : (_) => onDragStart!(),
@@ -138,10 +131,9 @@ class SenseCameraBar extends StatelessWidget {
           border: Border(bottom: BorderSide(color: SenseColors.line)),
         ),
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          // Left block at most 360 px, the camera choice centred, Bitir at the right edge.
+          // Left block at most 360 px; the rest of the bar drags the window.
           ConstrainedBox(constraints: const BoxConstraints(maxWidth: 360), child: left),
-          Expanded(child: Center(child: choice)),
-          right,
+          const Expanded(child: SizedBox.shrink()),
         ]),
       ),
     );

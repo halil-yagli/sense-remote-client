@@ -121,4 +121,15 @@ class SenseInstallBridge implements SenseInstallBackend {
 
   @override
   Future<String> restartAgent() => _mac.restartAgent();
+
+  static const _macAv = SenseMacAvBind();
+
+  @override
+  Future<SenseMacAvPermissions> macAvPermissions() async => _macAv.read();
+
+  @override
+  Future<String> requestMacAv(SenseMacAv permission) => _macAv.request(permission);
+
+  @override
+  Future<void> openMacAvSettings(SenseMacAv permission) => _macAv.openSettings(permission);
 }

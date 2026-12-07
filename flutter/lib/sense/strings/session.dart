@@ -110,6 +110,8 @@ abstract final class SenseSessionStrings {
         return 'Hayalet mod sahadan kapatıldı';
       case 'off_unknown':
         return 'Hayalet mod kapandı';
+      case 'on_by_other':
+        return 'Hayalet mod başka bir bağlantıda açık';
     }
     return 'Hayalet mod durumu değişti';
   }

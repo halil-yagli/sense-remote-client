@@ -36,6 +36,10 @@ String senseRoleErrorText(String code) {
       return SenseHostStrings.roleErrTimeout;
     case 'network':
       return SenseHostStrings.roleErrNetwork;
+    case 'apply_timeout':
+      return SenseHostStrings.roleErrApplyTimeout;
+    case 'reopen_failed':
+      return SenseHostStrings.roleErrReopen;
     case 'unavailable':
       return SenseHostStrings.errUnavailable;
     default:
@@ -57,8 +61,20 @@ int _unixNow() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
 /// State of the role category.
 class SenseRoleController extends ChangeNotifier {
   SenseRoleController(this.backend,
-      {this.interval = const Duration(seconds: 1), int Function()? now, this.onRestart})
+      {this.interval = const Duration(seconds: 1),
+      int Function()? now,
+      this.onRestart,
+      this.applyTimeout = const Duration(minutes: 3),
+      this.reopenWait = const Duration(seconds: 20)})
       : _now = now ?? _unixNow;
+
+  /// Sürüm 14 (#34, 7b A9): how long "Rol uygulanıyor" may last (the Windows / macOS admin approval
+  /// is asked meanwhile) before the screen gives up with a way back.
+  final Duration applyTimeout;
+
+  /// Sürüm 14 (#34, 7b A4): how long the app may stay open after the new role was stored (the
+  /// reopen helper normally ends the process within a second or two).
+  final Duration reopenWait;
 
   final SenseRoleBackend backend;
   final Duration interval;
@@ -79,6 +95,9 @@ class SenseRoleController extends ChangeNotifier {
   String? error;
 
   Timer? _timer;
+  Timer? _reopenTimer;
+  int? _applyingSince;
+  int _attempt = 0;
   bool _ticking = false;
   bool _disposed = false;
 
@@ -106,6 +125,7 @@ class SenseRoleController extends ChangeNotifier {
         _start();
       case 'applying':
         stage = SenseRoleStage.applying;
+        _applyingSince = _now();
         _start();
       case 'restarting':
         stage = SenseRoleStage.restarting;
@@ -138,9 +158,21 @@ class SenseRoleController extends ChangeNotifier {
     if (busy || !changed || t == null) return;
     stage = SenseRoleStage.starting;
     error = null;
+    final attempt = ++_attempt;
     _notify();
-    final a = SenseRoleAnswer.parse(await backend.begin(t));
+    SenseRoleAnswer a;
+    try {
+      a = SenseRoleAnswer.parse(await backend.begin(t));
+    } catch (_) {
+      // Sürüm 14 (7b A9): a bridge that throws must not leave the card locked in "Hazırlanıyor".
+      a = const SenseRoleAnswer(error: 'unavailable');
+    }
     if (_disposed) return;
+    // Vazgeç pressed meanwhile: the late answer is dropped and its sign-in is cancelled.
+    if (attempt != _attempt || stage != SenseRoleStage.starting) {
+      if (a.error == null) unawaited(backend.cancel());
+      return;
+    }
     if (a.error != null) {
       stage = SenseRoleStage.idle;
       error = senseRoleErrorText(a.error!);
@@ -189,16 +221,35 @@ class SenseRoleController extends ChangeNotifier {
       if (a.error != null) {
         _fail(a.error!);
       } else if (a.stage == 'applying') {
+        if (stage != SenseRoleStage.applying) _applyingSince = _now();
         stage = SenseRoleStage.applying;
+        // Sürüm 14 (#34, 7b A9): no way to wait forever.
+        if (_applyingSince != null && _now() - _applyingSince! > applyTimeout.inSeconds) {
+          await backend.cancel();
+          _fail('apply_timeout');
+        }
       } else if (a.stage == 'restarting') {
         _stop();
         stage = SenseRoleStage.restarting;
         onRestart?.call();
+        // Sürüm 14 (#34, 7b A4): still here after the helper should have ended the process = the
+        // reopen failed; the screen says so instead of staying on "Açılıyor…" forever.
+        _reopenTimer?.cancel();
+        _reopenTimer = Timer(reopenWait, _reopenFailed);
       }
     } finally {
       _ticking = false;
       _notify();
     }
+  }
+
+  void _reopenFailed() {
+    if (_disposed || stage != SenseRoleStage.restarting) return;
+    stage = SenseRoleStage.idle;
+    _target = null;
+    error = senseRoleErrorText('reopen_failed');
+    _notify();
+    unawaited(load().catchError((_) {})); // the stored role is the current one now
   }
 
   /// Vazgeç while waiting for the approval: the sign-in is dropped, the chosen
@@ -219,6 +270,7 @@ class SenseRoleController extends ChangeNotifier {
     final open = stage == SenseRoleStage.login;
     _disposed = true;
     _stop();
+    _reopenTimer?.cancel();
     if (open) unawaited(backend.cancel());
     super.dispose();
   }
@@ -319,7 +371,17 @@ class SenseRoleCategoryBody extends StatelessWidget {
           ));
         }
       case SenseRoleStage.starting:
-        out.add(const SenseHostBox(child: SenseHostWaitLine(SenseHostStrings.preparing)));
+        out.add(SenseHostBox(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const SenseHostWaitLine(SenseHostStrings.preparing),
+          const SizedBox(height: SenseUi.rowPadV - 1),
+          // Sürüm 14 (7b A9): the preparing step can be left.
+          SenseButton(
+              key: const Key('sense-role-cancel-start'),
+              label: SenseCommonStrings.cancel,
+              size: SenseButtonSize.small,
+              onPressed: c.cancelVerify),
+        ])));
       case SenseRoleStage.login:
         final left = c.remaining;
         out.add(SenseHostBox(

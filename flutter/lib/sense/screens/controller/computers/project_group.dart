@@ -57,6 +57,8 @@ class SenseProjectGroup extends StatefulWidget {
     this.onTileDrop,
     this.onGroupDrop,
     this.groupDropAbove = true,
+    this.locationBar,
+    this.shown,
   });
 
   final SenseProject project;
@@ -77,6 +79,14 @@ class SenseProjectGroup extends StatefulWidget {
 
   /// Where the drop line of a dragged group shows.
   final bool groupDropAbove;
+
+  /// Sürüm 14 (#176): the place chips of this project, at the top of its body (prototype
+  /// `locBarP`). When the chosen place has no computer the body says so.
+  final Widget? locationBar;
+
+  /// Sürüm 14 (#176): the tiles to draw when a place is chosen (the header keeps the project's own
+  /// counts); null = every computer of [project].
+  final List<SenseComputer>? shown;
 
   @override
   State<SenseProjectGroup> createState() => _SenseProjectGroupState();
@@ -251,25 +261,42 @@ class _SenseProjectGroupState extends State<SenseProjectGroup> with SingleTicker
 
   Widget _grid() {
     final p = widget.project;
+    final list = widget.shown ?? p.computers;
+    final grid = list.isEmpty
+        ? Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(SenseControllerStrings.noComputerHere,
+                key: Key('sense-group-empty-${p.key}'),
+                style: SenseTextStyles.of(size: SenseFontSize.hint, color: SenseColors.textMuted)),
+          )
+        : LayoutBuilder(builder: (context, box) {
+            final window = MediaQuery.maybeSizeOf(context)?.width ?? SenseSizes.windowWidth;
+            final cols = box.maxWidth.isFinite ? senseGridColumns(box.maxWidth, SenseLayout.tileMin(window)) : 1;
+            final w = box.maxWidth.isFinite ? (box.maxWidth - _kGridGap * (cols - 1)) / cols : SenseSizes.tileMin;
+            return Wrap(
+              spacing: _kGridGap,
+              runSpacing: _kGridGap,
+              children: [
+                for (final c in list)
+                  SizedBox(
+                    key: ValueKey('sense-tile-${p.key}-${c.id}'),
+                    width: w,
+                    child: widget.onTileDrop == null ? widget.tile(c) : _draggable(c, w),
+                  ),
+              ],
+            );
+          });
     return Padding(
       padding: const EdgeInsets.fromLTRB(_kHeadH, _kGridTop, _kHeadH, _kBodyBottom),
-      child: LayoutBuilder(builder: (context, box) {
-        final window = MediaQuery.maybeSizeOf(context)?.width ?? SenseSizes.windowWidth;
-        final cols = box.maxWidth.isFinite ? senseGridColumns(box.maxWidth, SenseLayout.tileMin(window)) : 1;
-        final w = box.maxWidth.isFinite ? (box.maxWidth - _kGridGap * (cols - 1)) / cols : SenseSizes.tileMin;
-        return Wrap(
-          spacing: _kGridGap,
-          runSpacing: _kGridGap,
-          children: [
-            for (final c in p.computers)
-              SizedBox(
-                key: ValueKey('sense-tile-${p.key}-${c.id}'),
-                width: w,
-                child: widget.onTileDrop == null ? widget.tile(c) : _draggable(c, w),
-              ),
-          ],
-        );
-      }),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.locationBar != null)
+            Padding(padding: const EdgeInsets.only(bottom: _kGridGap - 2), child: widget.locationBar),
+          grid,
+        ],
+      ),
     );
   }
 
