@@ -437,3 +437,28 @@ class SenseChatWipeNote extends StatelessWidget {
     );
   }
 }
+
+/// Sürüm 14 (O11 V3): a faded centred line about the call ("Cevap yok · 14:02",
+/// "Görüşme bitti · 01:35"), like the wipe note.
+class SenseChatNoteLine extends StatelessWidget {
+  const SenseChatNoteLine({super.key, required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Text(
+        text,
+        key: const Key('sense-chat-note'),
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontFamily: SenseFont.family,
+          fontSize: SenseFontSize.hintSmall,
+          color: SenseColors.textMuted,
+        ),
+      ),
+    );
+  }
+}

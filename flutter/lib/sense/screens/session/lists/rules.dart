@@ -78,6 +78,7 @@ class SensePeerFacts {
     this.audioPerm = true,
     this.viewCameraSupported = false,
     this.localWindows = false,
+    this.videoCallOn = false,
   });
 
   final SensePeerOs os;
@@ -126,6 +127,9 @@ class SensePeerFacts {
 
   /// This (the Controller) computer runs Windows (D3D rendering is Windows only).
   final bool localWindows;
+
+  /// Sürüm 14 (O11 G-C2): a video call runs on this connection.
+  final bool videoCallOn;
 
   bool perm(String name) => !deniedPerms.contains(name);
   bool get onAllDisplays => currentDisplay == SenseRd.allDisplays;
@@ -246,6 +250,10 @@ abstract final class SenseRules {
   /// the peer cannot show cameras (Mac) or the computer turned the camera permission off.
   static bool viewCamera(SensePeerFacts f) =>
       advanced(f) && f.desktopPeer && f.viewCameraSupported && f.perm('camera');
+
+  /// Sürüm 14 (O11 G-C2): "Kamerayı görüntüle" stays in the list but grey ("Görüntülü
+  /// arama sürüyor") while a video call runs: the Host camera is the call's then.
+  static bool viewCameraInCall(SensePeerFacts f) => viewCamera(f) && f.videoCallOn;
 
   /// RustDesk peer menu "Always connect via relay" (peer option `force-always-relay`).
   static bool forceRelay(SensePeerFacts f) => f.defaultConn;

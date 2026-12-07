@@ -35,6 +35,8 @@ class SenseChatPopup extends StatefulWidget {
     this.from = SensePopupFrom.bottom,
     this.animateIn = true,
     this.canCall = true,
+    this.videoCall = false,
+    this.callExtra,
   });
 
   final SenseChatController controller;
@@ -51,6 +53,13 @@ class SenseChatPopup extends StatefulWidget {
 
   /// "Ara" is available (Host side: D3d2).
   final bool canCall;
+
+  /// Sürüm 14 (G-A1): the other side can do video — "… görüntülü arıyor".
+  final bool videoCall;
+
+  /// Sürüm 14 (O11): line under the call row while the tiles are up ("Kamera kutuları
+  /// uzak ekranın üstünde · Kutuları göster").
+  final Widget? callExtra;
 
   static const EdgeInsets headPadding = EdgeInsets.fromLTRB(12, 10, 12, 0);
   static const EdgeInsets messagesPadding = EdgeInsets.fromLTRB(12, 8, 12, 10);
@@ -127,7 +136,7 @@ class _SenseChatPopupState extends State<SenseChatPopup> {
                   // #73: the other side calls — its own box, not "Ara".
                   if (c.phase == SenseCallPhase.incoming) ...[
                     SenseIncomingCallBox(
-                      text: widget.labels.incomingCall,
+                      text: widget.labels.incoming(video: widget.videoCall),
                       onAnswer: (accept) => accept ? c.startCall() : c.endCall(),
                     ),
                     const SizedBox(height: SenseChatCallSize.ringGap),
@@ -146,6 +155,7 @@ class _SenseChatPopupState extends State<SenseChatPopup> {
                     const SizedBox(height: 8),
                     SenseMicButton(call: c.call),
                   ],
+                  if (widget.callExtra != null) widget.callExtra!,
                 ],
               ),
             ),
@@ -192,6 +202,8 @@ class _SenseChatPopupState extends State<SenseChatPopup> {
     switch (e) {
       case SenseChatText():
         return SenseChatBubble(text: e.text, author: author, time: time, mine: e.mine);
+      case SenseChatNote():
+        return SenseChatNoteLine(text: e.text);
       case SenseChatFileEntry():
         final job = c.job(e.jobId);
         if (job == null) return const SizedBox.shrink();

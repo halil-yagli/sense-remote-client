@@ -2,6 +2,7 @@
 // O5 Klavye ve fare, O6 Eylemler) built from the session backend. Which items appear
 // follows [SenseRules] (TK9 §3); items the person may not use are kept but locked
 // (plan §2.1). Each entry names its RustDesk menu item in `rustdesk`.
+import '../../../strings/call.dart' show SenseCallStrings;
 import '../../../strings/session.dart';
 import '../../../tokens/sense_tokens.dart';
 import '../data/grants.dart';
@@ -866,9 +867,11 @@ SenseListSpec senseActionsList(SenseSessionBackend b) {
         id: 'actions.camera',
         label: _S.camera,
         hint: _S.cameraHint,
+        // Sürüm 14 (G-C2): grey with its reason during a video call.
+        why: SenseCallStrings.viewCameraInCall,
         rustdesk: 'View camera',
         toast: _S.toastCamera,
-        onTap: b.openCamera,
+        onTap: SenseRules.viewCameraInCall(f) ? null : b.openCamera,
       ),
     if (SenseRules.forceRelay(f))
       SenseToggleEntry(
