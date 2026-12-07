@@ -277,7 +277,7 @@ jobs:
         run: |
           bash -n tools/e2e/ag-kisma-mac.sh
           bash tools/e2e/ag-kisma-mac.sh oz-deneme
-      - name: Etiket kapisi (bilgi): ROLLBACK_FLOOR >= 14 olmadan v14 etiketi atilmaz
+      - name: Etiket kapisi (bilgi) - ROLLBACK_FLOOR en az 14 olmadan v14 etiketi atilmaz
         shell: pwsh
         continue-on-error: true
         run: pwsh -NoProfile -File tools/e2e/geri-donus-kuru.ps1 -Asama Etiket -IstemciDepo src/sense
