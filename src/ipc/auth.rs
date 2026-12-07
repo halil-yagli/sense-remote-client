@@ -731,6 +731,17 @@ where
 
 #[cfg(windows)]
 impl ConnectionTmpl<parity_tokio_ipc::Connection> {
+    /// Sense Remote (S14 security, Y-1): `true` only when the peer process runs as SYSTEM or
+    /// with an elevated token (fails closed). Gate for requests a same-session user process
+    /// must not be able to make (the uninstall notice to the panel).
+    pub(crate) fn sense_peer_is_privileged(&self) -> bool {
+        let Some(pid) = self.peer_pid() else {
+            return false;
+        };
+        crate::platform::windows::is_process_running_as_system(pid).unwrap_or(false)
+            || crate::platform::windows::is_elevated(Some(pid)).unwrap_or(false)
+    }
+
     fn peer_pid(&self) -> Option<u32> {
         let pipe_handle = self.inner.get_ref().as_raw_handle();
         if pipe_handle.is_null() {

@@ -947,6 +947,9 @@ mod win {
             }
         };
         log::warn!("Sense Remote: rolling back update {:?}", before.target);
+        // #193: the tray and a main window that was open come back after the rollback (the
+        // taskkill below ends them; `sc start` brings only the service).
+        let (tray_sessions, main_window_sessions) = crate::platform::windows::sense_ui_sessions();
         let _ = run("sc", &["stop".to_owned(), SERVICE.to_owned()]);
         wait_service_stopped();
         let _ = run("taskkill", &taskkill_args(std::process::id()));
@@ -967,6 +970,13 @@ mod win {
             }
         };
         let _ = run("sc", &["start".to_owned(), SERVICE.to_owned()]);
+        if result.is_ok() {
+            crate::platform::windows::sense_restore_ui(
+                &install.join(INSTALLED_EXE).to_string_lossy(),
+                &tray_sessions,
+                &main_window_sessions,
+            );
+        }
         result
     }
 

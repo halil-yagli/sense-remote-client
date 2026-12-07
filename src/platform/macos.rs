@@ -1127,7 +1127,10 @@ fn update_me_from_source(update_source: UpdateSource) -> ResultType<()> {
             return relaunch_after_update_exit(&app_name);
         }
     }
+    // Sense Remote (YŞ, #193): the window that was open comes back behind the application on screen.
+    crate::sense::update::restore_mac::mark_background();
     match Command::new("open")
+        .arg("-g")
         .arg("-n")
         .arg(&format!("/Applications/{}.app", app_name))
         .status()
@@ -1154,7 +1157,12 @@ poll_interval=0.1
 while /bin/kill -0 "$1" 2>/dev/null; do
     /bin/sleep "$poll_interval"
 done
-if ! output=$(/usr/bin/open -n "$2" 2>&1); then
+# S14 guvenlik (Y-2): the marker is in the user's own folder, never in /tmp.
+if [ -n "$HOME" ]; then
+    /bin/rm -f "$HOME/Library/Caches/.sense-remote-bg-open" 2>/dev/null
+    : > "$HOME/Library/Caches/.sense-remote-bg-open" 2>/dev/null || true
+fi
+if ! output=$(/usr/bin/open -g -n "$2" 2>&1); then
     /usr/bin/logger -t "$0" "Failed to relaunch updated app: $output"
     exit 1
 fi
@@ -1822,7 +1830,7 @@ for agent_uid in {uid_list}; do
     for pid in $(pgrep -u "$agent_uid" -x {app_name} || true); do
         process_args=$(ps -p "$pid" -o args= 2>/dev/null || true)
         if printf '%s\n' "$process_args" | grep -F "/Applications/{app_name}.app/" >/dev/null && \
-           ! printf '%s\n' "$process_args" | grep -E "(^|[[:space:]])(--server|--service|--update)([[:space:]]|$)" >/dev/null; then
+           ! printf '%s\n' "$process_args" | grep -E "(^|[[:space:]])--[a-z]" >/dev/null; then
             gui_uids="$gui_uids $agent_uid"
             break
         fi
@@ -1936,8 +1944,21 @@ bundle_swapped=0
 if ! rm -rf "{app_bundle}.bak"; then
     echo "[root-update] WARNING: committed update but could not remove backup" >> {tmp_dir}/rustdesk_root_update.log
 fi
+# Sense Remote (YŞ, #193): only a window that was open comes back (a process with any --flag is
+# the tray or a service, not a window), in the background: `open -g` and a marker the app reads
+# (`sense/update/restore_mac.rs`, AppDelegate.swift) so it does not take the focus itself.
 for gui_uid in $gui_uids; do
-    launchctl asuser "$gui_uid" open -a "{app_bundle}" || true
+    # S14 guvenlik (Y-2): this script is root, so it never writes a path a user can steer (no
+    # /tmp file, no symlink to follow): the marker is made BY the user (`sudo -u`), in the user's
+    # own folder (home from the directory service, which only root can change).
+    gui_name=$(/usr/bin/id -un "$gui_uid" 2>/dev/null || true)
+    gui_home=$(/usr/bin/dscl . -read "/Users/$gui_name" NFSHomeDirectory 2>/dev/null | /usr/bin/sed -n 's/^NFSHomeDirectory: //p')
+    case "$gui_name:$gui_home" in
+        ?*:/Users/*)
+            launchctl asuser "$gui_uid" /usr/bin/sudo -u "$gui_name" /bin/sh -c ': > "$1/Library/Caches/.sense-remote-bg-open"' sh "$gui_home" || true
+            ;;
+    esac
+    launchctl asuser "$gui_uid" open -g -a "{app_bundle}" || true
 done
 echo "[root-update] Done!" >> {tmp_dir}/rustdesk_root_update.log
 rm -rf {tmp_dir}

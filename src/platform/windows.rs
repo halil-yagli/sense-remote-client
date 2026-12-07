@@ -887,6 +887,30 @@ pub fn run_exe_in_session(
     session_id: DWORD,
     show: bool,
 ) -> ResultType<Option<std::process::Child>> {
+    run_exe_in_session_mode(exe, arg, session_id, if show { TRUE } else { FALSE })
+}
+
+/// Sense Remote (YŞ, #193): like `run_exe_in_session(.., show = true)` but the window starts
+/// minimized without taking the focus (`SW_SHOWMINNOACTIVE`, `LaunchProcessWin` show mode 2), so
+/// a window that was open before an update comes back behind the kiosk application, not in
+/// front of it.
+pub fn run_exe_in_session_minimized(
+    exe: &str,
+    arg: Vec<&str>,
+    session_id: DWORD,
+) -> ResultType<Option<std::process::Child>> {
+    run_exe_in_session_mode(exe, arg, session_id, SENSE_SHOW_MIN_NOACTIVE)
+}
+
+/// `LaunchProcessWin` show mode: minimized, not activated (see `windows.cc`).
+const SENSE_SHOW_MIN_NOACTIVE: BOOL = 2;
+
+fn run_exe_in_session_mode(
+    exe: &str,
+    arg: Vec<&str>,
+    session_id: DWORD,
+    show: BOOL,
+) -> ResultType<Option<std::process::Child>> {
     use std::os::windows::ffi::OsStrExt;
     let cmd = format!("\"{}\" {}", exe, arg.join(" "),);
     let wstr: Vec<u16> = std::ffi::OsStr::new(&cmd)
@@ -900,7 +924,7 @@ pub fn run_exe_in_session(
             wstr,
             session_id,
             TRUE,
-            if show { TRUE } else { FALSE },
+            show,
             &mut token_pid,
         )
     };
@@ -1924,6 +1948,19 @@ fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String>
 }
 
 pub fn uninstall_me(kill_self: bool) -> ResultType<()> {
+    // Sense Remote (YŞ, #58): "Panelden de kaldırılsın mı?" first. Cancel = nothing is
+    // uninstalled. S14 güvenlik (Y-1): only the question is asked here; the answer goes to the
+    // elevated cleanup step, which tells the panel (signed by the service, which still runs).
+    let notice = match crate::sense::lifecycle::ask_before_uninstall() {
+        crate::sense::lifecycle::Asked::Cancel => {
+            log::info!("Sense Remote: uninstall cancelled");
+            return Ok(());
+        }
+        crate::sense::lifecycle::Asked::NothingToReport => None,
+        crate::sense::lifecycle::Asked::Notify { remove_from_panel } => {
+            crate::sense::lifecycle::notice_arg(Some(remove_from_panel))
+        }
+    };
     if is_self_service_running() {
         // This CLI entry is synchronous. Portable builds reuse the retained user configuration.
         let result = tokio::runtime::Builder::new_current_thread()
@@ -1946,16 +1983,101 @@ pub fn uninstall_me(kill_self: bool) -> ResultType<()> {
     // cleanup `install_me` runs first (`get_uninstall`) keeps them for reinstalls.
     // Sense Remote (W1): and, before anything else, the update guard task and the update copies
     // in ProgramData (`sense::winos`); an update (`install_me` / `update_me`) keeps them.
+    // Sense Remote (YŞ, #190): and the identity (ID + key pair) with the unpacked copy, so a copy
+    // started afterwards is a new, unknown computer.
+    let app_name = crate::get_app_name();
+    let user_config = hbb_common::config::Config::path("");
+    // S14 güvenlik (O-11): from the known-folder API, never the user's LOCALAPPDATA variable.
+    let local_copy = crate::sense::winos::local_app_data()
+        .map(|dir| dir.join(app_name.to_lowercase()));
     run_cmds(
         format!(
-            "{}\r\n{}\r\n{}",
-            crate::sense::winos::uninstall_pre_commands(sense_uninstall_cleanup_exe().as_deref()),
+            "{}\r\n{}\r\n{}\r\n{}",
+            crate::sense::winos::uninstall_pre_commands(
+                sense_uninstall_cleanup_exe().as_deref(),
+                notice
+            ),
             get_uninstall(kill_self, true)?,
+            crate::sense::winos::clean_identity_commands(
+                user_config.parent(),
+                local_copy.as_deref(),
+                &app_name
+            ),
             crate::sense::uninstall_commands()
         ),
         true,
         "uninstall",
     )
+}
+
+/// Sense Remote (YŞ, #58): the uninstaller's question "Panelden de kaldırılsın mı?" as a message
+/// box (Evet / Hayır / İptal). Session 0 has no desktop a person can see: there the answer is
+/// "Hayır" (the record stays) and the uninstall goes on.
+pub fn sense_ask_remove_from_panel(
+    title: &str,
+    text: &str,
+) -> crate::sense::lifecycle::Choice {
+    use crate::sense::lifecycle::Choice;
+    if get_current_process_session_id() == Some(0) {
+        return Choice::KeepInPanel;
+    }
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (text, title) = (wide(text), wide(title));
+    let answer = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_YESNOCANCEL | MB_ICONQUESTION | MB_SETFOREGROUND,
+        )
+    };
+    match answer {
+        IDYES => Choice::RemoveFromPanel,
+        IDNO => Choice::KeepInPanel,
+        _ => Choice::Cancel,
+    }
+}
+
+/// Sense Remote (YŞ, #193): the sessions that run a tray / a main window of this program right
+/// now, `(tray, main window)`, read before something stops them (a rollback). Same reading as
+/// `update_me`; an empty list can also mean "could not be read" (see the note there).
+pub fn sense_ui_sessions() -> (Vec<u32>, Vec<u32>) {
+    let app_exe_name = format!("{}.exe", crate::get_app_name());
+    let sessions_of = |pids: Vec<Pid>| {
+        pids.iter()
+            .filter_map(|pid| get_session_id_of_process(pid.as_u32()))
+            .collect::<Vec<_>>()
+    };
+    let main_window = sessions_of(crate::platform::get_pids_of_process_with_args::<_, &str>(
+        &app_exe_name,
+        &[],
+    ));
+    let tray = sessions_of(crate::platform::get_pids_of_process_with_args(
+        &app_exe_name,
+        &["--tray"],
+    ));
+    (tray, main_window)
+}
+
+/// Sense Remote (YŞ, #193): starts the tray again in the sessions it ran in and the main window
+/// only where it was open, minimized and without the focus. Never session 0. Only as SYSTEM
+/// (the caller is the service or the guard); anything else is left to the next sign-in.
+pub fn sense_restore_ui(exe: &str, tray: &[u32], main_window: &[u32]) {
+    log::info!(
+        "[sense-update] restore tepsi_oturum={} pencere_oturum={}",
+        tray.len(),
+        main_window.len()
+    );
+    if !is_root() {
+        return;
+    }
+    for step in crate::sense::winos::restore_plan(tray, main_window) {
+        if step.tray {
+            allow_err!(run_exe_in_session(exe, vec!["--tray"], step.session, true));
+        } else {
+            allow_err!(run_exe_in_session_minimized(exe, vec![], step.session));
+        }
+    }
 }
 
 /// Sense Remote (W1): this program, for the elevated cleanup step of the uninstall script; `None`
@@ -3714,6 +3836,12 @@ taskkill /F /IM {app_name}.exe{filter}
         sleep = if debug { "timeout 300" } else { "" },
     );
 
+    // Sense Remote (YŞ, #96 / #193): evidence for the device test, what was found before the stop.
+    log::info!(
+        "[sense-update] restart tepsi_oturum={} pencere_oturum={}",
+        tray_sessions.len(),
+        main_window_sessions.len()
+    );
     let _restore_session_guard = crate::common::SimpleCallOnReturn {
         b: true,
         f: Box::new(move || {
@@ -3758,7 +3886,9 @@ taskkill /F /IM {app_name}.exe{filter}
                 for s in main_window_sessions.clone().into_iter() {
                     if s != 0 {
                         if is_root {
-                            allow_err!(run_exe_in_session(&exe, vec![], s, true));
+                            // Sense Remote (YŞ, #193): only a window that was open before comes
+                            // back, minimized and without taking the focus.
+                            allow_err!(run_exe_in_session_minimized(&exe, vec![], s));
                         } else if !spawned_non_root_main {
                             // Only spawn once for non-root since run_exe_direct doesn't take session parameter
                             allow_err!(run_exe_direct(&exe, vec![], false));
@@ -3772,6 +3902,10 @@ taskkill /F /IM {app_name}.exe{filter}
     };
 
     run_cmds(cmds, debug, "update")?;
+    // Sense Remote (YŞ, D13-6): what a newer version left in the folder (report only).
+    if let Some(package_dir) = std::path::Path::new(&src_exe).parent() {
+        crate::sense::update::leftover::log_leftovers(package_dir, std::path::Path::new(&path));
+    }
 
     std::thread::sleep(std::time::Duration::from_millis(2000));
     log::info!("Update completed.");

@@ -42,15 +42,133 @@ pub enum DirKind {
 }
 
 /// Lines put in FRONT of the uninstall script: the guard task goes first (so it does not start
-/// again while files are removed), then this program's cleanup step. `exe` is the installed
+/// again while files are removed), then this program's cleanup step. `notice` (S14 güvenlik,
+/// Y-1): the word of `lifecycle::notice_arg`; the cleanup step is the elevated process that tells
+/// the panel about the uninstall, so a process the logged-in user could run never sends it. `exe` is the installed
 /// program, already checked for the elevated cmd (`None`: no cleanup step, the task line stays).
-pub fn uninstall_pre_commands(exe: Option<&str>) -> String {
+pub fn uninstall_pre_commands(exe: Option<&str>, notice: Option<&str>) -> String {
     let task = crate::sense::update::apply_win::GUARD_TASK;
     let mut out = format!("schtasks /Delete /TN \"{task}\" /F > nul 2>&1\r\n");
     if let Some(exe) = exe {
-        out.push_str(&format!("\"{exe}\" {UNINSTALL_CLEANUP_FLAG}\r\n"));
+        match notice {
+            Some(word) if matches!(word, "remove" | "keep") => {
+                out.push_str(&format!("\"{exe}\" {UNINSTALL_CLEANUP_FLAG} {word}\r\n"))
+            }
+            _ => out.push_str(&format!("\"{exe}\" {UNINSTALL_CLEANUP_FLAG}\r\n")),
+        }
     }
     out
+}
+
+/// One program start after an update or a rollback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RestoreStep {
+    pub session: u32,
+    /// `true` = the tray (`--tray`), `false` = the main window (minimized, no focus).
+    pub tray: bool,
+}
+
+/// Sürüm 14 (YŞ, #193): what starts again after an update or a rollback: the tray in every
+/// session it ran in (the tray first: it is what keeps the service reachable from the screen)
+/// and the main window only in a session where it was open, never in session 0, each session
+/// once. Nothing is started that was not running before.
+pub fn restore_plan(tray: &[u32], main_window: &[u32]) -> Vec<RestoreStep> {
+    let mut steps = Vec::new();
+    for (sessions, is_tray) in [(tray, true), (main_window, false)] {
+        let mut seen = Vec::new();
+        for session in sessions.iter().copied().filter(|session| *session != 0) {
+            if !seen.contains(&session) {
+                seen.push(session);
+                steps.push(RestoreStep { session, tray: is_tray });
+            }
+        }
+    }
+    steps
+}
+
+/// Sürüm 14 (YŞ, #190, B4): a real uninstall also removes this computer's identity (ID + device
+/// key pair) and the unpacked copy, so a copy started afterwards can not show up in the panel
+/// and the ID server with the old identity. Lines for the elevated uninstall script, run after
+/// the program and the service are gone:
+/// - the invoking user's config folder (`%APPDATA%\<app>`, computed by the caller: the elevated
+///   cmd may belong to another administrator) and the unpacked copy (`%LOCALAPPDATA%\<app>`);
+/// - the service profiles' config folders (`LocalService`, where the service's `--server` keeps
+///   the key pair, and `systemprofile`), by `%WINDIR%` in the script itself.
+/// A computed folder is used only when it is absolute, free of the characters that break a
+/// command line, deep enough not to be a drive or a profile root, and named exactly like the
+/// app: anything else is left alone. Session recordings (`ProgramData`) stay, as before.
+pub fn clean_identity_commands(
+    user_config: Option<&std::path::Path>,
+    local_copy: Option<&std::path::Path>,
+    app_name: &str,
+) -> String {
+    let mut out = String::new();
+    for dir in [user_config, local_copy].into_iter().flatten() {
+        if let Some(dir) = removable_app_dir(dir, app_name) {
+            out.push_str(&guarded_remove(&dir));
+        }
+    }
+    if is_plain_app_name(app_name) {
+        for root in [
+            r"ServiceProfiles\LocalService\AppData\Roaming",
+            r"System32\config\systemprofile\AppData\Roaming",
+        ] {
+            out.push_str(&format!(
+                "if exist \"%WINDIR%\\{root}\\{app_name}\" rd /s /q \"%WINDIR%\\{root}\\{app_name}\"\r\n"
+            ));
+        }
+    }
+    out
+}
+
+/// S14 güvenlik, O-11: removes `dir` only when no folder on its way (from the profile folder
+/// down) is a junction or a symbolic link at the moment the line runs; a link a user planted
+/// inside the profile (`AppData`, `Local`, ...) would otherwise send the elevated `rd` somewhere
+/// else. (`rd /s /q` itself never follows a link: it deletes the link, checked on Windows 11;
+/// this guards the links *above* the folder.) `fsutil reparsepoint query` exits 0 only for a
+/// reparse point.
+fn guarded_remove(dir: &str) -> String {
+    let parts: Vec<&str> = dir.split('\\').collect();
+    let mut out = String::from("set \"sr_skip=\"\r\n");
+    for end in 3..=parts.len() {
+        let prefix = parts[..end].join("\\");
+        out.push_str(&format!(
+            "fsutil reparsepoint query \"{prefix}\" > nul 2>&1 && set \"sr_skip=1\"\r\n"
+        ));
+    }
+    out.push_str(&format!(
+        "if not defined sr_skip if exist \"{dir}\" rd /s /q \"{dir}\"\r\n"
+    ));
+    out
+}
+
+/// An app name that is safe inside a path in a command line.
+fn is_plain_app_name(app_name: &str) -> bool {
+    !app_name.is_empty()
+        && app_name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ' ')
+}
+
+/// The folder as a string for the script, when it passes the rules of `clean_identity_commands`.
+fn removable_app_dir(dir: &std::path::Path, app_name: &str) -> Option<String> {
+    let text = dir.to_str()?;
+    let bytes = text.as_bytes();
+    let absolute = bytes.len() > 3
+        && bytes[0].is_ascii_alphabetic()
+        && text.get(1..3) == Some(r":\");
+    let clean = !text.contains(['"', '%', '\r', '\n', '\0', '&', '|', '^', '<', '>']);
+    let depth = text
+        .get(3..)
+        .map_or(0, |rest| rest.split('\\').filter(|part| !part.is_empty()).count());
+    // Split on the Windows separator by hand: `Path::file_name` does not on the Linux test runner.
+    let named = text
+        .trim_end_matches('\\')
+        .rsplit('\\')
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case(app_name));
+    (absolute && clean && depth >= 3 && named && is_plain_app_name(app_name))
+        .then(|| text.trim_end_matches('\\').to_owned())
 }
 
 /// Whether the uninstall may delete under `<ProgramData>\SenseRemote`: only a real folder with
@@ -192,7 +310,7 @@ pub fn this_display_version() -> String {
 // ---------------------------------------------------------------------------------------------
 
 #[cfg(windows)]
-pub use win::{secure_desktop_tick, uninstall_cleanup};
+pub use win::{local_app_data, secure_desktop_tick, uninstall_cleanup};
 #[cfg(windows)]
 pub(super) use win::display_details_kept;
 
@@ -239,6 +357,21 @@ mod win {
         unsafe { CoTaskMemFree(Some(value.0.cast())) };
         let path = PathBuf::from(path.ok()?);
         crate::sense::update::apply_win::is_safe_path(&path).then_some(path)
+    }
+
+    /// `FOLDERID_LocalAppData` of the calling user from the shell's known-folder API, never the
+    /// `LOCALAPPDATA` variable (a user sets that to any folder; S14 güvenlik, O-11).
+    pub fn local_app_data() -> Option<PathBuf> {
+        use windows::Win32::{
+            System::Com::CoTaskMemFree,
+            UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath, KF_FLAG_DEFAULT},
+        };
+        let value =
+            unsafe { SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, None) }.ok()?;
+        let path = unsafe { value.to_string() };
+        unsafe { CoTaskMemFree(Some(value.0.cast())) };
+        let path = PathBuf::from(path.ok()?);
+        path.is_absolute().then_some(path)
     }
 
     /// Owner + DACL of `path` as SDDL (the updater's `sddl_of`, read only).
@@ -301,6 +434,14 @@ mod win {
     /// (0 = nothing left to do or done). Never fails the uninstall: the script goes on.
     pub fn uninstall_cleanup() -> i32 {
         use crate::sense::update::apply_win::{sense_data_dir, update_dir};
+        // S14 güvenlik, Y-1: this step runs elevated (UAC) and the service is still up, so the
+        // notice goes from here: the main IPC takes it only from an elevated / SYSTEM peer.
+        // `<exe> --sense-uninstall-cleanup remove|keep`: no word, no notice.
+        if let Some(remove) =
+            crate::sense::lifecycle::parse_notice_arg(std::env::args().nth(2).as_deref())
+        {
+            let _ = crate::sense::lifecycle::notify_uninstalled(remove);
+        }
         let Some(program_data) = program_data() else {
             log::warn!("Sense Remote: uninstall cleanup: no ProgramData");
             return 1;
@@ -438,17 +579,103 @@ mod tests {
 
     #[test]
     fn uninstall_pre_commands_delete_the_guard_then_clean() {
-        let lines = uninstall_pre_commands(Some("C:\\Program Files\\SenseRemote\\SenseRemote.exe"));
+        let exe = Some("C:\\Program Files\\SenseRemote\\SenseRemote.exe");
+        // The answer travels as a word after the flag; any other word is dropped.
+        assert!(uninstall_pre_commands(exe, Some("remove")).contains("--sense-uninstall-cleanup remove\r\n"));
+        assert!(uninstall_pre_commands(exe, Some("keep")).contains("--sense-uninstall-cleanup keep\r\n"));
+        assert!(uninstall_pre_commands(exe, Some("x & calc")).ends_with("--sense-uninstall-cleanup\r\n"));
         assert_eq!(
-            lines,
+            uninstall_pre_commands(exe, None),
             "schtasks /Delete /TN \"SenseRemoteUpdateGuard\" /F > nul 2>&1\r\n\
              \"C:\\Program Files\\SenseRemote\\SenseRemote.exe\" --sense-uninstall-cleanup\r\n"
         );
         // Without a usable program path the task is still removed.
         assert_eq!(
-            uninstall_pre_commands(None),
+            uninstall_pre_commands(None, Some("remove")),
             "schtasks /Delete /TN \"SenseRemoteUpdateGuard\" /F > nul 2>&1\r\n"
         );
+    }
+
+    #[test]
+    fn restore_starts_only_what_ran_before_and_never_in_session_0() {
+        // Nothing ran: nothing starts (no window comes up on its own).
+        assert!(restore_plan(&[], &[]).is_empty());
+        // A tray only: just the tray.
+        assert_eq!(
+            restore_plan(&[1], &[]),
+            vec![RestoreStep { session: 1, tray: true }]
+        );
+        // Both: the tray first, the window after; session 0 and repeats are dropped.
+        assert_eq!(
+            restore_plan(&[0, 2, 2], &[2, 0, 2]),
+            vec![
+                RestoreStep { session: 2, tray: true },
+                RestoreStep { session: 2, tray: false },
+            ]
+        );
+        // A window without a tray (the tray was closed by the person) gets no tray from us.
+        assert_eq!(
+            restore_plan(&[], &[3]),
+            vec![RestoreStep { session: 3, tray: false }]
+        );
+    }
+
+    #[test]
+    fn clean_identity_removes_only_app_named_deep_folders() {
+        use std::path::Path;
+        let lines = clean_identity_commands(
+            Some(Path::new(r"C:\Users\Ece\AppData\Roaming\SenseRemote")),
+            Some(Path::new(r"C:\Users\Ece\AppData\Local\senseremote")),
+            "SenseRemote",
+        );
+        assert!(lines.contains(
+            "if not defined sr_skip if exist \"C:\\Users\\Ece\\AppData\\Roaming\\SenseRemote\" rd /s /q \"C:\\Users\\Ece\\AppData\\Roaming\\SenseRemote\"\r\n"
+        ));
+        // O-11: every folder on the way (profile, AppData, Roaming, the folder) is asked for a
+        // link right before the removal; one link and nothing is removed.
+        for prefix in [
+            r"C:\Users\Ece",
+            r"C:\Users\Ece\AppData",
+            r"C:\Users\Ece\AppData\Roaming",
+            r"C:\Users\Ece\AppData\Roaming\SenseRemote",
+        ] {
+            assert!(
+                lines.contains(&format!(
+                    "fsutil reparsepoint query \"{prefix}\" > nul 2>&1 && set \"sr_skip=1\"\r\n"
+                )),
+                "{prefix}"
+            );
+        }
+        assert!(lines.contains("\"C:\\Users\\Ece\\AppData\\Local\\senseremote\"\r\n"));
+        // The service profiles come by %WINDIR% (the SYSTEM service keeps the key pair there).
+        assert!(lines.contains(
+            "\"%WINDIR%\\ServiceProfiles\\LocalService\\AppData\\Roaming\\SenseRemote\""
+        ));
+        assert!(lines.contains(
+            "\"%WINDIR%\\System32\\config\\systemprofile\\AppData\\Roaming\\SenseRemote\""
+        ));
+    }
+
+    #[test]
+    fn clean_identity_refuses_odd_folders() {
+        use std::path::Path;
+        let only_fixed = |dir: &str| {
+            let lines = clean_identity_commands(Some(Path::new(dir)), None, "SenseRemote");
+            // Only the two fixed service profile lines remain.
+            assert_eq!(lines.lines().count(), 2, "{dir}: {lines}");
+        };
+        // Not named like the app, a drive or profile root, too shallow, relative, empty (no
+        // config folder), or with a character that breaks the command line.
+        only_fixed(r"C:\Users\Ece\AppData\Roaming");
+        only_fixed(r"C:\");
+        only_fixed(r"C:\SenseRemote");
+        only_fixed(r"C:\Users\SenseRemote");
+        only_fixed("SenseRemote");
+        only_fixed("");
+        only_fixed(r"C:\Users\Ece\Roaming\Sense%Remote");
+        only_fixed(r"C:\Users\Ece & calc\Roaming\SenseRemote");
+        // An odd app name leaves even the service profile lines out.
+        assert_eq!(clean_identity_commands(None, None, "Sense\" Remote"), "");
     }
 
     #[test]

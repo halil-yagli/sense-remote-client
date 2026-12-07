@@ -200,6 +200,12 @@ pub fn start_service_again() -> String {
 /// agent, removes the plists and the Sense state directory. Root's config (ID + key pair)
 /// stays, so a reinstall keeps the identity the panel knows.
 pub fn run_uninstall_script() -> Result<(), String> {
+    // Sürüm 14 (YŞ, #58): "Panelden de kaldırılsın mı?" first; the answer goes to the panel signed
+    // while the user's `--server` (the device key) still runs. Cancel = nothing is removed.
+    if !crate::sense::lifecycle::before_uninstall() {
+        log::info!("Sense Remote: uninstall cancelled at the panel question");
+        return Ok(());
+    }
     let env = script_env()?;
     let script = mac_script::uninstall_script(&env)?;
     let (success, stderr) =
