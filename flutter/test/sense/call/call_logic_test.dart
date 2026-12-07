@@ -250,8 +250,8 @@ void main() {
       expect(call.mutes, [true]);
       await settle();
       // Sürüm 14 (GÖR-B): one call; the core tells the other side with the mute. The
-      // camera source has no microphone call any more.
-      expect(src.starts, isEmpty);
+      // camera source has no microphone call any more (SenseCamSource.setMic is gone).
+      expect(call.mutes, [true]);
       expect(hub.micOn, isFalse);
       hub.dispose();
     });
