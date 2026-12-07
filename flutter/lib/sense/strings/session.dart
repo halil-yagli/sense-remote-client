@@ -125,6 +125,9 @@ abstract final class SenseSessionStrings {
         return 'Hayalet mod sahadan kapatıldı';
       case 'off_unknown':
         return 'Hayalet mod kapandı';
+      // Sürüm 14 (SB-R #172): the Host has ghost mode on for another connection.
+      case 'on_by_other':
+        return 'Hayalet mod başka bir bağlantıda açık';
     }
     return 'Hayalet mod durumu değişti';
   }

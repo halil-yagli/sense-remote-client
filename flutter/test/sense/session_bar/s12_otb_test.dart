@@ -164,7 +164,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('sense-fav-search')));
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump();
+      // Sürüm 14 (K185): it flies into the logo first, as the other lists (#180).
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
       expect(_list(SenseBarMenu.favorites), findsNothing);
       await drain(tester);
     });

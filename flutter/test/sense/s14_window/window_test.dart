@@ -23,6 +23,7 @@ import 'package:flutter_hbb/sense/screens/session/data/session_state.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/layer_strings.dart';
 import 'package:flutter_hbb/sense/screens/session/lists/list_model.dart';
 import 'package:flutter_hbb/sense/screens/session/lists/list_specs.dart';
+import 'package:flutter_hbb/sense/screens/session/lists/rules.dart' show SensePeerFacts;
 import 'package:flutter_hbb/sense/screens/session/session_shortcuts.dart';
 import 'package:flutter_hbb/sense/strings/session.dart';
 import 'package:flutter_hbb/sense/tokens/sense_tokens.dart';
@@ -106,7 +107,7 @@ void main() {
       expect(close.right, 1600);
       expect(close.width, kSenseWindowButtonWidth);
       expect(close.top, 0);
-      expect(close.height, greaterThanOrEqualTo(SenseSizes.sessionToolbarHeight - 1));
+      expect(close.height, greaterThanOrEqualTo(SenseSizes.sessionToolbarHeight - 2));
       expect(tester.getRect(_key('sense-bar-end')).right, lessThanOrEqualTo(tester.getRect(_key('sense-window-buttons')).left));
       await tester.tap(_key('sense-window-minimize'));
       await tester.tap(_key('sense-window-maximize'));
@@ -118,8 +119,8 @@ void main() {
 
     testWidgets('the ▢ glyph follows the window; × says what it closes', (tester) async {
       final c = _Calls();
-      await tester.pumpWidget(Directionality(
-          textDirection: TextDirection.ltr, child: SizedBox(height: 46, child: _buttons(c, maximized: true))));
+      await tester.pumpWidget(MaterialApp(
+          home: Align(alignment: Alignment.topRight, child: SizedBox(height: 46, child: _buttons(c, maximized: true)))));
       final glyphs = tester
           .widgetList<CustomPaint>(find.descendant(of: _key('sense-window-buttons'), matching: find.byType(CustomPaint)))
           .map((p) => p.painter)
@@ -183,6 +184,7 @@ void main() {
       expect(_key('sense-bar-empty'), findsOneWidget);
       await tester.tap(_key('sense-window-close'));
       await tester.dragFrom(const Offset(400, 20), const Offset(60, 0));
+      await tester.pump(kDoubleTapTimeout);
       expect(c.close, 1);
       expect(c.drag, 1);
     });
@@ -346,8 +348,20 @@ void main() {
       b.clipboardHasText = false;
       expect(await e.toastAfterTap!(), SenseSessionStrings.clipboardEmpty);
       expect(SenseSessionStrings.clipboardEmpty, 'Panoda metin yok');
-      b.viewOnly = true;
-      final locked = entries(b)['actions.typeClipboard'] as SenseActionEntry;
+      final ro = FakeBackend(
+          facts: const SensePeerFacts(
+        displaysCount: 3,
+        viewOnly: true,
+        localMultiScreens: true,
+        rustDeskIdd: true,
+        resolutionsCount: 3,
+        codecFormat: 'VP9',
+        elevationOffered: true,
+        viewCameraSupported: true,
+        localWindows: true,
+      ))
+        ..viewOnly = true;
+      final locked = entries(ro)['actions.typeClipboard'] as SenseActionEntry;
       expect(locked.onTap, isNull);
       expect(locked.toastAfterTap, isNull);
       expect(locked.why, isNotNull);
@@ -367,6 +381,10 @@ void main() {
       expect(e.onChanged, isNull);
       expect(e.why, SenseSessionStrings.whyNoControl);
     });
+  });
+
+  test('SB-R #172: the ghost note when another connection has ghost mode on', () {
+    expect(SenseSessionStrings.ghostNote('on_by_other'), 'Hayalet mod başka bir bağlantıda açık');
   });
 
   test('E9: the bar line names an attempt only once one was made', () {

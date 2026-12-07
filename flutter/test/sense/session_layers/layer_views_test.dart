@@ -623,8 +623,9 @@ void main() {
       c.openCard(); // what the bar's logo area calls
       await tester.pump();
       expect(find.text(SenseLayerStrings.goodTitle), findsOneWidget);
-      expect(find.textContaining('gecikme 20 ms'), findsOneWidget);
-      await tester.tapAt(const Offset(640, 600));
+      // Sürüm 14 (#186): the values are tiles of the card in the middle.
+      expect(find.text('20 ms'), findsOneWidget);
+      await tester.tapAt(const Offset(640, 700));
       await tester.pump();
       expect(c.infoOpen, isFalse);
       expect(find.byType(SenseLayerVeil), findsNothing);
