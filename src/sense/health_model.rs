@@ -5,7 +5,8 @@
 //!   configuration). Read at start and every `INVENTORY_INTERVAL` in a background thread; sent
 //!   in sysinfo (`sense.inventory`) only when its summary (hash) differs from the one sent.
 //! - Live values (usage, temperatures, traffic, read / write rates, GPU): extra optional fields
-//!   of the heartbeat's `health` (`report::SenseHealth`), measured with it once a minute.
+//!   of the heartbeat's `health` (`report::SenseHealth`), measured with it at the pace of
+//!   `health_interval` (Sürüm 14, #191: 5 min idle, 1 min in a session, 8 s while someone looks).
 //!
 //! Both are sent only while the panel announces `health_v2` in its heartbeat answer
 //! (`sense_panel_caps`): the panel's schema is strict, so an older panel gets today's body.
@@ -30,26 +31,101 @@ use std::{
 pub const CAP_HEALTH_V2: &str = "health_v2";
 /// Sense Remote (Sürüm 9, O8): `physical_disks[].written_gb` / `written_boot_gb`.
 pub const CAP_DISK_WRITTEN: &str = "disk_written";
-/// Health interval while a session is open (O8 "Canlı · 8 sn önce"); only the live values, never
-/// the inventory. The sync loop runs every 3 s with a session, so it is sent about every 9 s.
+/// Health interval while someone looks at this computer in the panel (O8 "Canlı · 8 sn önce");
+/// only the live values, never the inventory.
 pub const HEALTH_INTERVAL_CONNECTED: Duration = Duration::from_secs(8);
+/// Sense Remote (Sürüm 14, #191): health interval of an idle computer (no session, nobody looking
+/// in the panel). Was 60 s.
+pub const HEALTH_INTERVAL_IDLE: Duration = Duration::from_secs(5 * 60);
+/// Sense Remote (Sürüm 14, #191): health interval with a session open but nobody looking in the
+/// panel (a session alone no longer means every 8 s).
+pub const HEALTH_INTERVAL_SESSION: Duration = Duration::from_secs(60);
+/// Sense Remote (Sürüm 14, #191): with a panel that cannot say whether someone is looking
+/// (`CAP_HEALTH_WATCH` missing) the heavy readings (process list, `nvidia-smi`, `netsh`,
+/// PowerShell disk temperatures, macOS `ioreg` / `vm_stat` / `system_profiler`) run at most this
+/// often.
+pub const HEAVY_INTERVAL_LEGACY: Duration = Duration::from_secs(30 * 60);
+/// Sense Remote (Sürüm 14, #191): panel capability "I tell you when someone is looking at this
+/// computer" (then the heavy readings run only while `CAP_HEALTH_LIVE` comes).
+pub const CAP_HEALTH_WATCH: &str = "health_watch";
+/// Sense Remote (Sürüm 14, #191): in this heartbeat answer the panel says someone is looking at
+/// this computer's details now ("Bilgisayar durumu" open).
+pub const CAP_HEALTH_LIVE: &str = "health_live";
+/// `CAP_HEALTH_LIVE` counts this long after the answer that carried it (heartbeats may fail).
+pub const HEALTH_LIVE_HOLD: Duration = Duration::from_secs(60);
 
-/// How often `health` goes into the heartbeat: `HEALTH_INTERVAL_CONNECTED` while connected and
-/// the panel takes `health_v2` (an older panel's contract says at most once a minute), else
-/// `idle`.
-pub fn health_interval(v2: bool, connected: bool, idle: Duration) -> Duration {
-    if v2 && connected {
-        HEALTH_INTERVAL_CONNECTED.min(idle)
+/// Sense Remote (Sürüm 14, #191): how busy the health reading is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HealthPace {
+    /// No session, nobody looking: `HEALTH_INTERVAL_IDLE`, no heavy readings.
+    Idle,
+    /// A session is open, nobody looking: `HEALTH_INTERVAL_SESSION`, no heavy readings.
+    Session,
+    /// Someone looks at this computer in the panel: `HEALTH_INTERVAL_CONNECTED`, heavy readings.
+    Live,
+}
+
+pub fn health_pace(live: bool, connected: bool) -> HealthPace {
+    if live {
+        HealthPace::Live
+    } else if connected {
+        HealthPace::Session
     } else {
-        idle
+        HealthPace::Idle
     }
 }
 
-/// The inventory is read again this often (and at start).
-pub const INVENTORY_INTERVAL: Duration = Duration::from_secs(30 * 60);
+/// How often `health` is measured. `Live` is short only for a panel that takes `health_v2` (an
+/// older panel's contract says at most once a minute).
+pub fn health_interval(v2: bool, pace: HealthPace) -> Duration {
+    match pace {
+        HealthPace::Live if v2 => HEALTH_INTERVAL_CONNECTED,
+        HealthPace::Live | HealthPace::Session => HEALTH_INTERVAL_SESSION,
+        HealthPace::Idle => HEALTH_INTERVAL_IDLE,
+    }
+}
+
+/// Sense Remote (Sürüm 14, #191): whether this measurement runs the heavy readings. Always while
+/// someone looks; never otherwise with a panel that tells (`watch_supported`); with an older
+/// panel at most every `HEAVY_INTERVAL_LEGACY`.
+pub fn heavy_due(
+    pace: HealthPace,
+    watch_supported: bool,
+    last_heavy: Option<Instant>,
+    now: Instant,
+) -> bool {
+    match pace {
+        HealthPace::Live => true,
+        _ if watch_supported => false,
+        _ => last_heavy.map_or(true, |t| now.saturating_duration_since(t) >= HEAVY_INTERVAL_LEGACY),
+    }
+}
+
+/// Sense Remote (Sürüm 14, #191): someone looks now, from the time of the last answer that
+/// carried `CAP_HEALTH_LIVE`.
+pub fn live_now(live_seen: Option<Instant>, now: Instant) -> bool {
+    live_seen.is_some_and(|t| now.saturating_duration_since(t) < HEALTH_LIVE_HOLD)
+}
+
+/// The inventory is read again this often (and at start). Sense Remote (Sürüm 14, #191): was
+/// 30 minutes; hardware hardly changes.
+pub const INVENTORY_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 /// Sense Remote (Sürüm 10, #117): after a reading that failed (the main script did not finish,
 /// nothing read), the next one starts this soon instead of after `INVENTORY_INTERVAL`.
+/// Sense Remote (Sürüm 14, #191): doubled after each failure in a row (2, 4 minutes); after
+/// `INVENTORY_MAX_FAILURES` the next try is only after `INVENTORY_INTERVAL` (was: every
+/// 2 minutes without end, two PowerShell processes each time).
 pub const INVENTORY_RETRY: Duration = Duration::from_secs(2 * 60);
+pub const INVENTORY_MAX_FAILURES: u32 = 3;
+
+/// Wait before the next inventory reading after `failures` failed readings in a row.
+pub fn inventory_wait(failures: u32) -> Duration {
+    match failures {
+        0 => INVENTORY_INTERVAL,
+        n if n >= INVENTORY_MAX_FAILURES => INVENTORY_INTERVAL,
+        n => INVENTORY_RETRY * 2u32.pow(n - 1),
+    }
+}
 
 pub const MAX_TEXT: usize = 128;
 pub const MAX_ITEMS: usize = 32;
@@ -633,14 +709,14 @@ pub fn inventory_resend_needed(v2: bool, latest: Option<&str>, sent: Option<&str
 }
 
 /// A new background reading is due: never started, or the last one started at least
-/// `INVENTORY_INTERVAL` ago (`INVENTORY_RETRY` when it failed, #117), and none is running.
+/// `inventory_wait(failures)` ago (#117, #191), and none is running.
 pub fn inventory_refresh_due(
     last_started: Option<Instant>,
     running: bool,
-    last_failed: bool,
+    failures: u32,
     now: Instant,
 ) -> bool {
-    let wait = if last_failed { INVENTORY_RETRY } else { INVENTORY_INTERVAL };
+    let wait = inventory_wait(failures);
     !running && last_started.map_or(true, |t| now.saturating_duration_since(t) >= wait)
 }
 
@@ -1031,13 +1107,43 @@ mod tests {
         assert_eq!(gpu_summary(&[]), (None, None));
     }
 
+    // Sürüm 14 (#191): 8 s only while someone looks in the panel; a session alone is once a
+    // minute, an idle computer every 5 minutes.
     #[test]
-    fn health_interval_is_short_only_while_connected_with_v2() {
-        let idle = Duration::from_secs(60);
-        assert_eq!(health_interval(true, true, idle), Duration::from_secs(8));
-        assert_eq!(health_interval(true, false, idle), idle);
-        assert_eq!(health_interval(false, true, idle), idle, "v1 panel: at most once a minute");
-        assert_eq!(health_interval(false, false, idle), idle);
+    fn health_interval_is_short_only_while_someone_looks() {
+        assert_eq!(health_pace(false, false), HealthPace::Idle);
+        assert_eq!(health_pace(false, true), HealthPace::Session);
+        assert_eq!(health_pace(true, false), HealthPace::Live);
+        assert_eq!(health_pace(true, true), HealthPace::Live);
+        assert_eq!(health_interval(true, HealthPace::Live), Duration::from_secs(8));
+        assert_eq!(health_interval(true, HealthPace::Session), Duration::from_secs(60));
+        assert_eq!(health_interval(true, HealthPace::Idle), Duration::from_secs(300));
+        assert_eq!(
+            health_interval(false, HealthPace::Live),
+            Duration::from_secs(60),
+            "v1 panel: at most once a minute"
+        );
+        assert_eq!(health_interval(false, HealthPace::Idle), Duration::from_secs(300));
+    }
+
+    // Sürüm 14 (#191): heavy readings (process list, nvidia-smi, netsh, PowerShell, macOS tools)
+    // only while someone looks; with an older panel at most every 30 minutes.
+    #[test]
+    fn heavy_readings_only_while_someone_looks() {
+        let t0 = Instant::now();
+        for supported in [true, false] {
+            assert!(heavy_due(HealthPace::Live, supported, Some(t0), t0));
+        }
+        for pace in [HealthPace::Idle, HealthPace::Session] {
+            assert!(!heavy_due(pace, true, None, t0));
+            assert!(!heavy_due(pace, true, Some(t0), t0 + Duration::from_secs(86_400)));
+            assert!(heavy_due(pace, false, None, t0), "older panel: the first one runs");
+            assert!(!heavy_due(pace, false, Some(t0), t0 + Duration::from_secs(29 * 60)));
+            assert!(heavy_due(pace, false, Some(t0), t0 + HEAVY_INTERVAL_LEGACY));
+        }
+        assert!(!live_now(None, t0));
+        assert!(live_now(Some(t0), t0 + Duration::from_secs(59)));
+        assert!(!live_now(Some(t0), t0 + HEALTH_LIVE_HOLD));
     }
 
     #[test]
@@ -1075,14 +1181,27 @@ mod tests {
     #[test]
     fn inventory_refresh_timing() {
         let now = Instant::now();
-        assert!(inventory_refresh_due(None, false, false, now));
-        assert!(!inventory_refresh_due(None, true, false, now));
-        assert!(!inventory_refresh_due(Some(now), false, false, now + Duration::from_secs(60)));
-        assert!(inventory_refresh_due(Some(now), false, false, now + INVENTORY_INTERVAL));
-        // #117: a failed reading is tried again after two minutes, not half an hour.
-        assert!(!inventory_refresh_due(Some(now), false, true, now + Duration::from_secs(60)));
-        assert!(inventory_refresh_due(Some(now), false, true, now + INVENTORY_RETRY));
-        assert!(!inventory_refresh_due(Some(now), true, true, now + INVENTORY_RETRY));
+        assert!(inventory_refresh_due(None, false, 0, now));
+        assert!(!inventory_refresh_due(None, true, 0, now));
+        assert!(!inventory_refresh_due(Some(now), false, 0, now + Duration::from_secs(60)));
+        // Sürüm 14 (#191): a good reading is repeated after 24 hours, not 30 minutes.
+        assert_eq!(INVENTORY_INTERVAL, Duration::from_secs(24 * 3600));
+        assert!(!inventory_refresh_due(Some(now), false, 0, now + Duration::from_secs(30 * 60)));
+        assert!(inventory_refresh_due(Some(now), false, 0, now + INVENTORY_INTERVAL));
+        // #117: a failed reading is tried again after two minutes, not 24 hours.
+        assert!(!inventory_refresh_due(Some(now), false, 1, now + Duration::from_secs(60)));
+        assert!(inventory_refresh_due(Some(now), false, 1, now + INVENTORY_RETRY));
+        assert!(!inventory_refresh_due(Some(now), true, 1, now + INVENTORY_RETRY));
+        // Sürüm 14 (#191): 2, 4 minutes, then only after 24 hours (no endless 2-minute retry).
+        assert_eq!(inventory_wait(1), Duration::from_secs(120));
+        assert_eq!(inventory_wait(2), Duration::from_secs(240));
+        assert_eq!(inventory_wait(3), INVENTORY_INTERVAL);
+        assert_eq!(inventory_wait(50), INVENTORY_INTERVAL);
+        let tries_in_a_day = (1..=INVENTORY_MAX_FAILURES)
+            .map(inventory_wait)
+            .filter(|w| *w < INVENTORY_INTERVAL)
+            .count();
+        assert!(tries_in_a_day <= 2);
     }
 
     // Sürüm 10 (#117): a part whose query failed keeps the previous value; parts that can really
