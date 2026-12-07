@@ -114,6 +114,14 @@ void senseUiEvent(String kind, [Map<String, Object?> fields = const {}]) {
   _senseDiagEvent('ui', kind, fields);
 }
 
+/// #193 watchdog (B3): something became visible on the screen without the person's input
+/// (`eylem` = `pencere_simge` | `pencere_arka` | `pencere_one` …), the same event as the core's
+/// `idle_visible_action` (`idle/visible_action`, `src/sense/diag/kinds.rs`). Target: never.
+void senseIdleVisible(String eylem) {
+  _senseDiagSend('info', senseUiLine('idle_visible', {'eylem': eylem}));
+  _senseDiagEvent('idle', 'visible_action', {'eylem': eylem});
+}
+
 /// A screen (page, tab, view) opened, e.g. `senseUiScreen('controller.computers')`.
 void senseUiScreen(String name, {String? from}) =>
     senseUiEvent('screen', {'name': name, if (from != null) 'from': from});

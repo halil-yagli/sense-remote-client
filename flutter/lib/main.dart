@@ -40,6 +40,8 @@ import 'sense/screens/controller/shell/controller_window.dart'; // Sense Remote 
 import 'sense/strings/common.dart'; // Sense Remote (A2c)
 import 'sense/diag_log.dart'; // Sense Remote (karar #86)
 import 'sense/platform/quiet_start.dart'; // Sense Remote (Sürüm 14, #193)
+import 'sense/platform/quiet_show_windows.dart'; // Sense Remote (Sürüm 14, #193, A3)
+import 'sense/platform/main_window_closed.dart'; // Sense Remote (Sürüm 14, #193, A3)
 
 /// Basic window and launch properties.
 int? kWindowId;
@@ -199,14 +201,25 @@ void runMainApp(bool startService, {bool envReady = false}) async {
   WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
       isMainWindow: true, alwaysOnTop: alwaysOnTop);
   windowManager.waitUntilReadyToShow(windowOptions, () async {
+    // Sense Remote (Sürüm 14, #193, A3): how this process was started (Windows STARTUPINFO);
+    // an update / restart start must not maximize (that shows and activates) the window.
+    final senseStartup = isWindows ? senseReadStartupShow() : null;
+    final senseLaunch = senseLaunchReasonFor(
+        flags: senseStartup?.flags, showWindow: senseStartup?.showWindow);
     // Restore the location of the main window before window hide or show.
-    await restoreWindowPosition(WindowType.Main);
+    await restoreWindowPosition(WindowType.Main,
+        senseQuiet: senseLaunch == SenseLaunchReason.background);
     // Sense Remote (Sürüm 14, #190): the "kurulmamış" screen has its own small window and
     // opens no connection from a link or the command line.
     if (unconfigured != null) {
       await senseSizeUnconfiguredWindow();
-      windowManager.show();
-      windowManager.focus();
+      // Sense Remote (#193, A3): an update / restart start does not bring it to the front either.
+      if (senseLaunch == SenseLaunchReason.background && senseMainShowMinimizedNoActivate()) {
+        senseIdleVisible('pencere_simge');
+      } else {
+        windowManager.show();
+        windowManager.focus();
+      }
       rustDeskWinManager.registerActiveWindow(kWindowMainId);
       windowManager.setOpacity(1);
       windowManager.setTitle(getWindowName());
@@ -231,14 +244,41 @@ void runMainApp(bool startService, {bool envReady = false}) async {
     debugPrint("handled by uni links: $handledByUniLinks");
     if (handledByUniLinks || handleUriLink(cmdArgs: kBootArgs)) {
       windowManager.hide();
+    } else if (isWindows) {
+      // Sense Remote (Sürüm 14, #193, A3): `windowManager.show()` takes the foreground on
+      // Windows (the plugin calls SetForegroundWindow), so an update / restart start never
+      // calls it: the window comes back minimized without the focus, or not at all when the
+      // person had closed it. A start by the person shows and focuses as before.
+      final start = senseMainWindowStart(
+          reason: senseLaunch,
+          userClosed: bind.getLocalFlutterOption(k: kSenseMainWindowClosedKey) == 'Y');
+      senseUiEvent('main.window', {'start': start.name});
+      switch (start) {
+        case SenseMainWindowStart.showAndFocus:
+          senseClearMainWindowClosed();
+          await windowManager.show();
+          windowManager.focus();
+          rustDeskWinManager.registerActiveWindow(kWindowMainId);
+          break;
+        case SenseMainWindowStart.minimizedNoActivate:
+          if (senseMainShowMinimizedNoActivate()) {
+            senseIdleVisible('pencere_simge'); // B3: a taskbar button without the person's input
+            rustDeskWinManager.registerActiveWindow(kWindowMainId);
+          }
+          break;
+        case SenseMainWindowStart.stayHidden:
+          break;
+      }
+      senseWatchMainWindowReopen();
     } else {
-      // Sense Remote (Sürüm 14, #193): a window an update reopened stays behind the others
-      // (Windows: started minimized without the focus; macOS: background marker), so it is
-      // shown but does not take the focus.
+      // Sense Remote (Sürüm 14, #193): macOS (unchanged) — a window an update reopened
+      // (background marker) is shown but does not take the focus.
       await windowManager.show();
       final minimized = await windowManager.isMinimized().catchError((_) => false);
       if (senseMayTakeFocus(minimized: minimized, markerAge: senseBackgroundMarkerAge())) {
         windowManager.focus();
+      } else {
+        senseIdleVisible('pencere_arka'); // B3: shown by a background start, not by the person
       }
       // Move registration of active main window here to prevent from async visible check.
       rustDeskWinManager.registerActiveWindow(kWindowMainId);
