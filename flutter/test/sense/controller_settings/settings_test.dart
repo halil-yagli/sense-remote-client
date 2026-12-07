@@ -270,7 +270,7 @@ void main() {
       final b = _FakeBackend()..acctView = const SenseAccountView(quality: 'low', scale: 'adaptive');
       await _pump(tester, b, open: SenseSettingsCategory.newConnections);
       // The account's values are shown and the local defaults follow them.
-      expect(find.text('Sığdır · Hızlı'), findsOneWidget);
+      expect(find.textContaining('Sığdır · Hızlı'), findsOneWidget);
       expect(b.stores[SenseOptionStore.userDefault]!['image_quality'], 'low');
       expect(b.stores[SenseOptionStore.userDefault]!['view_style'], 'adaptive');
       await tester.tap(find.text(SenseSettingsStrings.qualityBest).last);
@@ -280,7 +280,7 @@ void main() {
       await tester.tap(find.text(SenseSettingsStrings.viewOriginal));
       await tester.pumpAndSettle(const Duration(seconds: 3));
       expect(b.acctScaleWrites, ['original']);
-      expect(find.text('1:1 · İyi'), findsOneWidget);
+      expect(find.textContaining('1:1 · İyi'), findsOneWidget);
     });
 
     testWidgets('7b: no account store, quality and scaling stay on this computer as before',

@@ -17,7 +17,7 @@ void main() {
       expect(senseComboFor(b, kShortcutActionPrivacyMode1), isNull);
       expect(senseComboFor(b, kShortcutActionToggleToolbar)!.label(), 'Ctrl+Alt+Shift+B');
       expect(senseComboFor(b, kShortcutActionToggleToolbar)!.label(mac: true), 'Cmd+Option+Shift+B');
-      expect(senseComboFor(b, kShortcutActionSwitchDisplayPrev)!.label(), 'Ctrl+Alt+Shift+←');
+      expect(senseComboFor(b, kShortcutActionSwitchDisplayPrev)!.label(), 'Ctrl+Alt+Shift+Sol ok');
     });
 
     test('a press needs Ctrl/Cmd or Alt; a key that is no shortcut is refused', () {

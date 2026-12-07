@@ -68,10 +68,10 @@ class SenseCombo {
 /// Pure: readable name of a stored key name.
 String senseKeyLabel(String key) {
   const named = {
-    'arrow_left': '←',
-    'arrow_right': '→',
-    'arrow_up': '↑',
-    'arrow_down': '↓',
+    'arrow_left': 'Sol ok',
+    'arrow_right': 'Sağ ok',
+    'arrow_up': 'Yukarı ok',
+    'arrow_down': 'Aşağı ok',
     'enter': 'Enter',
     'space': 'Boşluk',
     'delete': 'Delete',

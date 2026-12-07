@@ -92,7 +92,7 @@ abstract final class SenseSettingsStrings {
   static const String qualityFast = 'Hızlı';
   static const String viewOnly = 'Yalnız izleyerek başla';
 
-  /// Sürüm 14 (#2, 7b): stock RustDesk reads this default only for a computer never connected
+  /// Sürüm 14 (#2, 7b): the stock core reads this default only for a computer never connected
   /// before; the text says so instead of promising every connection.
   static const String viewOnlyHint =
       'Daha önce bağlanmadığın bilgisayarlarda uygulanır. Bağlandığın bilgisayarlarda oturum menüsündeki seçim geçerlidir.';
