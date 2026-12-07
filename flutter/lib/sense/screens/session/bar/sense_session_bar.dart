@@ -451,7 +451,10 @@ class _BarLayout extends MultiChildLayoutDelegate {
 
   @override
   void performLayout(Size size) {
-    final h = size.height - 1; // above the bottom line
+    // The Container's bottom line is already outside this area (its border is padding), so
+    // the whole height is free. Sürüm 14 (T2): taking off one more pixel made the 45 px high
+    // lists and popups scale down to 44/45 everywhere.
+    final h = size.height;
     final w = size.width;
     final half = w / 2 - kSenseBarCentreGap / 2;
     final rightSize = layoutChild(_Slot.right, BoxConstraints(maxWidth: w * 0.42, minHeight: h, maxHeight: h));
