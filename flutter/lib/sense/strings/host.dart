@@ -67,9 +67,9 @@ abstract final class SenseHostStrings {
   static const String permissionsHint =
       'Yetkiler yalnız Sense panelinden imzalı gelir ve hemen uygulanır; burada değiştirilemez.';
   static const String permScreen = 'Ekran';
-  static const String permInput = 'Fare ve klavye';
+  static const String permInput = 'Klavye ve fare';
   static const String permClipboard = 'Pano';
-  static const String permFile = 'Dosya';
+  static const String permFile = 'Dosya aktarımı';
   static const String permAudio = 'Ses';
   static const String permRestart = 'Yeniden başlatma';
   static const String permRecord = 'Oturum kaydı';
