@@ -80,6 +80,17 @@ abstract final class SenseSessionHub {
     return _handlers[peerId]?.call(type, title, text) ?? false;
   }
 
+  /// Sürüm 14 (K-1): runs [deliver] once the connecting cards of [peerId] are registered (the
+  /// window's page mounts after the session was asked for), at the latest after [wait].
+  static void whenConnectReady(String peerId, VoidCallback deliver,
+      {Duration wait = const Duration(seconds: 3), Duration step = const Duration(milliseconds: 100)}) {
+    if (hasConnect(peerId) || wait <= Duration.zero) {
+      deliver();
+      return;
+    }
+    Future<void>.delayed(step, () => whenConnectReady(peerId, deliver, wait: wait - step, step: step));
+  }
+
   /// Sürüm 12 (#164): RustDesk is about to show "Connecting…". True = the Sense card shows it.
   static bool onConnecting(String peerId) {
     final f = _connecting[peerId];

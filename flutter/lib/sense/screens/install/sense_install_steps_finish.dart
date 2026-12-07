@@ -12,9 +12,8 @@ extension _SenseInstallFinishStep on _SenseInstallWizardState {
         _enrolledLocation.isNotEmpty ? _enrolledLocation : (_location?.name ?? '');
     final lines = [
       _t('done-lead'),
-      _registered
-          ? _t('done-panel', {'projects': projects.join(', '), 'location': location})
-          : _t('done-panel-skipped'),
+      // Sürüm 14 (#190): "Kuruldu" comes only after the registration ("Kaydı atla" is gone).
+      _t('done-panel', {'projects': projects.join(', '), 'location': location}),
       if (_host) ...[_t('done-locked'), _t('done-host')],
       if (_permissionsSkipped) _t('done-permissions-missing'),
     ];

@@ -197,7 +197,42 @@ extension _SenseInstallInfoSteps on _SenseInstallWizardState {
   }
 
   /// Progress and errors in place (K5): no window except the UAC prompt / macOS password.
+  /// Sürüm 14 (#190, K5): the permission check before the install, in place (role and summary
+  /// steps). [retry] runs the step's own action again.
+  List<Widget> _precheckState({VoidCallback? retry}) {
+    if (_prechecking) {
+      return [_progress(_t('precheck-running'), key: const Key('sense-prechecking'))];
+    }
+    final code = _precheckError;
+    if (code.isEmpty) return const [];
+    final action = sensePrecheckAction(code);
+    final key = 'precheck-$code';
+    final text = kSenseInstallTr.containsKey(key) ? _t(key) : _t('precheck-other');
+    final again = retry ?? _roleNext;
+    return [
+      _statusBox(
+          SenseLevel.hot, _t(action == SensePrecheckAction.stop ? 'precheck-refused' : 'precheck-failed'), [
+        _meta(text, key: const Key('sense-precheck-text')),
+        _meta(_t('precheck-nothing')),
+        _boxActions([
+          if (action == SensePrecheckAction.relogin)
+            _button(_t('relogin'), _reloginForPrecheck,
+                primary: true, key: const Key('sense-precheck-relogin'))
+          else
+            _button(
+                action == SensePrecheckAction.wait && _waitLeft > 0
+                    ? '${_t('retry')} ($_waitLeft ${_t('seconds-short')})'
+                    : _t('retry'),
+                _waitLeft > 0 ? null : again,
+                primary: true,
+                key: const Key('sense-precheck-retry')),
+        ]),
+      ], key: const Key('sense-precheck-error')),
+    ];
+  }
+
   List<Widget> _installState() {
+    if (_prechecking || _precheckError.isNotEmpty) return _precheckState(retry: _install);
     if (_installing) {
       return [
         _progress(_t(widget.mac ? 'installing-mac' : 'installing'),
@@ -229,7 +264,9 @@ extension _SenseInstallInfoSteps on _SenseInstallWizardState {
         _statusBox(SenseLevel.hot, _t('register-failed'), [
           _meta(text, key: const Key('sense-enroll-error-text')),
           _boxActions([
-            if (action == SenseEnrollAction.retry || action == SenseEnrollAction.wait)
+            if (action == SenseEnrollAction.retry ||
+                action == SenseEnrollAction.wait ||
+                action == SenseEnrollAction.none)
               _button(
                   action == SenseEnrollAction.wait && _waitLeft > 0
                       ? '${_t('retry')} ($_waitLeft ${_t('seconds-short')})'
@@ -244,8 +281,9 @@ extension _SenseInstallInfoSteps on _SenseInstallWizardState {
             if (action == SenseEnrollAction.edit)
               _button(_t('edit-details'), _editForRegister,
                   primary: true, key: const Key('sense-enroll-edit')),
-            _button(_t('skip-register'), _skipRegister, key: const Key('sense-enroll-skip')),
           ]),
+          // Sürüm 14 (#190): no "Kaydı atla"; the window waits for the registration.
+          _meta(_t('register-required'), key: const Key('sense-register-required')),
         ], key: const Key('sense-enroll-error')),
       ];
     }

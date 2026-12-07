@@ -22,7 +22,6 @@ abstract final class SenseControllerStrings {
       'Bu bilgisayarı kim kullanıyorsa kendi Sense hesabıyla girer. Listede yalnız o kişinin panelde üyesi olduğu projeler görünür.';
   static const String loginGoogle = 'Google ile giriş yap';
   static const String loginSteps = 'Tarayıcıda açılır · eşleştirme kodu karşılaştırılır · iki adımlı doğrulama';
-  static const String loginWithoutAccount = 'Giriş yapmadan da kimlikle bağlanabilirsin.';
   static const String loginPairingLabel = 'Eşleştirme kodu';
   static const String loginPairingHint = 'Tarayıcıda Sense Google hesabınla gir, kodu karşılaştır, onayla.';
   static const String loginWaiting = 'Onay bekleniyor';

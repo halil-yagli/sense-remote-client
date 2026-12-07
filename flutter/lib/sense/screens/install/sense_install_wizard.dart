@@ -158,6 +158,15 @@ class _SenseInstallWizardState extends State<SenseInstallWizard> {
   int _waitLeft = 0;
   Timer? _waitTimer;
 
+  // ---- Permission before the install (K5, Sürüm 14 #190) ----
+  bool _prechecking = false;
+
+  /// Last refused `POST /api/enroll/precheck` code; shown in place, nothing was installed.
+  String _precheckError = '';
+
+  /// The account is not a Sense employee account (P14 "şirket dışı hesap reddi").
+  bool _foreign = false;
+
   // ---- macOS (K1, K6) ----
   bool? _inApplications;
   bool _appsRechecked = false;
@@ -206,15 +215,30 @@ class _SenseInstallWizardState extends State<SenseInstallWizard> {
 
   void _go(SenseInstallStep step) {
     if (step != SenseInstallStep.info) _optionsPoll?.cancel();
-    setState(() => _step = step);
+    setState(() {
+      if (step != _step) _precheckError = '';
+      _step = step;
+    });
     if (step == SenseInstallStep.info) _startOptionsPoll();
   }
 
-  bool get _busy => _installing || _enrolling || _upgradeRunning;
+  bool get _busy => _installing || _enrolling || _upgradeRunning || _prechecking;
+
+  /// Sürüm 14 (#190): an installed computer stays in the wizard until it is registered; no button,
+  /// title bar or window close leaves it unregistered ("Kaydı atla" is gone).
+  bool get _mayClose => !_busy && !(_installed && !_registered);
 
   // ---- Sign-in ----
 
-  bool get _loginAccepted => _login.isDone && senseCompanyEmail(_login.email);
+  bool get _loginAccepted =>
+      !_foreign && _login.isDone && senseCompanyEmail(_login.email);
+
+  /// P14: the foreign-account box (the app's own domain check, the panel's `domain_denied`, or a
+  /// sign-in the native side reports as `error: "domain"`).
+  bool get _foreignShown =>
+      _foreign ||
+      (_login.isDone && !senseCompanyEmail(_login.email)) ||
+      (_login.isFailed && _login.error == 'domain');
 
   Future<void> _startLogin() async {
     final attempt = ++_loginAttempt;
@@ -222,6 +246,8 @@ class _SenseInstallWizardState extends State<SenseInstallWizard> {
     setState(() {
       _login = const SenseLoginStatus('requesting');
       _copied = false;
+      _foreign = false;
+      _precheckError = '';
     });
     try {
       await widget.backend.loginStart();
@@ -266,6 +292,7 @@ class _SenseInstallWizardState extends State<SenseInstallWizard> {
     setState(() {
       _login = SenseLoginStatus.idle;
       _copied = false;
+      _foreign = false;
       if (!_installed) {
         _projects = null;
         _selectedIds.clear();
@@ -292,6 +319,57 @@ class _SenseInstallWizardState extends State<SenseInstallWizard> {
     } else {
       _go(SenseInstallStep.role);
     }
+  }
+
+  // ---- Permission before the install (K5, Sürüm 14 #190) ----
+
+  /// Asks the panel before anything is installed. Returns true only on a clear "yes"; every
+  /// other answer (refused, unreachable, unreadable, not built yet) stops here, in place.
+  Future<bool> _precheck() async {
+    if (_prechecking) return false;
+    _waitTimer?.cancel();
+    setState(() {
+      _prechecking = true;
+      _precheckError = '';
+    });
+    SensePrecheck result;
+    try {
+      result = await widget.backend.enrollPrecheck(_installRequest().precheckRole);
+    } catch (_) {
+      result = const SensePrecheck.refused('other');
+    }
+    if (!mounted) return false;
+    setState(() {
+      _prechecking = false;
+      if (result.ok) return;
+      switch (sensePrecheckAction(result.code)) {
+        case SensePrecheckAction.foreign:
+          // P14: back to the account step with the foreign-account box; the sign-in is dropped.
+          _foreign = true;
+          _step = SenseInstallStep.account;
+          _optionsPoll?.cancel();
+          unawaited(widget.backend.loginCancel());
+        case SensePrecheckAction.wait:
+          _precheckError = result.code;
+          _startWait();
+        default:
+          _precheckError = result.code;
+      }
+    });
+    return result.ok;
+  }
+
+  /// Role → Devam: the permission is checked here already (K5: refused before Kur).
+  Future<void> _roleNext() async {
+    if (!(_host || _controller) || _busy) return;
+    if (await _precheck()) _go(SenseInstallStep.info);
+  }
+
+  /// "Yeniden giriş yap" in the permission box.
+  void _reloginForPrecheck() {
+    setState(() => _precheckError = '');
+    _cancelLogin();
+    _go(SenseInstallStep.account);
   }
 
   // ---- Projects and locations ----
@@ -424,6 +502,8 @@ class _SenseInstallWizardState extends State<SenseInstallWizard> {
       // First press: check the folder; a warning stops here, the second press installs.
       if (await _checkPath()) return;
     }
+    // Sürüm 14 (#190, K5): once more right before the install; a "no" installs nothing.
+    if (!await _precheck() || !mounted) return;
     setState(() {
       _installing = true;
       _installError = '';
@@ -497,15 +577,6 @@ class _SenseInstallWizardState extends State<SenseInstallWizard> {
     }
   }
 
-  void _skipRegister() {
-    _waitTimer?.cancel();
-    setState(() {
-      _registered = false;
-      _enrollError = '';
-    });
-    _afterRegister();
-  }
-
   /// `token_invalid` / `install_scope` / `device_mismatch`: a new sign-in for this computer.
   void _reloginForRegister() {
     _cancelLogin();
@@ -519,6 +590,7 @@ class _SenseInstallWizardState extends State<SenseInstallWizard> {
   }
 
   void _close() {
+    if (!_mayClose) return;
     // After installing, leave through `finish` so a Host drops the sign-in (K-KAYIT-b).
     if (_installed) {
       widget.backend.finish(false);

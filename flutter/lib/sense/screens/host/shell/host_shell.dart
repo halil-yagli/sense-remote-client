@@ -13,6 +13,7 @@ import '../../controller/shell/nav_dots.dart' show SenseHostDotWatch, senseAbout
 import '../../controller/update/sense_update_model.dart' show SenseUpdateStatus;
 import '../../controller/sense_home_strings.dart' show SenseHomeRole;
 import '../this_computer/this_computer_page.dart';
+import '../../unconfigured/sense_role_wait.dart' show SenseRoleWaitWatch, senseStripWithWait;
 import '../../../../desktop/pages/desktop_tab_page.dart' show DesktopTabPage;
 import 'host_about.dart';
 
@@ -72,7 +73,9 @@ class _SenseHostShellState extends State<SenseHostShell> {
   void _showAbout() => setState(() => _nav = SenseHostNav.about);
 
   @override
-  Widget build(BuildContext context) => SenseUpdateWatch(
+  // Sürüm 14 (GUV-Ç G2): "Panel onayı bekleniyor" above the page until the panel's envelope came.
+  Widget build(BuildContext context) => SenseRoleWaitWatch(
+      builder: (context, wait) => SenseUpdateWatch(
         onStatus: _onUpdateStatus,
         builder: (context, strip) => SenseHostShellView(
           nav: _nav,
@@ -80,7 +83,7 @@ class _SenseHostShellState extends State<SenseHostShell> {
           navLevel: _hostLevel,
           aboutLevel: _aboutLevel,
           onNav: (n) => setState(() => _nav = n),
-          strip: strip,
+          strip: senseStripWithWait(strip, wait),
           child: _nav == SenseHostNav.about
               ? (widget.about ?? const SenseHostAbout())
               : (widget.page ??
@@ -91,7 +94,7 @@ class _SenseHostShellState extends State<SenseHostShell> {
                     onRoleRestart: senseRoleChangeReopen,
                   )),
         ),
-      );
+      ));
 }
 
 /// Pure view of the window (goldens and tests).

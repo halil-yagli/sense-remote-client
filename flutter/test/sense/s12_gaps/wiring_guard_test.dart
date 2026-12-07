@@ -141,7 +141,10 @@ void main() {
         heard.addAll(_all(RegExp(r"'(sense_[a-z_]*[a-z])'"), f.readAsStringSync()));
       }
       expect(heard, containsAll(['sense_shortcut_result', 'sense_term_admin_result', 'sense_prefs_changed']));
-      expect(heard.difference(emitted), isEmpty, reason: 'listened for, never sent');
+      // Sürüm 14: `sense_refused` is the login-error tag of GUV-Ç (#176, `conn_policy::REFUSED`),
+      // which lands together with GUV-A (#175). Remove this entry once #176 is on master.
+      const pendingCore = {'sense_refused'};
+      expect(heard.difference(emitted).difference(pendingCore), isEmpty, reason: 'listened for, never sent');
     }, skip: _noCore);
   });
 

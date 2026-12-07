@@ -1,7 +1,8 @@
 // Sense Remote: "Sense hesabınla gir" (YH C1; prototype `loginRender`, image
 // a05). Replaces the stock connection page of an unsigned Controller. Google
-// sign-in in the browser + pairing code (two-step on the panel); connecting by
-// ID stays possible without signing in (in place, no window).
+// sign-in in the browser + pairing code (two-step on the panel).
+// Sürüm 14 (K-1, Halil: "Tamamen kaldır"): no connecting by ID without signing
+// in — the "Giriş yapmadan da kimlikle bağlanabilirsin" link and its box are gone.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -16,28 +17,15 @@ const double _kWidth = 440, _kTop = 60, _kGap = 12, _kBtnPadV = 10, _kBtnPadH = 
 const double _kBtnRadius = 10, _kLogo = 18, _kLogoGap = 10, _kLead = 1.55;
 
 class SenseLoginPage extends StatefulWidget {
-  const SenseLoginPage({
-    super.key,
-    required this.controller,
-    required this.onConnect,
-    this.onConnectRelay,
-    this.canConnect = true,
-  });
+  const SenseLoginPage({super.key, required this.controller});
 
   final SenseLoginController controller;
-  final ValueChanged<String> onConnect;
-
-  /// FU-A1: the same box as in the list, with "Aktarma sunucusu üzerinden bağlan".
-  final ValueChanged<String>? onConnectRelay;
-  final bool canConnect;
 
   @override
   State<SenseLoginPage> createState() => _SenseLoginPageState();
 }
 
 class _SenseLoginPageState extends State<SenseLoginPage> {
-  bool _idOpen = false;
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: widget.controller,
@@ -87,24 +75,6 @@ class _SenseLoginPageState extends State<SenseLoginPage> {
       ],
       const SizedBox(height: _kGap),
       const SenseHint(SenseControllerStrings.loginSteps),
-      const SizedBox(height: _kGap),
-      SenseInteractive(
-        key: const Key('sense-login-id'),
-        onTap: () => setState(() => _idOpen = !_idOpen),
-        builder: (_, s) => SenseFocusRing(
-          visible: s.focused,
-          child: Text(SenseControllerStrings.loginWithoutAccount,
-              style: SenseTextStyles.of(
-                size: SenseFontSize.hintSmall,
-                color: s.hovered ? SenseColors.textSecondary : SenseColors.textMuted,
-              ).copyWith(decoration: s.hovered ? TextDecoration.underline : TextDecoration.none)),
-        ),
-      ),
-      if (_idOpen) ...[
-        const SizedBox(height: _kGap),
-        SenseConnectByIdBox(
-            onConnect: widget.onConnect, onConnectRelay: widget.onConnectRelay, enabled: widget.canConnect),
-      ],
     ];
   }
 

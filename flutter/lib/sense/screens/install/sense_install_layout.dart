@@ -65,7 +65,7 @@ extension _SenseInstallLayout on _SenseInstallWizardState {
           if (!widget.mac)
             SenseInteractive(
               key: const Key('sense-window-close'),
-              onTap: _busy ? null : _close,
+              onTap: _mayClose ? _close : null,
               tooltip: _t('close'),
               semanticLabel: _t('close'),
               builder: (_, s) => Container(
@@ -75,7 +75,7 @@ extension _SenseInstallLayout on _SenseInstallWizardState {
                 alignment: Alignment.center,
                 child: Icon(Icons.close,
                     size: SenseFontSize.categoryTitle,
-                    color: _busy ? SenseColors.textDim : SenseColors.textMuted),
+                    color: _mayClose ? SenseColors.textMuted : SenseColors.textDim),
               ),
             ),
         ],

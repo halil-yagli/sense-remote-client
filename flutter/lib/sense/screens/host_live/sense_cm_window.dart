@@ -34,17 +34,30 @@
 // tarafın sohbet penceresini göster"), it goes back into the picture
 // (SenseCmCaptureSwitch); it leaves again when the Controller stops asking or
 // the connection ends.
+//
+// #193 (Sürüm 14; YH H3, H8): the connection manager starts on the login
+// request, before the password is checked. A stranger who knows the ID could
+// make the icon appear (and take the focus) with wrong passwords. Now the
+// window starts hidden and shows only once a connection is authorized (or
+// waits for "Kabul et" when the approve mode allows clicking,
+// [senseCmMayShow]); on Windows it never takes the focus by itself
+// (WS_EX_NOACTIVATE, shown with SW_SHOWNOACTIVATE) except while the card is
+// open (the chat needs the keyboard).
 
 import 'dart:async';
+import 'dart:ffi' hide Size;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:ffi/ffi.dart';
 import 'package:get/get.dart';
+import 'package:win32/win32.dart' as win32;
 import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 
 import '../../../common.dart';
+import '../../../consts.dart' show kOptionApproveMode;
 import '../../../models/platform_model.dart';
 import '../../diag_log.dart';
 import '../../diag_text.dart';
@@ -94,6 +107,7 @@ class SenseCm {
   static Future<void> showIcon() async {
     open.value = false;
     edge.value = null;
+    senseCmSetNoActivate(true); // #193
     await _prepareMacWindow();
     final screens = await _workAreas();
     final remembered = parseSenseCmPosition(
@@ -122,6 +136,14 @@ class SenseCm {
   /// icon's way back).
   static Future<void> openPanel() async {
     if (open.value || _busy) return;
+    // #193: the card (auto-open for a waiting login, "Bağlantı sona erdi") never comes up for a
+    // login that is still being checked or was refused: no window, no focus.
+    if (!senseCmMayShow(
+        gFFI.serverModel.clients
+            .map((c) => (authorized: c.authorized, disconnected: c.disconnected)),
+        canAccept: _senseCmCanAccept())) {
+      return;
+    }
     if (edge.value != null) await restoreFromEdge();
     _busy = true;
     senseUiPopup('host.card', open: true);
@@ -137,6 +159,8 @@ class SenseCm {
         open.value = true;
         await windowManager.setSize(kSenseCmPanelSize);
       }
+      // #193: the open card takes the keyboard (chat); the icon never does.
+      senseCmSetNoActivate(false);
       await windowManager.focus();
     } finally {
       _busy = false;
@@ -373,6 +397,7 @@ class SenseCm {
       await windowManager.setAsFrameless();
       await windowManager.setHasShadow(false);
       senseCmPlainFrame();
+      senseCmSetNoActivate(true); // #193
       final popup = senseCmPopupFrame();
       final (excluded, error) = senseCmExcludeFromCapture();
       senseUiEvent('cm.capture', {
@@ -564,29 +589,151 @@ Future<bool> senseCmShowWindow(
   // Only a live connection stops the countdown: this runs every 0.5 s while
   // ended connections are still in the list (ServerModel's check).
   SenseCm.onClientsShown(gFFI.serverModel.clients.map((c) => c.disconnected));
+  // #193: nothing on the Host's screen until a connection is authorized (or waits for a click).
+  final mayShow = senseCmMayShow(
+      gFFI.serverModel.clients.map((c) => (authorized: c.authorized, disconnected: c.disconnected)),
+      canAccept: _senseCmCanAccept());
   if (isStartup) {
     WindowOptions windowOptions = startupOptions(kSenseCmIconSize);
+    // #193: transparent and hidden from the first frame (the runner may show it by itself).
+    await windowManager.setOpacity(0);
     await windowManager.waitUntilReadyToShow(windowOptions, null);
     await SenseCm._prepareWindowsWindow();
     await SenseCm._logScreens();
     bind.mainHideDock();
     await windowManager.setSkipTaskbar(true);
-    await SenseCm.showIcon();
-    await Future.wait([windowManager.show(), windowManager.setOpacity(1)]);
+    await windowManager.hide();
+    senseUiEvent('cm.window', {'hidden_start': true});
+    if (mayShow) await _senseCmShowQuietly();
     return true;
   } else if (readyToShow) {
+    if (!mayShow) return readyToShow;
     if (await windowManager.getOpacity() != 1 ||
         !await windowManager.isVisible()) {
-      await SenseCm.showIcon();
-      await windowManager.setOpacity(1);
-      await windowManager.show();
-      await windowManager.setAlwaysOnTop(true);
+      await _senseCmShowQuietly();
     } else if (await windowManager.isMinimized()) {
       // "Show desktop" and similar must not take the icon away.
       await windowManager.restore();
     }
   }
   return readyToShow;
+}
+
+/// #193: the approve mode lets the Host user click "Kabul et" ('click' or both, '' in RustDesk).
+/// Unreadable: password only (nothing shows before the password is right).
+bool _senseCmCanAccept() {
+  try {
+    return bind.mainGetOptionSync(key: kOptionApproveMode) != 'password';
+  } catch (_) {
+    return false;
+  }
+}
+
+/// #193 (YH H3, H8): pure — the Host-side icon may be on screen. Only for an authorized
+/// connection (also after it ended: the "Bağlantı sona erdi" card), or for one waiting for
+/// "Kabul et" when the approve mode allows clicking ([canAccept]). A login that is still being
+/// checked (wrong password attempts) shows nothing.
+bool senseCmMayShow(Iterable<({bool authorized, bool disconnected})> clients,
+    {required bool canAccept}) {
+  for (final c in clients) {
+    if (c.authorized) return true;
+    if (canAccept && !c.disconnected) return true;
+  }
+  return false;
+}
+
+/// #193: icon at its place, opaque, on top — without taking the focus (Windows).
+Future<void> _senseCmShowQuietly() async {
+  await SenseCm.showIcon();
+  await windowManager.setOpacity(1);
+  if (isWindows && senseCmShowNoActivate()) {
+    senseUiEvent('cm.window', {'shown': 'noactivate'});
+    return;
+  }
+  await windowManager.show();
+  await windowManager.setAlwaysOnTop(true);
+  senseUiEvent('cm.window', {'shown': 'plain'});
+}
+
+// --- #193: Windows window that does not take the focus ---------------------
+
+typedef _GetLongC = IntPtr Function(IntPtr, Int32);
+typedef _GetLongD = int Function(int, int);
+typedef _SetLongC = IntPtr Function(IntPtr, Int32, IntPtr);
+typedef _SetLongD = int Function(int, int, int);
+final _cmGetWindowLongPtr = DynamicLibrary.open('user32.dll')
+    .lookupFunction<_GetLongC, _GetLongD>('GetWindowLongPtrW');
+final _cmSetWindowLongPtr = DynamicLibrary.open('user32.dll')
+    .lookupFunction<_SetLongC, _SetLongD>('SetWindowLongPtrW');
+
+const int _kGwlExStyle = -20;
+
+/// WS_EX_NOACTIVATE: a click does not make the window the foreground window.
+const int kSenseWsExNoActivate = 0x08000000;
+
+/// Pure: [exStyle] with or without WS_EX_NOACTIVATE.
+int senseCmNoActivateStyle(int exStyle, bool on) =>
+    on ? (exStyle | kSenseWsExNoActivate) : (exStyle & ~kSenseWsExNoActivate);
+
+int _cmHwnd = 0;
+
+/// The runner window of this (CM) process.
+int _cmOwnWindow() {
+  if (_cmHwnd != 0 && win32.IsWindow(_cmHwnd) != 0) return _cmHwnd;
+  _cmHwnd = 0;
+  final cls = 'FLUTTER_RUNNER_WIN32_WINDOW'.toNativeUtf16();
+  final pid = calloc<Uint32>();
+  try {
+    final me = win32.GetCurrentProcessId();
+    var hwnd = win32.FindWindowEx(0, 0, cls, nullptr);
+    while (hwnd != 0) {
+      win32.GetWindowThreadProcessId(hwnd, pid);
+      if (pid.value == me) {
+        _cmHwnd = hwnd;
+        break;
+      }
+      hwnd = win32.FindWindowEx(0, hwnd, cls, nullptr);
+    }
+  } finally {
+    calloc.free(pid);
+    calloc.free(cls);
+  }
+  return _cmHwnd;
+}
+
+/// Sets or clears WS_EX_NOACTIVATE (Windows; elsewhere nothing). False when it could not.
+bool senseCmSetNoActivate(bool on) {
+  if (!isWindows) return false;
+  try {
+    final hwnd = _cmOwnWindow();
+    if (hwnd == 0) return false;
+    final old = _cmGetWindowLongPtr(hwnd, _kGwlExStyle) & 0xFFFFFFFF;
+    final want = senseCmNoActivateStyle(old, on);
+    if (want != old) _cmSetWindowLongPtr(hwnd, _kGwlExStyle, want);
+    return true;
+  } catch (e) {
+    debugPrint('Sense CM: no-activate style failed: $e');
+    return false;
+  }
+}
+
+/// Shows the window on top without activating it (SW_SHOWNOACTIVATE, HWND_TOPMOST with
+/// SWP_NOACTIVATE). False when the window is not found (the caller shows it the plain way).
+bool senseCmShowNoActivate() {
+  try {
+    final hwnd = _cmOwnWindow();
+    if (hwnd == 0) return false;
+    senseCmSetNoActivate(true);
+    const swShowNoActivate = 4;
+    win32.ShowWindow(hwnd, swShowNoActivate);
+    // HWND_TOPMOST = -1; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_SHOWWINDOW
+    const flags = 0x0001 | 0x0002 | 0x0010 | 0x0040;
+    win32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, flags);
+    return true;
+  } catch (e) {
+    debugPrint('Sense CM: quiet show failed: $e');
+    return false;
+  }
 }
 
 /// #151, #172: whether the card is left out of screen capture. Starts out

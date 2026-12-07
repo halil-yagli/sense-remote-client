@@ -37,6 +37,11 @@ abstract class SenseLoginBackend {
   Future<void> copy(String text);
 }
 
+/// Sürüm 14 (K-1): the sign-in is kept in the local options (`access_token`); links and
+/// `--connect` read it ([kSenseSignInOption] in router.dart). Without it a signed-in Controller
+/// could open no link.
+const bool kSenseLoginRememberMe = true;
+
 class SenseLoginBridge implements SenseLoginBackend {
   const SenseLoginBridge();
 
@@ -58,7 +63,7 @@ class SenseLoginBridge implements SenseLoginBackend {
   @override
   Future<void> start(String op) async {
     await bind.mainAccountAuthCancel();
-    await bind.mainAccountAuth(op: op, rememberMe: true);
+    await bind.mainAccountAuth(op: op, rememberMe: kSenseLoginRememberMe);
   }
 
   @override

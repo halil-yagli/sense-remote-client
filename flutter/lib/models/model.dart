@@ -4512,7 +4512,6 @@ class FFI {
     // If tabWindowId != null, this session is a "tab -> window" one.
     // Else this session is a new one.
     if (isNewPeer) {
-      // ignore: unused_local_variable
       final addRes = bind.sessionAddSync(
         sessionId: sessionId,
         id: id,
@@ -4528,6 +4527,17 @@ class FFI {
         connToken: connToken,
         loginMethod: loginMethod,
       );
+      // Sense Remote (Sürüm 14, K-1): the core refused to open the session (signed out, grants
+      // expired, no "connect"); the connecting card says why (no session to start).
+      if (addRes.contains('sense_refused')) {
+        SenseSessionHub.whenConnectReady(
+            id,
+            () => ffiModel.handleMsgBox(
+                {'type': 'error', 'title': 'Connection Error', 'text': addRes, 'link': ''},
+                sessionId,
+                id));
+        return;
+      }
     } else if (display != null) {
       if (displays == null) {
         debugPrint(

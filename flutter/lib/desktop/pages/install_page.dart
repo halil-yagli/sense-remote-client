@@ -283,7 +283,8 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                     ),
                   ),
                   Offstage(
-                    offstage: bind.installShowRunWithoutInstall(),
+                    // Sense Remote: "Kurmadan çalıştır" is always hidden (Sürüm 14 #190, GUV-Ç).
+                    offstage: true,
                     child: Obx(
                       () => OutlinedButton.icon(
                         icon: Icon(Icons.screen_share_outlined, size: 16),
