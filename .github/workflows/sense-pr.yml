@@ -8,6 +8,9 @@
 #   flutter/lib/sense/**, design/**, yazi tipleri   -> metin kapilari (karakter kapsami, karsitlik)
 #   .github/workflows/sense-*.yml                  -> actionlint (iş akışı sözdizimi)
 #   .github/scripts/sense-*, tools/sense-keys/**   -> imza betikleri: shellcheck + test.sh (sırsız)
+#   tools/smoke/**, tools/olcum/**, golden_locked/ -> duman / ölçüm betiklerinin öz denemesi, kilitli golden kapısı denemesi
+#   design/**, tools/sense-tokens/**               -> tokens.g.dart + tokens.css kaynakla aynı mı (generate.py --check, T3)
+#   (kilitli golden kapısının kendisi ayrı iş akışı: sense-locked-golden.yml, iş adı "kilitli golden kapisi")
 #   bu dosya, bridge.yml ya da .github/patches/**  -> hepsi (iş akışının kendisi sınanır)
 # Tek sonuç işi: "PR kontrolu" (dal koruması yalnız bunu zorunlu tutabilir).
 name: Sense Remote PR
@@ -78,8 +81,8 @@ jobs:
           dart=$(has '^flutter/|^src/flutter_ffi\.rs$')
           rust=$(has '^(src|libs)/|^Cargo\.(toml|lock)$|^build\.rs$|^vcpkg\.json$')
           workflows=$(has '^\.github/workflows/sense-[^/]*\.yml$')
-          scripts=$(has '^\.github/scripts/sense-|^tools/sense-keys/')
-          text=$(has '^flutter/lib/sense/|^flutter/assets/fonts/|^design/|^\.github/scripts/sense-text-gates')
+          scripts=$(has '^\.github/scripts/sense-|^tools/(sense-keys|smoke|olcum)/|^flutter/test/golden_locked/')
+          text=$(has '^flutter/lib/sense/|^flutter/assets/fonts/|^design/|^tools/sense-tokens/|^\.github/scripts/sense-text-gates')
           if [ "$all" = true ]; then dart=true; rust=true; scripts=true; text=true; fi
           {
             echo "dart=$dart"
@@ -361,6 +364,11 @@ jobs:
           node --test .github/scripts/sense-text-gates.test.mjs
           node .github/scripts/sense-text-gates.mjs
 
+      # Q8 / T3: tokens.g.dart ve tokens.css elle değiştirilemez; kaynakla (tokens.json) aynı olmalı.
+      - name: Check generated design tokens match the source
+        shell: bash
+        run: python3 tools/sense-tokens/generate.py --check
+
   workflows:
     name: workflow lint
     needs: [changes]
@@ -405,6 +413,22 @@ jobs:
       - name: Test the signing scripts (trial keys, fake gh)
         shell: bash
         run: bash tools/sense-keys/test.sh
+
+      # Q3: kilitli golden kapısı sahte değişikliklerle denenir (geçici depoda).
+      - name: Test the locked golden gate
+        shell: bash
+        run: |
+          shellcheck -S error .github/scripts/sense-locked-golden-gate.sh .github/scripts/sense-locked-golden-gate.test.sh
+          bash .github/scripts/sense-locked-golden-gate.test.sh
+
+      # Q4 / R2: cihaz duman ve kaynak ölçüm betiklerinin saf mantığı (ağ, uygulama, cihaz gerekmez).
+      - name: Self-test the device smoke and measurement scripts
+        shell: bash
+        run: |
+          shellcheck -S error tools/olcum/olcum-mac.sh
+          bash tools/olcum/olcum-mac.sh --oz-deneme
+          pwsh -NoProfile -File tools/smoke/cihaz-dumani.ps1 -OzDeneme
+          pwsh -NoProfile -File tools/olcum/olcum.ps1 -OzDeneme
 
   # Tek zorunlu kontrol: koşan her iş başarılı (ya da alanı değişmediği için atlanmış) olmalı.
   pr-check:

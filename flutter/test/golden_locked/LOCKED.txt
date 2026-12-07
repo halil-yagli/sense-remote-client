@@ -1,0 +1,17 @@
+# Sense Remote: KİLİTLİ GOLDEN listesi (Yol haritası v3 Q3, İnşa planı v2 §5 katman 2b).
+#
+# Buradaki yollardan biri bir PR'da değişirse (eklenir, değişir, silinir) CI
+# "kilitli golden değişti" der, önce/sonra görüntülerini yapıt olarak yükler ve PR'a
+# `kilitli-onay` etiketi (yalnız Halil) eklenmeden birleşmeyi durdurur.
+# Bu dosyanın kendisi de kilitlidir: listeden satır çıkarmak onay ister.
+#
+# Biçim:  ad | düzenli ifade (depo köküne göre yol, ERE; `grep -E`)
+# `#` ile başlayan ve boş satırlar yok sayılır. Yeni onaylı ekran: satır ekle (kilit genişler).
+# Liste PR'ın TABAN dalındaki halinden okunur; PR kendi kilidini gevşetemez.
+oturum çubuğu            | ^flutter/test/goldens/session_bar/(bar_|island_)
+Bilgisayar durumu popup  | ^flutter/test/goldens/session_popups/
+bağlantı kartları        | ^flutter/test/goldens/connect_cards/
+ana ekran (liste)        | ^flutter/test/goldens/controller_list/
+Ayarlar                  | ^flutter/test/goldens/controller_settings/settings_
+Host kartı               | ^flutter/test/goldens/host/
+kilitli klasör           | ^flutter/test/golden_locked/

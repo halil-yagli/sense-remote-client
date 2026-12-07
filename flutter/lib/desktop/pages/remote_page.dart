@@ -714,7 +714,9 @@ class _RemotePageState extends State<RemotePage>
     // Clear callback reference to prevent memory leaks and stale references
     _ffi.inputModel.onRelativeMouseModeDisabled = null;
     // Relative mouse mode cleanup is centralized in FFI.close(closeSession: ...).
-    _ffi.textureModel.onRemotePageDispose(closeSession);
+    // Sense Remote (Sürüm 14, SB-D, Ç-3): a page that is only rebuilt unbinds its textures too,
+    // so the core never writes into a closed texture; the new page binds its own.
+    _ffi.textureModel.onRemotePageDispose(closeSession, treeChurn: treeChurn);
     if (closeSession && !isMacOS) {
       // ensure we leave this session, this is a double check
       // enterOrLeave() is already called previously in _releaseMacOSRemoteInput() for macOS.
