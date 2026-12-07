@@ -185,7 +185,7 @@ void main() {
       expect(senseOptionOn(''), isTrue);
       expect(senseOptionOn('N'), isFalse);
       expect(kSenseHostPermissions.map((p) => p.label), [
-        'Fare ve klavye', 'Pano', 'Dosya', 'Ses', 'Yeniden başlatma', 'Oturum kaydı', //
+        'Klavye ve fare', 'Pano', 'Dosya aktarımı', 'Ses', 'Yeniden başlatma', 'Oturum kaydı', //
         'Yerel girişi engelleme', 'Hayalet mod', 'Terminal', 'Tünel', 'Kamera', 'Uzak yazıcı', //
         'Duvar kâğıdını kaldırma',
       ]);
@@ -375,10 +375,10 @@ void main() {
       expect(find.text('dün · Mevlüt · 14 dk'), findsOneWidget);
       await tester.tap(find.text('Yetkiler'));
       await tester.pump();
-      expect(find.text('Fare ve klavye'), findsOneWidget);
+      expect(find.text('Klavye ve fare'), findsOneWidget);
       await tester.tap(find.text('Son bağlantılar'));
       await tester.pump();
-      expect(find.text('Fare ve klavye'), findsNothing);
+      expect(find.text('Klavye ve fare'), findsNothing);
       expect(find.text('Mevlüt'), findsOneWidget);
       expect(find.text('12 Kas 09:30 · 6 dk · 1 ekran'), findsOneWidget);
       await tester.tap(find.text('Son bağlantılar'));
