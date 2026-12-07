@@ -1,0 +1,109 @@
+# Sense Remote: kilitli golden kapısı (Yol haritası v3 Q3, İnşa planı v2 §5 katman 2b).
+# Onaylı ekranların görüntüleri (flutter/test/golden_locked/LOCKED.txt) PR'da değişirse bu iş
+# kırmızı olur: "kilitli golden değişti". Önce/sonra görüntüleri yapıt (artifact) olarak
+# yüklenir; Halil bakıp PR'a `kilitli-onay` etiketini ekleyince iş yeşile döner ve PR birleşebilir.
+#  - Etiket yalnız depo sahibi (halil-yagli) tarafından eklenmişse geçerlidir; ajanlar etiketi
+#    ASLA eklemez (STANDARTLAR §10).
+#  - Etiket son itmeden ESKİYSE geçersizdir: onaydan sonra gelen yeni commit yeniden onay ister.
+#  - Kilit listesi taban daldan okunur: PR kendi kilidini gevşetemez.
+# Değişiklik yoksa iş bir saniyede yeşildir (zorunlu kontrol olarak her PR'da koşabilsin diye
+# yol süzgeci kullanılmaz). Dal korumasında "kilitli golden kapisi" zorunlu kontrol yapılmalıdır.
+# Bu iş akışı yalnız okur; üçüncü taraf eylem: yalnız upload-artifact (SHA ile sabit).
+name: Sense Remote kilitli golden
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sense-locked-golden-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: kilitli golden kapisi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compare locked goldens
+        id: gate
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set +e
+          bash .github/scripts/sense-locked-golden-gate.sh "$BASE_SHA" "$HEAD_SHA" "$RUNNER_TEMP/locked"
+          code=$?
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -ne 0 ] && [ "$code" -ne 10 ]; then
+            echo "::error::Kilitli golden karşılaştırması çalışmadı (kod $code)."
+            exit 1
+          fi
+          if [ "$code" -eq 10 ]; then
+            {
+              echo "### Kilitli golden değişti"
+              echo
+              echo "| Durum | Dosya | Kilitli ekran |"
+              echo "| --- | --- | --- |"
+              while IFS=$'\t' read -r st f n; do echo "| $st | $f | $n |"; done < "$RUNNER_TEMP/locked/changes.tsv"
+              echo
+              echo "A = yeni, M = değişti, D = silindi. Önce/sonra görüntüleri yapıt olarak yüklendi (locked-golden-onsonra)."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Kilitli golden değişmedi." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload before / after images
+        if: ${{ steps.gate.outputs.code == '10' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: locked-golden-onsonra
+          path: |
+            ${{ runner.temp }}/locked/before
+            ${{ runner.temp }}/locked/after
+            ${{ runner.temp }}/locked/changes.tsv
+          retention-days: 30
+
+      # Onay: `kilitli-onay` etiketi var + son ekleyen depo sahibi + son itmeden sonra eklenmiş.
+      - name: Require the owner's kilitli-onay label
+        if: ${{ steps.gate.outputs.code == '10' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          fail() { echo "::error title=kilitli golden değişti::$1"; exit 1; }
+          case ",$LABELS," in
+            *,kilitli-onay,*) ;;
+            *) fail "Onaylı ekran görüntüsü değişti. Önce/sonra yapıtına (locked-golden-onsonra) bakın; Halil onaylarsa PR'a 'kilitli-onay' etiketi ekler. Onaysız birleşme yok (Q3)." ;;
+          esac
+          who=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
+            --jq '.[] | select(.event=="labeled" and .label.name=="kilitli-onay") | [.created_at, .actor.login] | @tsv' | tail -n 1)
+          [ -n "$who" ] || fail "'kilitli-onay' etiketinin kim tarafından eklendiği okunamadı."
+          at=${who%%$'\t'*}; actor=${who#*$'\t'}
+          [ "$actor" = "$OWNER" ] || fail "'kilitli-onay' etiketini yalnız depo sahibi ($OWNER) ekleyebilir; ekleyen: $actor."
+          pushed=$(gh api "repos/$REPO/commits/$HEAD_SHA" --jq '.commit.committer.date')
+          if [[ "$pushed" > "$at" ]]; then
+            fail "'kilitli-onay' etiketi son commit'ten ($pushed) önce ($at) eklendi; onaydan sonra gelen değişiklik yeniden onay ister: etiketi kaldırıp yeniden ekleyin."
+          fi
+          echo "Kilitli golden değişikliği $actor tarafından onaylı ($at)."

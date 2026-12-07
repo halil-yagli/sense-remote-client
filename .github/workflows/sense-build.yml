@@ -114,6 +114,8 @@ jobs:
           TAG: ${{ github.ref_name }}
           KEYS: ${{ vars.SENSE_ENVELOPE_KEYS }}
           API_SERVER: ${{ vars.SENSE_API_SERVER }}
+          RENDEZVOUS: ${{ vars.SENSE_RENDEZVOUS_SERVER }}
+          RS_KEY: ${{ vars.SENSE_RS_PUB_KEY }}
         run: |
           # v<n>: yalniz tam sayi, bastaki sifir yok (v1, v2, v10); v1.2, v01, v1-rc reddedilir.
           if ! [[ "$TAG" =~ ^v[1-9][0-9]{0,5}$ ]]; then
@@ -123,6 +125,16 @@ jobs:
           # Etiket derlemesi anahtarsiz cikmaz: istemci her zarfi reddederdi (unknown_key).
           if [ -z "$KEYS" ]; then
             echo "::error title=SENSE_ENVELOPE_KEYS bos::Etiket derlemesi panelin acik anahtari olmadan yapilmaz. Once repo degiskenini yazin (YAYIN_ADIMLARI adim 11)."
+            exit 1
+          fi
+          # Etiket derlemesi sunucu adresini ve acik anahtarini ACIKCA tasir (Q8, #192): bos
+          # birakilirsa kodun yerlesik varsayilani (eski sunucu) sessizce derlenirdi.
+          if [ -z "${RENDEZVOUS// /}" ]; then
+            echo "::error title=SENSE_RENDEZVOUS_SERVER bos::Etiket derlemesi ID sunucusu adresi olmadan yapilmaz (sessizce yerlesik varsayilana dusmez). Repo degiskenini yazin."
+            exit 1
+          fi
+          if [ -z "${RS_KEY// /}" ]; then
+            echo "::error title=SENSE_RS_PUB_KEY bos::Etiket derlemesi ID sunucusunun acik anahtari olmadan yapilmaz (sessizce yerlesik varsayilana dusmez). Repo degiskenini yazin."
             exit 1
           fi
           # Surum derlemesi her zaman yerlesik panel adresini (https://remote.snsdpt.com) kullanir.
