@@ -7,6 +7,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -24,6 +25,11 @@ const double _kItemPadV = 7, _kItemPadH = 8, _kItemRadius = 7, _kNamePadV = 4, _
 const double _kShadow = 50, _kShadowY = 18;
 // `.ame` 10/8/2.
 const double _kMeTop = 10, _kMeSide = 8, _kMeBottom = 2;
+
+/// Sürüm 14 (7b, #64): the tray's "Çıkış yap" while a connection is open. It does not sign out; it
+/// brings the window forward and asks here: the account box opens on its question (the same one the
+/// box itself asks), so the choice is the person's.
+final ValueNotifier<int> senseSignOutAsk = ValueNotifier<int>(0);
 
 /// Sign out and open connections of this app.
 abstract class SenseAccountBackend {
@@ -52,6 +58,14 @@ class SenseAccountBridge implements SenseAccountBackend {
       final url = await bind.mainGetApiServer();
       final headers = getHttpHeaders();
       headers['Content-Type'] = 'application/json';
+      // Sürüm 14 (7b, #64): the panel drops this computer's session and grants too (older panels
+      // answer 404/401; the stock logout below still runs).
+      try {
+        await http
+            .post(Uri.parse('$url/api/device/signout'),
+                body: jsonEncode(<String, Object>{}), headers: headers)
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {}
       await http
           .post(Uri.parse('$url/api/logout'),
               body: jsonEncode({'id': await bind.mainGetMyId(), 'uuid': await bind.mainGetUuid()}), headers: headers)
@@ -104,6 +118,34 @@ class _SenseAccountBoxState extends State<SenseAccountBox> {
   late bool _open = widget.initiallyOpen;
   late bool _asking = widget.initiallyAsking;
   int _connections = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    senseSignOutAsk.addListener(_askFromTray);
+  }
+
+  @override
+  void dispose() {
+    senseSignOutAsk.removeListener(_askFromTray);
+    super.dispose();
+  }
+
+  /// The tray asked to sign out while a connection is open: the box opens on the question.
+  void _askFromTray() {
+    if (!mounted) return;
+    setState(() {
+      _open = true;
+      _asking = true;
+      _connections = 1;
+    });
+    final count = widget.openConnections;
+    if (count != null) {
+      unawaited(count().then((n) {
+        if (mounted) setState(() => _connections = n);
+      }));
+    }
+  }
 
   void _toggle() {
     setState(() {

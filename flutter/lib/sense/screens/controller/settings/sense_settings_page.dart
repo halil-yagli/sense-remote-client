@@ -5,21 +5,29 @@
 // manages are faded with "Panelden yönetilir" and cannot be changed
 // (`senseOptionLocked`, D3e). No theme category (#38); session-menu choices are
 // not repeated here (only the start of new connections, YH C3).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../../../../common.dart' show isMacOS;
 import '../../../../consts.dart' show kRemoteViewStyleAdaptive, kRemoteViewStyleOriginal,
     kRemoteImageQualityBest, kRemoteImageQualityBalanced, kRemoteImageQualityLow, kOptionEnableRecordSession;
 import '../../../data/option_keys.dart';
 import '../../../diag_log.dart';
 import '../../../sense.dart';
+import '../../session/data/account_view_prefs.dart' show SenseAccountView;
 import '../../../strings/settings.dart';
 import '../../../router.dart' show senseRoleChangeReopen;
 import '../../session/lists/favorites/favorites_io.dart' show SenseFavoritesEvents;
+import '../../host/mac_dot.dart';
+import '../../host/sense_home_mac.dart' show SenseMacPermissionBind, SenseMacPermissionSystem, SenseMacPermissions;
 import '../../host/data/role.dart' show SenseRoleBackend, SenseRoleBridge;
-import '../../host/role/role_category.dart' show SenseRoleController, SenseRoleCategoryBody, senseRoleSummary;
+import '../../host/role/role_category.dart' show SenseRoleController, SenseRoleCategoryBody, SenseRoleStage, senseRoleSummary;
 import '../../host/password/password_about_row.dart' show SensePasswordAboutRow;
 import '../sense_home_strings.dart' show SenseHomeRole, senseRoleLabel;
 import 'data/settings_backend.dart';
+import 'mac_category.dart';
+import 'keys_category.dart';
 import 'widgets.dart';
 
 /// `.amain` padding (18 top, 22 sides, 24 bottom).
@@ -33,6 +41,8 @@ abstract final class SenseSettingsCategory {
   static const role = 'role';
   static const connections = 'connections';
   static const newConnections = 'new';
+  static const mac = 'mac';
+  static const keys = 'keys';
   static const incoming = 'incoming';
   static const security = 'security';
   static const performance = 'performance';
@@ -52,10 +62,14 @@ String senseFolderShort(String path) {
 
 /// Binds the page to the app.
 class SenseSettingsPage extends StatelessWidget {
-  const SenseSettingsPage({super.key});
+  const SenseSettingsPage({super.key, this.initialOpen = SenseSettingsCategory.role});
+
+  /// Sürüm 14 (7b): the category that opens first ("Ayarlar'da aç" of the password opens Güvenlik).
+  final String initialOpen;
 
   @override
-  Widget build(BuildContext context) => SenseSettingsView(backend: SenseSettingsBridge());
+  Widget build(BuildContext context) =>
+      SenseSettingsView(backend: SenseSettingsBridge(), initialOpen: initialOpen);
 }
 
 class SenseSettingsView extends StatefulWidget {
@@ -66,7 +80,15 @@ class SenseSettingsView extends StatefulWidget {
     this.passwordSection,
     this.isWindowsHost,
     this.roleBackend = const SenseRoleBridge(),
+    this.mac,
+    this.macSystem = const SenseMacPermissionBind(),
+    this.macAv = const SenseMacAvBind(),
   });
+
+  /// Sürüm 14 (E5): the "macOS izinleri" category; null = this platform is a Mac.
+  final bool? mac;
+  final SenseMacPermissionSystem macSystem;
+  final SenseMacAvSystem macAv;
 
   /// "Bu bilgisayarın rolü" (B2's role component, H2 = C3).
   final SenseRoleBackend roleBackend;
@@ -96,6 +118,18 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
   /// U169: "Hayalet modla başla" follows the account when the core keeps preferences for it.
   bool _ghostAccount = false;
   bool? _ghostValue;
+
+  /// Sürüm 14 (#2, 7b): the account's quality mode and scaling (null = not set / no store). A
+  /// session applies them over the local defaults, so these rows show and write them too.
+  String? _acctQuality;
+  String? _acctScale;
+  bool _acctSupported = false;
+
+  /// Sürüm 14 (E5): live macOS permission state (the user changes it in System Settings).
+  SenseMacPermissions? _macPerms;
+  SenseMacAv _macAv = SenseMacAv.unknown;
+  Timer? _macTimer;
+  bool get _isMac => widget.mac ?? isMacOS;
   late final SenseRoleController _role = SenseRoleController(widget.roleBackend,
       onRestart: () {
     if (mounted) setState(() => _restarting = true);
@@ -110,18 +144,52 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
     super.initState();
     _loadIncoming();
     _loadGhost();
+    _loadAccountView();
     SenseFavoritesEvents.listenPrefs(_loadGhost);
+    SenseFavoritesEvents.listenPrefs(_loadAccountView);
     _role.addListener(_onRole);
     _role.load().catchError((_) {});
+    if (_isMac) {
+      _readMac();
+      _macTimer = Timer.periodic(const Duration(seconds: 2), (_) => _readMac());
+    }
+  }
+
+  void _readMac() {
+    SenseMacPermissions? p;
+    var av = SenseMacAv.unknown;
+    try {
+      p = widget.macSystem.read();
+      av = widget.macAv.read();
+    } catch (_) {
+      // Unreadable: no made-up warning.
+    }
+    if (!mounted) return;
+    final changed = (p == null) != (_macPerms == null) ||
+        (p != null && _macPerms != null && !p.sameAs(_macPerms!)) ||
+        !av.sameAs(_macAv);
+    if (changed) {
+      setState(() {
+        _macPerms = p;
+        _macAv = av;
+      });
+    }
   }
 
   void _onRole() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // Sürüm 14 (7b A4): when the reopen failed the role controller leaves "restarting" and the
+    // page comes back (with the message) instead of staying on the opening screen.
+    setState(() {
+      if (_restarting && _role.stage != SenseRoleStage.restarting) _restarting = false;
+    });
   }
 
   @override
   void dispose() {
+    _macTimer?.cancel();
     SenseFavoritesEvents.forgetPrefs(_loadGhost);
+    SenseFavoritesEvents.forgetPrefs(_loadAccountView);
     _role.removeListener(_onRole);
     _role.dispose();
     _scroll.dispose();
@@ -149,6 +217,37 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
       } catch (_) {}
       if (mounted) setState(() {});
     }
+  }
+
+  /// Sürüm 14 (#2, 7b): reads the account's quality and scaling; when they differ from the local
+  /// defaults the local ones follow (a connection started from anywhere then begins the same way).
+  Future<void> _loadAccountView() async {
+    SenseAccountView? a;
+    try {
+      a = await _b.accountView();
+    } catch (_) {}
+    if (!mounted) return;
+    final quality = a?.quality == 'custom' ? null : a?.quality;
+    final scale = a?.scale;
+    setState(() {
+      _acctSupported = a != null;
+      _acctQuality = quality;
+      _acctScale = scale;
+    });
+    final kq = SenseOptionKeys.imageQuality, ks = SenseOptionKeys.viewStyle;
+    try {
+      if (quality != null && quality != _raw(kq) && !_locked(kq.key)) await _b.write(kq.key, kq.store, quality);
+      if (scale != null && scale != _raw(ks) && !_locked(ks.key)) await _b.write(ks.key, ks.store, scale);
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  /// The row's value: the account's when it keeps one (that is what a session applies), else the
+  /// local default.
+  String _choiceValue(SenseOptionKey k) {
+    if (k.key == SenseOptionKeys.imageQuality.key && _acctQuality != null) return _acctQuality!;
+    if (k.key == SenseOptionKeys.viewStyle.key && _acctScale != null) return _acctScale!;
+    return _raw(k);
   }
 
   Future<void> _loadIncoming() async {
@@ -192,7 +291,20 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
 
   Future<void> _setChoice(SenseOptionKey k, String v) async {
     if (_locked(k.key)) return;
-    await _write(k.key, _raw(k), v, () => _b.write(k.key, k.store, v));
+    await _write(k.key, _choiceValue(k), v, () => _b.write(k.key, k.store, v));
+    if (_failed != null || !_acctSupported) return;
+    // Sürüm 14 (#2, 7b): the account keeps quality and scaling too; without this its old value
+    // overwrote the choice at the start of every connection.
+    final isQuality = k.key == SenseOptionKeys.imageQuality.key;
+    final isScale = k.key == SenseOptionKeys.viewStyle.key;
+    if (!isQuality && !isScale) return;
+    final ok = isQuality ? await _b.setAccountQuality(v) : await _b.setAccountScale(v);
+    if (!mounted) return;
+    setState(() {
+      if (ok && isQuality) _acctQuality = v;
+      if (ok && isScale) _acctScale = v;
+      if (!ok) _failed = k.key;
+    });
   }
 
   /// B7: "Hayalet modla başla" is on unless turned off (karar #95); off is written as "N"
@@ -213,10 +325,8 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
     if (_locked(SenseOptionKeys.incomingFilesDir.key)) return;
     final picked = await _b.pickDirectory(_incoming);
     if (picked == null || picked.isEmpty) return;
-    senseUiSetting(SenseOptionKeys.incomingFilesDir.key, '-', 'changed', where: _where); // the path is not written
-    await _b.incoming.set(picked);
+    await _write(SenseOptionKeys.incomingFilesDir.key, '-', 'changed', () => _b.incoming.set(picked)); // the path is not written
     await _loadIncoming();
-    _mark(SenseOptionKeys.incomingFilesDir.key);
   }
 
   Future<void> _changeRecordDir() async {
@@ -225,9 +335,15 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
     final picked = await _b.pickDirectory(_b.recordDir());
     if (picked == null || picked.isEmpty) return;
     // The stock page keeps this one in the local options (only this user).
-    senseUiSetting(k.key, '-', 'changed', where: _where); // the path is not written
-    await _b.write(k.key, SenseOptionStore.local, picked);
-    _mark(k.key);
+    // Sürüm 14 (7b A10): a failed write is said on the page like every other row.
+    await _write(k.key, '-', 'changed', () => _b.write(k.key, SenseOptionStore.local, picked)); // the path is not written
+  }
+
+  Future<bool> _setBindings(List<Map<String, dynamic>> next) async {
+    senseUiSetting('key-bindings', '', '${next.length}', where: _where);
+    final ok = await _b.setBindings(next);
+    if (mounted) setState(() {});
+    return ok;
   }
 
   Future<void> _setShortcuts(bool v) async {
@@ -280,7 +396,7 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
         savedTrigger: _t(k.key),
         control: SenseSegment<String>(
           options: options,
-          value: _raw(k),
+          value: _choiceValue(k),
           locked: locked,
           // Prototype `.aseg`: own width on the right of the row.
           expand: false,
@@ -372,14 +488,14 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
           SenseSegmentOption(value: kRemoteImageQualityBalanced, label: SenseSettingsStrings.qualityBalanced),
           SenseSegmentOption(value: kRemoteImageQualityLow, label: SenseSettingsStrings.qualityFast),
         ]),
-        toggle(SenseOptionKeys.viewOnly, SenseSettingsStrings.viewOnly),
+        toggle(SenseOptionKeys.viewOnly, SenseSettingsStrings.viewOnly, hint: SenseSettingsStrings.viewOnlyHint),
         toggle(SenseOptionKeys.privacyMode, SenseSettingsStrings.privacy,
             hint: _ghostAccount ? SenseSettingsStrings.privacyAccount : SenseSettingsStrings.privacyHint,
             last: true, value: _ghostStart(), set: _setGhostStart),
       ]);
     }
-    final view = _raw(SenseOptionKeys.viewStyle);
-    final quality = _raw(SenseOptionKeys.imageQuality);
+    final view = _choiceValue(SenseOptionKeys.viewStyle);
+    final quality = _choiceValue(SenseOptionKeys.imageQuality);
     final newSummary = [
       if (view == kRemoteViewStyleAdaptive) SenseSettingsStrings.viewFit,
       if (view == kRemoteViewStyleOriginal) SenseSettingsStrings.viewOriginal,
@@ -389,6 +505,15 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
       if (_bool(SenseOptionKeys.viewOnly)) SenseSettingsStrings.sumViewOnly,
       if (_ghostStart()) SenseSettingsStrings.sumPrivacy,
     ].join(' · ');
+
+    // macOS izinleri (Sürüm 14, E5): only on a Mac, once the state could be read.
+    final macPerms = _macPerms;
+    final macLevel = macPerms == null ? null : senseMacDotLevel(role, macPerms, _macAv);
+    final macRows = macPerms == null
+        ? const <SenseMacRow>[]
+        : senseMacRows(role, macPerms, _macAv,
+            onSystem: (m) => unawaited(widget.macSystem.open(m).catchError((_) {})),
+            onAv: (kind, state) => unawaited(widget.macAv.open(kind, state).catchError((_) {})));
 
     // Gelen dosyalar ve kayıt.
     final recordOn = _bool(SenseOptionKeys.autoRecordOutgoing);
@@ -453,19 +578,20 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
     // Performans.
     final hwOn = _bool(SenseOptionKeys.hwcodec);
     final windows = widget.isWindowsHost ?? Theme.of(context).platform == TargetPlatform.windows;
-    final codec = _raw(SenseOptionKeys.codecPreference).trim();
     final performance = <Widget>[
       if (controller)
         toggle(SenseOptionKeys.hwcodec, SenseSettingsStrings.hwcodec,
             hint: SenseSettingsStrings.hwcodecHint, last: !host),
       if (host) ...[
-        lockedRow(SenseSettingsStrings.hostEncoder,
-            codec.isEmpty || codec == 'auto' ? SenseSettingsStrings.codecAuto : codec.toUpperCase(),
-            key: const Key('sense-set-codec-preference')),
+        // Sürüm 14 (7b A6, K192): the encoder preference row is gone (it showed the Controller's own
+        // new-connection choice, not the Host's encoder) and DirectX is a plain note: the panel
+        // manages neither, so neither carries "Panelden yönetilir".
         if (windows)
-          lockedRow(SenseSettingsStrings.directx,
-              _bool(SenseOptionKeys.directxCapture) ? SenseSettingsStrings.on : SenseSettingsStrings.off,
-              key: const Key('sense-set-enable-directx-capture')),
+          SenseSettingRow(
+              key: const Key('sense-set-enable-directx-capture'),
+              label: SenseSettingsStrings.directx,
+              control: SenseRowValue(
+                  _bool(SenseOptionKeys.directxCapture) ? SenseSettingsStrings.on : SenseSettingsStrings.off)),
         lockedRow(SenseSettingsStrings.wallpaper,
             _bool(SenseOptionKeys.removeWallpaper) ? SenseSettingsStrings.on : SenseSettingsStrings.off,
             last: true, key: const Key('sense-set-allow-remove-wallpaper')),
@@ -524,6 +650,21 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
             level: SenseLevel.ok,
             builder: (_) => column(newConn)),
       ],
+      if (controller)
+        SenseAccordionItem(
+            id: SenseSettingsCategory.keys,
+            title: SenseSettingsStrings.catKeys,
+            summary: SenseSettingsStrings.keysSummary(senseKeysAssigned(_b.bindings())),
+            level: SenseLevel.ok,
+            builder: (_) => SenseKeysCategoryBody(
+                bindings: _b.bindings(), mac: _isMac, onChanged: _setBindings)),
+      if (_isMac && macRows.isNotEmpty)
+        SenseAccordionItem(
+            id: SenseSettingsCategory.mac,
+            title: SenseSettingsStrings.catMac,
+            summary: senseMacSummary(macLevel),
+            level: macLevel ?? SenseLevel.ok,
+            builder: (_) => SenseMacCategoryBody(rows: macRows)),
       SenseAccordionItem(
           id: SenseSettingsCategory.incoming,
           title: SenseSettingsStrings.catIncoming,

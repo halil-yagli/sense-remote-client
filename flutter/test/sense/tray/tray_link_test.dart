@@ -43,4 +43,15 @@ void main() {
     expect(busy.signOuts, 0);
     expect(fronted, 2);
   });
+
+  test('Sürüm 14 (7b): with an open connection the account box is asked, nothing is signed out', () async {
+    final before = senseSignOutAsk.value;
+    final busy = _Backend(2);
+    expect(await senseTraySignOut(backend: busy, bringToFront: () async {}), isFalse);
+    expect(senseSignOutAsk.value, before + 1);
+    expect(busy.signOuts, 0);
+    final idle = _Backend(0);
+    await senseTraySignOut(backend: idle, bringToFront: () async {});
+    expect(senseSignOutAsk.value, before + 1, reason: 'no question without an open connection');
+  });
 }
