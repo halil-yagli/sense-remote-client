@@ -2011,8 +2011,8 @@ fn sense_refresh_after_bind(s: &FlutterSession, display: usize, neden: &str) {
 }
 
 /// Sense Remote (S16, SB-R): body of `session_sense_first_image` (`flutter_ffi.rs`). The app drew
-/// the first picture of `display` since its texture was bound: writes `ui/first_image` once per
-/// bind (the smoke test reads it) and stops the safety net of that display.
+/// the first picture of `display` since its texture was bound: stops the safety net of that
+/// display. `ui/first_image` is written by the app itself (SB-D, #171), not here.
 pub fn sense_first_image(session_id: SessionID, display: i32) {
     if display < 0 {
         return;
@@ -2030,7 +2030,7 @@ pub fn sense_first_image(session_id: SessionID, display: i32) {
         .get(&session_id)
         .and_then(|h| h.renderer.sense_confirm(display, now));
     if let Some(ms) = ms {
-        crate::sense::diag::kinds::ui_first_image(display, ms);
+        log::info!("Sense Remote: display {display} first picture shown, {ms} ms");
     }
 }
 
