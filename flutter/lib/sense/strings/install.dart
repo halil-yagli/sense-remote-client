@@ -286,13 +286,13 @@ const Map<String, String> kSenseInstallTr = {
   'perm-input': 'Giriş İzleme',
   'perm-input-desc': 'Klavye kısayolları bağlantıda doğru iletilsin.',
   'perm-camera': 'Kamera',
-  'perm-camera-desc': 'Görüntülü görüşmede kameran karşı tarafa görünsün (isteğe bağlı).',
+  'perm-camera-desc': 'Görüntülü görüşmede kameran görünsün (isteğe bağlı).',
   'perm-microphone': 'Mikrofon',
-  'perm-microphone-desc': 'Görüntülü ve sesli görüşmede sesin karşı tarafa gitsin (isteğe bağlı).',
+  'perm-microphone-desc': 'Görüşmede sesin karşı tarafa gitsin (isteğe bağlı).',
   'perm-av-lead':
-      'Kamera ve mikrofon isteğe bağlı: kurulum bunlar olmadan da biter, ama verilmezse görüşmede “izin yok” görünür.',
+      'Kamera ve mikrofon isteğe bağlı; verilmezse görüşmede “izin yok” görünür.',
   'perm-av-denied':
-      'İzin reddedildi. Sistem Ayarları › Gizlilik ve Güvenlik bölümünde Sense Remote\'u aç; durum burada güncellenir.',
+      'Reddedildi; Sistem Ayarları\'nda Sense Remote\'u aç.',
   'perm-av-restricted':
       'Bu izin bu bilgisayarda yönetici ayarıyla kapalı; buradan açılamaz.',
   'perm-request': 'İzin iste',
