@@ -329,14 +329,14 @@ fn rollback_offer_from_the_shared_vector() {
     let message = SenseUpdateIpc::Offer {
         release: notice["release"].to_string(),
         order: Some(input["order"].to_string()),
-        hint_release: Some(13),
+        hint_release: Some(14),
         hint_oid: Some(oid.to_owned()),
     };
     let events = offer_events_of(classify(&message, true, &ctx_with(false, None), None));
     assert_eq!(events.len(), 2, "{events:?}");
     match &events[0] {
         Event::Rollback(Ok((release, order))) => {
-            assert_eq!((release.version, order.version), (13, 13));
+            assert_eq!((release.version, order.version), (14, 14));
             assert_eq!(order.kind, crate::sense::update::JobKind::Rollback);
             assert_eq!(order.oid, oid);
         }
@@ -344,7 +344,7 @@ fn rollback_offer_from_the_shared_vector() {
     }
     assert_eq!(
         events[1],
-        Event::Hint(Hint { release: Some(13), oid: Some(oid.to_owned()) })
+        Event::Hint(Hint { release: Some(14), oid: Some(oid.to_owned()) })
     );
     // Seen before: a replay; unless it is the rollback the engine works on.
     let events = offer_events_of(classify(&message, true, &ctx_with(true, None), None));

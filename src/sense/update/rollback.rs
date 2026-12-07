@@ -45,7 +45,9 @@ pub const ROLLBACK_ORDER_SIGNING_PREFIX: &[u8] = b"sense-remote/rollback-order/v
 pub const ROLLBACK_TTL_S: i64 = 86_400;
 /// No order goes below this version (karar #182). The panel has the same constant.
 /// Güvenlik düzeltmesi içeren her sürümde yükselt (YAYIN_ADIMLARI); panelde de aynı anda.
-pub const ROLLBACK_FLOOR: u32 = 13;
+/// Sürüm 14: 14 (Sürüm 13 taşıyor #190 açığını; bir v14 makine v13'e imzalı geri dönüş emri
+/// bile olsa inmez; İnşa planı §7.3, inceleme Y-1).
+pub const ROLLBACK_FLOOR: u32 = 14;
 /// `typ` of the payload.
 pub const TYP: &str = "rollback_order";
 
@@ -226,7 +228,7 @@ mod tests {
     fn constants_match_the_contract() {
         assert_eq!(ROLLBACK_ORDER_SIGNING_PREFIX, b"sense-remote/rollback-order/v1\n");
         assert_eq!(ROLLBACK_TTL_S, 86_400);
-        assert_eq!(ROLLBACK_FLOOR, 13);
+        assert_eq!(ROLLBACK_FLOOR, 14);
         assert!(ROLLBACK_TTL_S < crate::sense::update::order::ORDER_TTL_S);
     }
 
@@ -271,13 +273,26 @@ mod tests {
         assert!(install_allowed(JobKind::Update, 15, 14));
         assert!(!install_allowed(JobKind::Update, 14, 14));
         assert!(!install_allowed(JobKind::Update, 13, 14));
-        // Rollback: only downwards, never below the floor.
-        assert!(install_allowed(JobKind::Rollback, 13, 14));
-        assert!(install_allowed(JobKind::Rollback, 13, 20));
-        assert!(!install_allowed(JobKind::Rollback, 14, 14));
-        assert!(!install_allowed(JobKind::Rollback, 15, 14));
-        assert!(!install_allowed(JobKind::Rollback, 12, 14));
+        // Rollback: only downwards, never below the floor (14: v13 carries #190, Y-1).
+        assert!(install_allowed(JobKind::Rollback, 14, 15));
+        assert!(install_allowed(JobKind::Rollback, 14, 20));
+        assert!(!install_allowed(JobKind::Rollback, 15, 15));
+        assert!(!install_allowed(JobKind::Rollback, 16, 15));
+        assert!(!install_allowed(JobKind::Rollback, 12, 15));
         assert!(!install_allowed(JobKind::Rollback, ROLLBACK_FLOOR - 1, ROLLBACK_FLOOR));
+    }
+
+    // Sürüm 14 (Y-1): a v14 machine never takes a rollback to v13, whoever signed the order.
+    #[test]
+    fn rollback_to_13_is_refused_from_14_on() {
+        assert_eq!(ROLLBACK_FLOOR, 14);
+        for installed in [14, 15, 20] {
+            assert!(!target_ok(13, installed), "13 over {installed}");
+            assert!(!install_allowed(JobKind::Rollback, 13, installed), "13 over {installed}");
+        }
+        // The floor itself is a valid target for a newer machine, nothing else changed.
+        assert!(target_ok(14, 15));
+        assert!(!target_ok(14, 14));
     }
 
     #[test]
