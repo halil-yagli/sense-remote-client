@@ -257,3 +257,27 @@ jobs:
             panel/artifacts/sense-e2e/
           retention-days: 7
           if-no-files-found: warn
+
+  # TS14 (Sürüm 14): ağ kısma ve geri dönüş kuru çalışma betiklerinin oz sinamasi (cihaz, yonetici ya da
+  # ag gerektirmez). Betiklerin kendisi yalniz ekip cihazinda calistirilir (Calisma/test/yayin-kaniti/14.md).
+  # Kisma profilleri JSON'u Rust testiyle ortaktir (src/sense/video_call/uyum_tests.rs).
+  arac-oz-deneme:
+    name: tools/e2e oz deneme
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: ag-kisma.ps1 ve geri-donus-kuru.ps1 oz deneme
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File tools/e2e/ag-kisma.ps1 -OzDeneme
+          pwsh -NoProfile -File tools/e2e/geri-donus-kuru.ps1 -OzDeneme
+      - name: ag-kisma-mac.sh sozdizimi ve oz deneme
+        shell: bash
+        run: |
+          bash -n tools/e2e/ag-kisma-mac.sh
+          bash tools/e2e/ag-kisma-mac.sh oz-deneme
+      - name: Etiket kapisi (bilgi): ROLLBACK_FLOOR >= 14 olmadan v14 etiketi atilmaz
+        shell: pwsh
+        continue-on-error: true
+        run: pwsh -NoProfile -File tools/e2e/geri-donus-kuru.ps1 -Asama Etiket -IstemciDepo src/sense

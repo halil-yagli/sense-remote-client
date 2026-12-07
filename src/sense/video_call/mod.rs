@@ -34,6 +34,10 @@ mod cam_mac;
 #[cfg(test)]
 mod tests;
 
+// Sense Remote (Sürüm 14, TS14): v13 <-> v14 compatibility matrix, throttling, recording, rollback floor.
+#[cfg(test)]
+mod uyum_tests;
+
 pub use capture::{list_cameras, permission, CamError, CameraInfo, Permission, RgbaFrame};
 pub use decode::{CamDecoder, Decoded, Picture};
 pub use encode::{CamEncoder, EncodedCam};

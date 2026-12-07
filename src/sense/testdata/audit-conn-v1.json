@@ -1,0 +1,119 @@
+{
+  "note": "TS14 B6: /api/audit/conn `event` alanı. Panel: AuditConnEvent (strictObject). Istemci: video_call::link::{call_start_event, call_end_event}, conn_policy::Refusal::audit_event.",
+  "call_seq_max": 1000000,
+  "max_event_secs": 2678400,
+  "cases": [
+    {
+      "name": "call_start_1",
+      "event": { "ev": "call/start", "video": false, "call": 1 },
+      "panel_accepts": true,
+      "client": { "fn": "call_start", "args": [1] }
+    },
+    {
+      "name": "call_start_max",
+      "event": { "ev": "call/start", "video": false, "call": 1000000 },
+      "panel_accepts": true,
+      "client": { "fn": "call_start", "args": [1000000] }
+    },
+    {
+      "name": "call_start_clamp_high",
+      "event": { "ev": "call/start", "video": false, "call": 1000000 },
+      "panel_accepts": true,
+      "client": { "fn": "call_start", "args": [4000000000] }
+    },
+    {
+      "name": "call_start_clamp_low",
+      "event": { "ev": "call/start", "video": false, "call": 1 },
+      "panel_accepts": true,
+      "client": { "fn": "call_start", "args": [0] }
+    },
+    {
+      "name": "call_end_2",
+      "event": { "ev": "call/end", "call": 2, "secs": 75, "video_secs": 30 },
+      "panel_accepts": true,
+      "client": { "fn": "call_end", "args": [2, 75, 30] }
+    },
+    {
+      "name": "call_end_no_video",
+      "event": { "ev": "call/end", "call": 1, "secs": 12, "video_secs": 0 },
+      "panel_accepts": true,
+      "client": { "fn": "call_end", "args": [1, 12, 0] }
+    },
+    {
+      "name": "call_end_max_secs",
+      "event": { "ev": "call/end", "call": 9, "secs": 2678400, "video_secs": 2678400 },
+      "panel_accepts": true,
+      "client": { "fn": "call_end", "args": [9, 2678400, 2678400] }
+    },
+    {
+      "name": "sec_policy_no_envelope",
+      "event": { "ev": "sec/conn_refused_policy", "reason": "no_envelope" },
+      "panel_accepts": true,
+      "client": { "fn": "refusal_policy", "args": ["no_envelope"] }
+    },
+    {
+      "name": "sec_policy_actor_missing",
+      "event": { "ev": "sec/conn_refused_policy", "reason": "actor_missing" },
+      "panel_accepts": true,
+      "client": { "fn": "refusal_policy", "args": ["actor_missing"] }
+    },
+    {
+      "name": "sec_policy_actor_no_connect",
+      "event": { "ev": "sec/conn_refused_policy", "reason": "actor_no_connect" },
+      "panel_accepts": true,
+      "client": { "fn": "refusal_policy", "args": ["actor_no_connect"] }
+    },
+    {
+      "name": "sec_unconfigured",
+      "event": { "ev": "sec/unconfigured" },
+      "panel_accepts": true,
+      "client": { "fn": "refusal_unconfigured", "args": ["no_role"] }
+    },
+    {
+      "name": "legacy_call_start_no_number",
+      "event": { "ev": "call/start", "video": false },
+      "panel_accepts": true
+    },
+    {
+      "name": "call_zero",
+      "event": { "ev": "call/start", "video": false, "call": 0 },
+      "panel_accepts": false
+    },
+    {
+      "name": "call_over_max",
+      "event": { "ev": "call/start", "video": false, "call": 1000001 },
+      "panel_accepts": false
+    },
+    {
+      "name": "call_fraction",
+      "event": { "ev": "call/end", "call": 1.5, "secs": 1, "video_secs": 0 },
+      "panel_accepts": false
+    },
+    {
+      "name": "end_negative_secs",
+      "event": { "ev": "call/end", "call": 1, "secs": -1, "video_secs": 0 },
+      "panel_accepts": false
+    },
+    {
+      "name": "end_secs_over_31_days",
+      "event": { "ev": "call/end", "call": 1, "secs": 2678401, "video_secs": 0 },
+      "panel_accepts": false
+    },
+    {
+      "name": "unknown_key",
+      "event": { "ev": "call/start", "video": false, "call": 1, "device": "Kamera X" },
+      "panel_accepts": false
+    },
+    {
+      "name": "reason_upper_case",
+      "event": { "ev": "sec/conn_refused_policy", "reason": "Not_Host" },
+      "panel_accepts": false
+    },
+    {
+      "name": "reason_too_long",
+      "event": { "ev": "sec/conn_refused_policy", "reason": "abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
+      "panel_accepts": false
+    },
+    { "name": "unknown_event", "event": { "ev": "call/mute" }, "panel_accepts": false }
+  ]
+}

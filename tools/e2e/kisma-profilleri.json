@@ -1,0 +1,13 @@
+{
+  "aciklama": "TS14 ag kisma profilleri. Tek kaynak: Rust testi (src/sense/video_call/uyum_tests.rs) beklenen kamera profilini hesaplar, ag-kisma.ps1 / ag-kisma-mac.sh cihaza uygular. rtt_ms = uygulamanin olctugu gidis-donus gecikmesi (karar #135 esikleri: 150 ms turuncu = Wavy, 300 ms kirmizi = Bad). Betikler her yone rtt_ms/2 ekler; taban gecikme LAN (en cok birkac ms) varsayilir. beklenen: P1 = 640x360@15, P2 = 320x180@10, P3 = kamera durur (Sense logosu). aktarma = oturum aktarma (relay) uzerinden.",
+  "profiller": [
+    { "ad": "temiz-yerel", "rtt_ms": 5, "kayip_yuzde": 0, "bant_kbit": 0, "aktarma": false, "beklenen": "P1" },
+    { "ad": "esik-altinda", "rtt_ms": 149, "kayip_yuzde": 0, "bant_kbit": 0, "aktarma": false, "beklenen": "P1" },
+    { "ad": "esik-turuncu", "rtt_ms": 150, "kayip_yuzde": 0, "bant_kbit": 0, "aktarma": false, "beklenen": "P2" },
+    { "ad": "wifi-zayif", "rtt_ms": 200, "kayip_yuzde": 1, "bant_kbit": 4000, "aktarma": false, "beklenen": "P2" },
+    { "ad": "esik-kirmizi", "rtt_ms": 300, "kayip_yuzde": 0, "bant_kbit": 0, "aktarma": false, "beklenen": "P3" },
+    { "ad": "mobil-kotu", "rtt_ms": 400, "kayip_yuzde": 3, "bant_kbit": 1000, "aktarma": false, "beklenen": "P3" },
+    { "ad": "aktarma-iyi", "rtt_ms": 60, "kayip_yuzde": 0, "bant_kbit": 0, "aktarma": true, "beklenen": "P2" },
+    { "ad": "uydu", "rtt_ms": 600, "kayip_yuzde": 2, "bant_kbit": 2000, "aktarma": true, "beklenen": "P3" }
+  ]
+}
