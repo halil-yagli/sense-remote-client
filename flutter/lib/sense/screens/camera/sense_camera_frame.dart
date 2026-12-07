@@ -10,6 +10,10 @@
 // session is a second session of the same computer id, and the GetX tag, `CurrentDisplayState`,
 // `PrivacyModeState`, `ConnectionTypeState` and `stateGlobal` are all keyed by that id or global
 // to the window, so the camera would overwrite the remote screen's display state.
+//
+// Sürüm 14 (GÖR-B bağlama): camera names come with the display list (`Display.senseName`); the
+// Host camera's state (izin yok / başka uygulama kullanıyor / kamera yok / yetki kapalı) and fps
+// from `session_sense_cam_state` (`{"view": true, ...}`), read once a second.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -42,9 +46,15 @@ class _SenseCameraTabFrameState extends State<SenseCameraTabFrame> {
   FFI? _ffi;
   bool _retryScheduled = false;
 
+  /// Sürüm 14 (GÖR-B): what the core says about the Host camera (state, fps); read once a
+  /// second while the window is open (cheap, synchronous).
+  SenseCameraView? _view;
+  Timer? _viewTimer;
+
   @override
   void initState() {
     super.initState();
+    _viewTimer = Timer.periodic(const Duration(seconds: 1), (_) => _readView());
     // The canvas starts under the tab strip and this bar (state_model `tabBarHeight`).
     stateGlobal.senseBarHeight.value = SenseSizes.sessionToolbarHeight;
     // … and ends above the bar under the picture (O22).
@@ -53,6 +63,7 @@ class _SenseCameraTabFrameState extends State<SenseCameraTabFrame> {
 
   @override
   void dispose() {
+    _viewTimer?.cancel();
     stateGlobal.senseBottomBarHeight.value = 0;
     _ffi?.ffiModel.removeListener(_changed);
     super.dispose();
@@ -60,6 +71,16 @@ class _SenseCameraTabFrameState extends State<SenseCameraTabFrame> {
 
   void _changed() {
     if (mounted) setState(() {});
+  }
+
+  void _readView() {
+    final ffi = _ffi;
+    final next = ffi == null
+        ? null
+        : SenseCameraView.parse(_try(() => bind.sessionSenseCamState(sessionId: ffi.sessionId), ''));
+    if (next == _view) return;
+    _view = next;
+    _changed();
   }
 
   /// The selected tab's session, or null while its page is not built yet.
@@ -74,6 +95,7 @@ class _SenseCameraTabFrameState extends State<SenseCameraTabFrame> {
         _ffi?.ffiModel.removeListener(_changed);
         ffi.ffiModel.addListener(_changed);
         _ffi = ffi;
+        _view = null;
       }
       return ffi;
     } catch (_) {
@@ -106,14 +128,20 @@ class _SenseCameraTabFrameState extends State<SenseCameraTabFrame> {
     final bool? relay = ct == null || !ct.isValid() ? null : ct.direct.value != ConnectionType.strDirect;
     final current = pi.currentDisplay < 0 ? 0 : pi.currentDisplay;
     final shown = current < pi.displays.length ? pi.displays[current] : null;
+    // Sürüm 14 (GÖR-B): camera names from the display list, state and fps from the core.
+    final names = [for (final d in pi.displays) d.senseName];
+    final view = _view;
     return SenseCameraBarState(
       name: name,
       ready: pi.isSet.isTrue,
       cameras: pi.displays.length,
       current: current,
       relay: relay,
+      names: names.any((n) => n.trim().isNotEmpty) ? names : null,
       width: shown?.width ?? 0,
       height: shown?.height ?? 0,
+      fps: view?.fps ?? 0,
+      problem: view?.problem,
     );
   }
 

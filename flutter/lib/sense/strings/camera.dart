@@ -22,4 +22,10 @@ abstract final class SenseCameraStrings {
   static const String busyTitle = 'Kamera başka uygulamada';
   static const String busyBody =
       'Karşı bilgisayarda başka bir uygulama kamerayı kullanıyor. O kapanınca otomatik açılır.';
+
+  /// GÖR-B `cam_denied`: the other computer's system permission (not in P14CS; title from P14M
+  /// `perm`). Öneri uygulandı (Halil'in 2026-12-07 talimatıyla).
+  static const String deniedTitle = 'Kamera izni yok';
+  static const String deniedBody =
+      'Karşı bilgisayarda kamera izni sistem ayarlarından kapalı. İzin o bilgisayarda verilince yeniden dene.';
 }

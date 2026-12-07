@@ -53,6 +53,26 @@ void main() {
       expect(old.videoCall, isFalse);
     });
 
+    test('the GÖR-B answer (PR #182): peer_ghost and me_w/me_h, peer_w/peer_h', () {
+      // Exactly what `StateView::to_json` writes (src/sense/video_call/link.rs).
+      final s = SenseCamState.parse('{"me":"on","peer":"on","peer_mic":"on","peer_supported":true,'
+          '"peer_ghost":false,"me_w":640,"me_h":480,"peer_w":480,"peer_h":270}');
+      expect(s.available, isTrue);
+      expect(s.peerGhost, isFalse);
+      expect(s.meSize, (w: 640, h: 480));
+      expect(s.peerSize, (w: 480, h: 270));
+      // A 4:3 picture is drawn at the size the core gives, not guessed as 16:9.
+      expect(senseRgbaSize(640 * 480 * 4, s.meSize), (w: 640, h: 480));
+      // Host card in ghost mode: the Controller's picture is not shown, the sound goes on.
+      final g = SenseCamState.parse('{"me":"off","peer":"on","peer_mic":"on","peer_supported":true,"peer_ghost":true}');
+      expect(senseTileLook(g, own: false).picture, isFalse);
+      expect(g.meSize, isNull);
+      // Outside a call, and a "Kamerayı görüntüle" session, are no call: no tiles.
+      expect(SenseCamState.parse('{"error":"no_call"}'), SenseCamState.none);
+      expect(SenseCamState.parse('{"error":"no_session"}'), SenseCamState.none);
+      expect(SenseCamState.parse('{"view":true,"cam":"on","fps":30}'), SenseCamState.none);
+    });
+
     test('RGBA size: known size, else 16:9 from the bytes, else not drawn', () {
       expect(senseRgbaSize(640 * 360 * 4), (w: 640, h: 360));
       expect(senseRgbaSize(320 * 180 * 4), (w: 320, h: 180));
@@ -229,8 +249,9 @@ void main() {
       expect(await hub.setMic(false), isTrue);
       expect(call.mutes, [true]);
       await settle();
-      // Sürüm 14 (GÖR-B): one call; the core tells the other side with the mute.
-      expect(src.mics, isEmpty);
+      // Sürüm 14 (GÖR-B): one call; the core tells the other side with the mute. The
+      // camera source has no microphone call any more (SenseCamSource.setMic is gone).
+      expect(call.mutes, [true]);
       expect(hub.micOn, isFalse);
       hub.dispose();
     });

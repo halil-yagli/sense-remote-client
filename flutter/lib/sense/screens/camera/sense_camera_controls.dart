@@ -49,7 +49,7 @@ class SenseCameraChip extends StatelessWidget {
   }
 }
 
-/// The two chips over the picture: which camera (left) and its picture size (right).
+/// The two chips over the picture: which camera (left) and its picture size and rate (right).
 class SenseCameraChips extends StatelessWidget {
   const SenseCameraChips({super.key, required this.state});
 
@@ -57,7 +57,7 @@ class SenseCameraChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final res = state.resolution;
+    final res = state.sizeChip;
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -172,6 +172,7 @@ class SenseCameraNotice extends StatelessWidget {
         SenseCameraProblem.noAuth => (SenseCameraStrings.noAuthTitle, SenseCameraStrings.noAuthBody),
         SenseCameraProblem.noCamera => (SenseCameraStrings.noCameraTitle, SenseCameraStrings.noCameraBody),
         SenseCameraProblem.busy => (SenseCameraStrings.busyTitle, SenseCameraStrings.busyBody),
+        SenseCameraProblem.denied => (SenseCameraStrings.deniedTitle, SenseCameraStrings.deniedBody),
         SenseCameraProblem.none => ('', ''),
       };
 

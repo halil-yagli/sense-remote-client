@@ -51,7 +51,6 @@ class FakeCamSource implements SenseCamSource {
 
   final List<String> starts = [];
   int stops = 0;
-  final List<bool> mics = [];
   int settings = 0;
   final List<String> takes = [];
 
@@ -91,12 +90,6 @@ class FakeCamSource implements SenseCamSource {
   Future<String> stop() async {
     stops++;
     me = 'off';
-    return '';
-  }
-
-  @override
-  Future<String> setMic(bool on) async {
-    mics.add(on);
     return '';
   }
 

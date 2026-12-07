@@ -3,6 +3,8 @@
 // O22): the camera choice, "Görüntü al" and "Ekrana dön" moved to the bar under the picture
 // (sense_camera_controls.dart, prototype `.cbar`); the picture stays between the two bars and
 // neither covers it. Pure widget: the window glue (sense_camera_frame.dart) gives the values.
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../../components/sense_dismiss.dart' show SenseDismissLogo;
@@ -13,8 +15,50 @@ import '../../tokens/theme.dart';
 
 typedef _S = SenseSessionStrings;
 
-/// Why the camera picture is not there (prototype P14CS).
-enum SenseCameraProblem { none, noAuth, noCamera, busy }
+/// Why the camera picture is not there (prototype P14CS). [denied]: the other computer's
+/// system camera permission is off (GÖR-B `cam_denied`; not in P14CS, words from P14M `perm`).
+enum SenseCameraProblem { none, noAuth, noCamera, busy, denied }
+
+/// What the core says about a "Kamerayı görüntüle" session (GÖR-B, PR #182:
+/// `session_sense_cam_state` → `{"view": true, "cam": "on" | "off" | "none" | "denied" | "busy"
+/// | "blocked", "fps": n}`). [problem] null = the picture is there (or not known yet).
+@immutable
+class SenseCameraView {
+  const SenseCameraView({this.problem, this.fps = 0});
+
+  final SenseCameraProblem? problem;
+
+  /// Pictures per second of the Host camera (0 = not known yet).
+  final int fps;
+
+  /// Anything else (no session yet, a call answer, broken text) = null: the bars keep what
+  /// the camera list says.
+  static SenseCameraView? parse(String raw) {
+    try {
+      final d = jsonDecode(raw);
+      if (d is! Map || d['view'] != true) return null;
+      final fps = d['fps'];
+      return SenseCameraView(
+        problem: switch (d['cam']) {
+          'none' => SenseCameraProblem.noCamera,
+          'denied' => SenseCameraProblem.denied,
+          'busy' => SenseCameraProblem.busy,
+          'blocked' => SenseCameraProblem.noAuth,
+          _ => null,
+        },
+        fps: fps is int && fps > 0 ? fps : 0,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  bool operator ==(Object other) => other is SenseCameraView && other.problem == problem && other.fps == fps;
+
+  @override
+  int get hashCode => Object.hash(problem, fps);
+}
 
 /// What the camera bars show.
 @immutable
@@ -28,6 +72,7 @@ class SenseCameraBarState {
     this.names,
     this.width = 0,
     this.height = 0,
+    this.fps = 0,
     this.problem,
   });
 
@@ -41,12 +86,15 @@ class SenseCameraBarState {
   /// True relay, false direct, null not known yet.
   final bool? relay;
 
-  /// Device names of the cameras (index = camera), when the computer sends them; null or an
-  /// empty entry = "Kamera N". (Core need: the camera list carries no names to the UI yet.)
+  /// Device names of the cameras (index = camera), as the computer sends them
+  /// (`make_displays_msg` `name`, GÖR-B); null or an empty entry = "Kamera N".
   final List<String>? names;
 
   /// Picture size of the current camera (0 = not known).
   final int width, height;
+
+  /// Pictures per second of the current camera (GÖR-B; 0 = not known).
+  final int fps;
 
   /// Set by the core when it knows why there is no picture (permission off, camera in use);
   /// null = derived from the camera list.
@@ -64,6 +112,13 @@ class SenseCameraBarState {
 
   /// "1280×720", null while not known.
   String? get resolution => width > 0 && height > 0 ? '$width×$height' : null;
+
+  /// The chip at the top right (prototype `.cchip`, `CAMS[i][1]`): "1280×720 · 30 fps",
+  /// "1280×720", "30 fps"; null while neither is known.
+  String? get sizeChip {
+    final parts = [if (resolution != null) resolution!, if (fps > 0) _S.cameraFps(fps)];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
 
   /// "Kamera 1 · Doğrudan", "Kamera bağlanıyor…", "Kamera bulunamadı".
   String get line {

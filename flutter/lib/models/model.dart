@@ -1041,6 +1041,10 @@ class FfiModel with ChangeNotifier {
             evt['original_height'] ?? kInvalidResolutionValue.toString()) ??
         kInvalidResolutionValue;
     newDisplay._scale = _pi.scaleOfDisplay(display);
+    // Sense Remote (Sürüm 14, KG): the switch message carries no name; keep the known one.
+    if (display >= 0 && display < _pi.displays.length) {
+      newDisplay.senseName = _pi.displays[display].senseName;
+    }
     _pi.displays[display] = newDisplay;
 
     if (!_pi.isSupportMultiUiSession || _pi.currentDisplay == display) {
@@ -1973,6 +1977,8 @@ class FfiModel with ChangeNotifier {
     d.cursorEmbedded = evt['cursor_embedded'] == 1;
     d.originalWidth = evt['original_width'] ?? kInvalidResolutionValue;
     d.originalHeight = evt['original_height'] ?? kInvalidResolutionValue;
+    // Sense Remote (Sürüm 14, KG): the camera's device name, when sent.
+    d.senseName = evt['name'] is String ? evt['name'] as String : '';
     d._scale = 1.0;
     final scaledWidth = evt['scaled_width'];
     if (scaledWidth != null) {
@@ -4725,6 +4731,13 @@ class FFI {
     final shown = d == kAllDisplayValue ? 0 : d;
     final at = ffiModel.senseInfoAt;
     final rect = ffiModel.rect;
+    // Sense Remote (Sürüm 14, OT-W / SB-R): tell the core the first picture of the shown display
+    // was drawn; it stops its safety net (`video/draw_watch`). Fire and forget.
+    if (shown >= 0) {
+      bind
+          .sessionSenseFirstImage(sessionId: sessionId, display: shown)
+          .catchError((e) => debugPrint('Sense first image: $e'));
+    }
     senseUiEvent('first_image', {
       'ekran': d,
       'gorunen_doku_id': textureModel.getTextureId(shown < 0 ? 0 : shown).value,
@@ -4851,6 +4864,9 @@ class Display {
   int originalHeight = kInvalidResolutionValue;
   double _scale = 1.0;
   double get scale => _scale > 1.0 ? _scale : 1.0;
+  // Sense Remote (Sürüm 14, KG): the device name the peer sends (`make_displays_msg` `name`,
+  // GÖR-B); "Kamerayı görüntüle" lists cameras by it. Empty when not sent.
+  String senseName = '';
 
   Display() {
     width = (isDesktop || isWebDesktop)
