@@ -43,7 +43,7 @@ class SenseTunnelConnectHost implements SenseConnectHost {
     if (peer == null) return;
     scheduleMicrotask(() {
       final c = SenseConnectCards.find(peer);
-      if (c != null && c.card == SenseConnectCard.connecting) c.putAway();
+      if (c != null && c.card == SenseConnectCard.connecting) c.putAway(why: 'tunnel_retry');
     });
   }
 
