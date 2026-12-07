@@ -6,6 +6,8 @@ import 'package:flutter_hbb/sense/screens/controller/settings/data/incoming.dart
 import 'package:flutter_hbb/sense/screens/controller/settings/data/settings_backend.dart';
 import 'package:flutter_hbb/sense/screens/controller/settings/mac_category.dart';
 import 'package:flutter_hbb/sense/screens/controller/settings/sense_settings_page.dart';
+import 'package:flutter_hbb/sense/screens/controller/settings/keys_category.dart' show senseResetKeys;
+import 'package:flutter_hbb/sense/screens/controller/shell/controller_shell.dart';
 import 'package:flutter_hbb/sense/screens/host/data/role.dart';
 import 'package:flutter_hbb/sense/screens/host/mac_dot.dart';
 import 'package:flutter_hbb/sense/screens/host/sense_home_mac.dart';
@@ -167,6 +169,64 @@ void main() {
       expect(av.asked, ['camera:undetermined']);
     });
   });
+
+  // Sürüm 14 (UY14 follow-up): images of the two new faces, made by the golden workflow on Linux.
+  group('golden images', () {
+    Future<void> shot(WidgetTester tester, String name, String open,
+        {SenseLevel? dot, _FakeSystem? system, _FakeAv? av, _Backend? backend}) async {
+      await pumpSense(
+          tester,
+          RepaintBoundary(
+            key: const Key('golden'),
+            child: SizedBox(
+              width: 1180,
+              height: 720,
+              child: SenseControllerShellView(
+                role: SenseHomeRole.both,
+                nav: SenseControllerNav.settings,
+                onNav: (_) {},
+                signedIn: true,
+                name: 'Halil',
+                email: 'halil@example.com',
+                computerCount: 8,
+                version: 4,
+                settingsLevel: dot,
+                child: SenseSettingsView(
+                  backend: backend ?? _Backend(),
+                  initialOpen: open,
+                  isWindowsHost: false,
+                  mac: true,
+                  macSystem: system ?? _FakeSystem(_all),
+                  macAv: av ?? _FakeAv(_granted),
+                  roleBackend: _Role(),
+                ),
+              ),
+            ),
+          ),
+          size: const Size(1180, 720),
+          center: false);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await expectLater(find.byKey(const Key('golden')), matchesGoldenFile(goldenPath(name)));
+    }
+
+    testWidgets('Mac permission dot next to Ayarlar, macOS izinleri open', (tester) async {
+      await shot(tester, 'settings_mac_dot', SenseSettingsCategory.mac,
+          dot: SenseLevel.hot,
+          system: _FakeSystem(const SenseMacPermissions(accessibility: true, inputMonitoring: true)),
+          av: _FakeAv(const SenseMacAv(camera: 'undetermined', microphone: 'granted')));
+    }, skip: goldenSkip('settings_mac_dot'), tags: const ['golden']);
+
+    testWidgets('Kısayol tuşları open, default keys', (tester) async {
+      await shot(tester, 'settings_keys_open', SenseSettingsCategory.keys, backend: _KeysBackend());
+    }, skip: goldenSkip('settings_keys_open'), tags: const ['golden']);
+  });
+}
+
+/// The four default keys assigned, like a computer that was never touched.
+class _KeysBackend extends _Backend {
+  @override
+  List<Map<String, dynamic>> bindings() => senseResetKeys(const []);
 }
 
 class _FakeIncoming implements SenseIncomingDirSource {

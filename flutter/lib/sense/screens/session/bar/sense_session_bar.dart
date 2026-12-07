@@ -438,6 +438,17 @@ String senseBarLineText(SenseLinkSample s, String line, int? scalePct) {
   return SenseSessionStrings.barLineWithScale(line, scalePct);
 }
 
+/// Y2: the bar line without its " ölçekte" tail when the whole line does not fit [maxWidth].
+String senseFitBarLine(String line, double maxWidth, TextStyle style, TextDirection direction) {
+  const tail = SenseSessionStrings.scaleSuffix;
+  if (!line.endsWith(tail) || !maxWidth.isFinite) return line;
+  final painter = TextPainter(text: TextSpan(text: line, style: style), textDirection: direction, maxLines: 1)
+    ..layout();
+  final fits = painter.width <= maxWidth;
+  painter.dispose();
+  return fits ? line : line.substring(0, line.length - tail.length);
+}
+
 enum _Slot { left, lists, popups, right }
 
 /// Left and right blocks at the edges; the two middle groups meet at the centre (prototype
@@ -539,14 +550,19 @@ class _Brand extends StatelessWidget {
                     decoration: BoxDecoration(shape: BoxShape.circle, color: dotColor),
                   ),
                   Flexible(
-                    child: Text(line,
-                        key: const ValueKey('sense-bar-link-text'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: SenseTextStyles.of(
-                            size: SenseFontSize.hintSmall,
-                            color: s.hovered ? SenseColors.text : lineColor,
-                            height: 1.2)),
+                    // Sürüm 14 (Y2): the computer name gives way first; the line keeps the numbers
+                    // ("60 fps · 18 ms · %38") and only then loses " ölçekte" or ends in "…".
+                    child: LayoutBuilder(builder: (context, box) {
+                      final style = SenseTextStyles.of(
+                          size: SenseFontSize.hintSmall,
+                          color: s.hovered ? SenseColors.text : lineColor,
+                          height: 1.2);
+                      return Text(senseFitBarLine(line, box.maxWidth, style, Directionality.of(context)),
+                          key: const ValueKey('sense-bar-link-text'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: style);
+                    }),
                   ),
                 ]),
               ],
