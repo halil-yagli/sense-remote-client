@@ -61,14 +61,17 @@ class SenseCameraChips extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Flexible(
-          child: SenseCameraChip(
-            key: const ValueKey('sense-camera-chip-name'),
-            label: SenseCameraStrings.viewChip(state.cameraLabel(state.current)),
-            dot: true,
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SenseCameraChip(
+              key: const ValueKey('sense-camera-chip-name'),
+              label: SenseCameraStrings.viewChip(state.cameraLabel(state.current)),
+              dot: true,
+            ),
           ),
         ),
-        const Spacer(),
+        const SizedBox(width: 10),
         if (res != null) SenseCameraChip(key: const ValueKey('sense-camera-chip-size'), label: res),
       ]),
     );
