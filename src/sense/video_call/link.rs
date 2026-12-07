@@ -37,7 +37,10 @@ use hbb_common::log;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, OnceLock,
+    },
     time::{Duration, Instant},
 };
 
@@ -395,6 +398,12 @@ struct OwnCam {
     starting: bool,
     shared: Arc<Mutex<Shared>>,
     profile: Profile,
+    /// PR #182 Y-1: this start's sink may still send. Closed by every stop *before* the sender
+    /// is handed off, so no frame leaves after "Kamerayı kapat".
+    live: Arc<AtomicBool>,
+    /// PR #182 O-1: counts starts and stops; a start whose number changed while the camera
+    /// opened was cancelled ("kapat" pressed meanwhile) and does not turn the camera on.
+    gen: u64,
 }
 
 impl Default for OwnCam {
@@ -405,15 +414,42 @@ impl Default for OwnCam {
             starting: false,
             shared: Arc::new(Mutex::new(Shared::default())),
             profile: Profile::P1,
+            live: Arc::new(AtomicBool::new(false)),
+            gen: 0,
         }
     }
 }
 
+/// What a start hands to the camera thread: (start number, live flag, shared slot, old sender).
+type Begun = (u64, Arc<AtomicBool>, Arc<Mutex<Shared>>, Option<CamSender>);
+
 impl OwnCam {
+    /// A new start: the old camera's sink goes quiet, fresh shared slot and live flag.
+    fn begin(&mut self) -> Begun {
+        self.live.store(false, Ordering::SeqCst);
+        self.gen += 1;
+        self.starting = true;
+        self.live = Arc::new(AtomicBool::new(true));
+        // A fresh shared slot: a late frame of the old camera does not show as the new one.
+        self.shared = Arc::new(Mutex::new(Shared::default()));
+        (
+            self.gen,
+            self.live.clone(),
+            self.shared.clone(),
+            self.sender.take(),
+        )
+    }
+
+    /// Whether start `gen` is still wanted (no stop and no other start since).
+    fn wanted(&self, gen: u64) -> bool {
+        self.gen == gen
+    }
+
     /// A lost camera (unplugged, taken over) becomes its error state; the sender is handed back
     /// to be stopped off this thread.
     fn check_lost(&mut self) -> Option<(CamError, Option<CamSender>)> {
         let lost = lock(&self.shared).lost.take()?;
+        self.live.store(false, Ordering::SeqCst);
         self.state = lost.state();
         Some((lost, self.sender.take()))
     }
@@ -438,6 +474,9 @@ impl OwnCam {
 
     /// Off: the sender is handed back to be stopped off this thread.
     fn off(&mut self, state: CamState) -> Option<CamSender> {
+        // Y-1 / O-1: quiet first, then cancel an opening camera, then hand the sender off.
+        self.live.store(false, Ordering::SeqCst);
+        self.gen += 1;
         self.state = state;
         let mut s = lock(&self.shared);
         s.preview = None;
@@ -463,22 +502,29 @@ fn stop_later(sender: Option<CamSender>) {
 
 /// The sink of a camera: the preview and its size into `shared`, the encoded frame to
 /// `on_encoded`, a lost camera to `shared` and `on_lost`.
+/// Nothing passes once `live` is closed (PR #182 Y-1).
 fn make_sink(
     shared: Arc<Mutex<Shared>>,
+    live: Arc<AtomicBool>,
     mut on_encoded: Box<dyn FnMut(EncodedCam) + Send>,
     mut on_lost: Box<dyn FnMut(&CamError) + Send>,
 ) -> SenderSink {
-    Box::new(move |ev| match ev {
-        SenderEvent::Preview(frame) => {
-            let mut s = lock(&shared);
-            s.size = (frame.width, frame.height);
-            s.preview = Some(frame);
+    Box::new(move |ev| {
+        if !live.load(Ordering::SeqCst) {
+            return;
         }
-        SenderEvent::Encoded(e) => on_encoded(e),
-        SenderEvent::Lost(e) => {
-            crate::sense::diag::kinds::cam_error(e.kind());
-            on_lost(&e);
-            lock(&shared).lost = Some(e);
+        match ev {
+            SenderEvent::Preview(frame) => {
+                let mut s = lock(&shared);
+                s.size = (frame.width, frame.height);
+                s.preview = Some(frame);
+            }
+            SenderEvent::Encoded(e) => on_encoded(e),
+            SenderEvent::Lost(e) => {
+                crate::sense::diag::kinds::cam_error(e.kind());
+                on_lost(&e);
+                lock(&shared).lost = Some(e);
+            }
         }
     })
 }
@@ -526,6 +572,12 @@ pub enum HostOut {
     Audit(Value),
 }
 
+/// PR #182 O-2: the call's Host camera is allowed only by an explicit `enable-camera = "Y"`
+/// (written by the panel's envelope). Unset, or `access-mode = full`, does not open it.
+pub fn camera_option_allows(value: &str) -> bool {
+    value == "Y"
+}
+
 /// Internal control for the CM (never sent to the other side): the panel's camera permission.
 pub fn cm_perm_json(allowed: bool) -> String {
     json!({ "t": "perm", "camera": allowed }).to_string()
@@ -546,6 +598,9 @@ pub struct HostLink {
     video: VideoClock,
     /// The Host's camera as the CM reported it.
     own: CamState,
+    /// PR #182 Y-1 (second guard): the CM said its camera is not on (off, error); its frames
+    /// are dropped until it says `on` again.
+    own_stopped: bool,
     own_size: (u32, u32),
     /// The Host's microphone (Host card mute, `sense-call-muted`).
     mic: bool,
@@ -564,6 +619,7 @@ impl Default for HostLink {
             call_since: None,
             video: VideoClock::default(),
             own: CamState::Off,
+            own_stopped: false,
             own_size: (0, 0),
             mic: true,
             peer: CamState::Off,
@@ -614,12 +670,16 @@ impl HostLink {
             self.video = VideoClock::default();
             self.mic = true;
             self.own = if allowed { CamState::Off } else { CamState::Blocked };
+            self.own_stopped = false;
             self.own_size = (0, 0);
             self.peer = CamState::Off;
             self.allowed = allowed;
             self.ghost = ghost;
             self.pacer = Pacer::new(start_profile(self.peer_relay));
-            let video = self.peer_hello;
+            // PR #182 D-2: `video` = a camera was on when the call started (panel
+            // `AuditConnEvent`); a camera that comes on later shows in `call/end.video_secs`,
+            // from which the panel marks the call "görüntülü".
+            let video = self.own == CamState::On || self.peer == CamState::On;
             crate::sense::diag::kinds::call_start(video);
             out.push(HostOut::Cm(SenseCamIpc::Ctl {
                 json: cm_perm_json(allowed),
@@ -735,6 +795,9 @@ impl HostLink {
                 } else if !allowed {
                     // G-E1: the Host camera never leaves while the permission is off.
                     self.drops.add("blocked");
+                } else if self.own_stopped {
+                    // Y-1: a frame after "Kamerayı kapat" never reaches the Controller.
+                    self.drops.add("stopped");
                 } else if let Ok(bytes) = crate::decode64(b64.as_bytes()) {
                     if !bytes.is_empty() && bytes.len() <= wire::MAX_FRAME_BYTES {
                         if self.own != CamState::On {
@@ -747,9 +810,11 @@ impl HostLink {
             }
             SenseCamIpc::State { cam, w, h, .. } => {
                 let cam = CamState::parse(&cam).unwrap_or(CamState::Off);
+                self.own_stopped = cam != CamState::On;
                 if cam == CamState::On && !allowed {
                     out.push(HostOut::Cm(SenseCamIpc::Stop));
                     self.own = CamState::Blocked;
+                    self.own_stopped = true;
                     self.own_size = (0, 0);
                 } else {
                     self.own = cam;
@@ -1016,7 +1081,7 @@ pub fn cm_from_conn(conn_id: i32, m: SenseCamIpc) {
 /// `cm_sense_cam_start`: the Host card turns the Host camera on (or switches). `""` when on,
 /// otherwise `no_call` | `blocked` | `busy` (already starting) | the camera error word.
 pub fn cm_cam_start(conn_id: i32, device_id: &str) -> String {
-    let (shared, profile, old) = {
+    let (gen, live, shared, profile, old) = {
         let mut calls = lock(cm_calls());
         let Some(c) = calls.get_mut(&conn_id) else {
             return "no_call".to_owned();
@@ -1030,17 +1095,17 @@ pub fn cm_cam_start(conn_id: i32, device_id: &str) -> String {
         if c.own.starting {
             return "busy".to_owned();
         }
-        c.own.starting = true;
-        let old = c.own.sender.take();
-        // A fresh shared slot: a late frame of the old camera does not show as the new one.
-        c.own.shared = Arc::new(Mutex::new(Shared::default()));
-        (c.own.shared.clone(), c.own.profile, old)
+        let (gen, live, shared, old) = c.own.begin();
+        (gen, live, shared, c.own.profile, old)
     };
+    // PR #182 D-3: the old camera is closed before the new one opens (one device may not be
+    // opened twice); this waits on the caller's thread on purpose (FFI, not SyncReturn).
     if let Some(s) = old {
         s.stop();
     }
     let sink = make_sink(
         shared,
+        live.clone(),
         Box::new(move |e: EncodedCam| {
             to_conn(
                 conn_id,
@@ -1065,6 +1130,15 @@ pub fn cm_cam_start(conn_id: i32, device_id: &str) -> String {
     let (answer, state) = {
         let mut calls = lock(cm_calls());
         match (calls.get_mut(&conn_id), started) {
+            // O-1: "kapat" (or the call's end) came while the camera opened.
+            (c, Ok(sender)) if !c.as_ref().is_some_and(|c| c.own.wanted(gen)) => {
+                live.store(false, Ordering::SeqCst);
+                if let Some(c) = c {
+                    c.own.starting = false;
+                }
+                stop_later(Some(sender));
+                return "stopped".to_owned();
+            }
             (Some(c), Ok(sender)) if c.call && c.allowed => {
                 c.own.starting = false;
                 c.own.state = CamState::On;
@@ -1079,6 +1153,7 @@ pub fn cm_cam_start(conn_id: i32, device_id: &str) -> String {
             }
             (c, Ok(sender)) => {
                 // The call ended or the permission went while the camera opened.
+                live.store(false, Ordering::SeqCst);
                 if let Some(c) = c {
                     c.own.starting = false;
                 }
@@ -1090,7 +1165,9 @@ pub fn cm_cam_start(conn_id: i32, device_id: &str) -> String {
                 log::info!("sense camera (host card): {}", e.kind());
                 if let Some(c) = c {
                     c.own.starting = false;
-                    c.own.state = e.state();
+                    if c.own.wanted(gen) {
+                        c.own.state = e.state();
+                    }
                 }
                 (e.kind().to_owned(), SenseCamIpc::State {
                     cam: e.state().as_str().to_owned(),
@@ -1433,7 +1510,7 @@ pub fn ctrl_on_mute(muted: bool) {
 /// `session_sense_cam_start`: the Controller turns its camera on (or switches). `""` when on,
 /// otherwise `no_call` | `peer_old` | `busy` (already starting) | the camera error word.
 pub fn ctrl_cam_start(sid: Sid, device_id: &str) -> String {
-    let (shared, profile, old, pending, tx) = {
+    let (gen, live, shared, profile, old, pending, tx) = {
         let mut calls = lock(ctrl_calls());
         let Some(c) = calls.get_mut(&sid) else {
             return "no_call".to_owned();
@@ -1447,11 +1524,11 @@ pub fn ctrl_cam_start(sid: Sid, device_id: &str) -> String {
         if c.own.starting {
             return "busy".to_owned();
         }
-        c.own.starting = true;
-        let old = c.own.sender.take();
-        c.own.shared = Arc::new(Mutex::new(Shared::default()));
+        let (gen, live, shared, old) = c.own.begin();
         (
-            c.own.shared.clone(),
+            gen,
+            live,
+            shared,
             c.own.profile,
             old,
             c.pending.clone(),
@@ -1464,6 +1541,7 @@ pub fn ctrl_cam_start(sid: Sid, device_id: &str) -> String {
     let tx_lost = tx.clone();
     let sink = make_sink(
         shared,
+        live.clone(),
         Box::new(move |e: EncodedCam| {
             let was_empty = lock(&pending).replace(e).is_none();
             if was_empty {
@@ -1477,6 +1555,15 @@ pub fn ctrl_cam_start(sid: Sid, device_id: &str) -> String {
     let started = CamSender::start(device_id, profile, sink);
     let mut calls = lock(ctrl_calls());
     match (calls.get_mut(&sid), started) {
+        // O-1: "kapat" (or the call's end) came while the camera opened.
+        (c, Ok(sender)) if !c.as_ref().is_some_and(|c| c.own.wanted(gen)) => {
+            live.store(false, Ordering::SeqCst);
+            if let Some(c) = c {
+                c.own.starting = false;
+            }
+            stop_later(Some(sender));
+            "stopped".to_owned()
+        }
         (Some(c), Ok(sender)) if c.call_since.is_some() => {
             c.own.starting = false;
             c.own.state = CamState::On;
@@ -1486,6 +1573,7 @@ pub fn ctrl_cam_start(sid: Sid, device_id: &str) -> String {
             String::new()
         }
         (c, Ok(sender)) => {
+            live.store(false, Ordering::SeqCst);
             if let Some(c) = c {
                 c.own.starting = false;
             }
@@ -1497,9 +1585,11 @@ pub fn ctrl_cam_start(sid: Sid, device_id: &str) -> String {
             log::info!("sense camera (controller): {}", e.kind());
             if let Some(c) = c {
                 c.own.starting = false;
-                c.own.state = e.state();
-                if c.call_since.is_some() {
-                    let _ = c.tx.send(crate::client::Data::Message(c.own_state_msg()));
+                if c.own.wanted(gen) {
+                    c.own.state = e.state();
+                    if c.call_since.is_some() {
+                        let _ = c.tx.send(crate::client::Data::Message(c.own_state_msg()));
+                    }
                 }
             }
             e.kind().to_owned()

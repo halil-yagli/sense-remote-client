@@ -4467,7 +4467,7 @@ impl Connection {
                         if crate::sense::video_call::link::is_call_id(&p.id) =>
                     {
                         if self.is_remote() {
-                            let now = Instant::now();
+                            let now = std::time::Instant::now();
                             if p.id == crate::sense::video_call::wire::ID_CAM {
                                 let out = self.sense_cam.on_peer_frame(&p.content, now);
                                 self.sense_cam_apply(out.into_iter().collect());
@@ -5535,8 +5535,12 @@ impl Connection {
     }
 
     // Sense Remote (Sürüm 14, GÖR-B): the panel's camera permission of this connection (G-E1).
+    // PR #182 O-2: only an explicit "Y" (the panel's envelope) opens the call's camera; an
+    // unset option or `access-mode = full` does not.
     fn sense_cam_allowed(&self) -> bool {
-        Self::permission(keys::OPTION_ENABLE_CAMERA, &self.control_permissions)
+        crate::sense::video_call::link::camera_option_allows(&Config::get_option(
+            keys::OPTION_ENABLE_CAMERA,
+        )) && Self::permission(keys::OPTION_ENABLE_CAMERA, &self.control_permissions)
     }
 
     // Sense Remote (Sürüm 14, GÖR-B): what the call gate decided. Frames and control go on the
@@ -5563,7 +5567,7 @@ impl Connection {
             self.voice_calling,
             self.sense_cam_allowed(),
             ghost,
-            Instant::now(),
+            std::time::Instant::now(),
         );
         self.sense_cam_apply(out);
     }
@@ -5574,13 +5578,13 @@ impl Connection {
             return;
         }
         let allowed = self.sense_cam_allowed();
-        let out = self.sense_cam.on_cm(m, allowed, Instant::now());
+        let out = self.sense_cam.on_cm(m, allowed, std::time::Instant::now());
         self.sense_cam_apply(out);
     }
 
     // Sense Remote (Sürüm 14, GÖR-B): once a second.
     fn sense_cam_tick(&mut self) {
-        let now = Instant::now();
+        let now = std::time::Instant::now();
         if self.view_camera && self.authorized {
             if let Some(m) = crate::sense::video_call::link::view_camera_update(
                 &mut self.sense_view_cam_sent,

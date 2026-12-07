@@ -281,7 +281,8 @@ fn audit_records_start_and_end_without_device_names() {
     let out = link.on_call(true, true, false, t0);
     let a = audits(&out);
     assert_eq!(a.len(), 1);
-    assert_eq!(*a[0], json!({ "ev": "call/start", "video": true }));
+    // D-2: no camera was on when the call started; `video_secs` tells the rest.
+    assert_eq!(*a[0], json!({ "ev": "call/start", "video": false }));
     // The Host camera on from second 10 to 40 of a 100-second call.
     link.on_cm(SenseCamIpc::Frame { b64: frame_b64() }, true, t0 + Duration::from_secs(10));
     link.on_cm(
@@ -304,6 +305,96 @@ fn audit_records_start_and_end_without_device_names() {
     }
     // Ending twice records once.
     assert!(link.on_call(false, true, false, t0 + Duration::from_secs(101)).is_empty());
+}
+
+// PR #182 Y-1: a frame the camera thread sent after "Kamerayı kapat" does not reach the
+// Controller, does not turn the gate back on and does not count video seconds.
+#[test]
+fn no_host_frame_after_the_camera_was_turned_off() {
+    let t0 = Instant::now();
+    let mut link = v14_host();
+    link.on_call(true, true, false, t0);
+    let out = link.on_cm(SenseCamIpc::Frame { b64: frame_b64() }, true, t0);
+    assert_eq!(peer_msgs(&out).len(), 1);
+    let off = || SenseCamIpc::State {
+        cam: "off".into(),
+        mic: "on".into(),
+        w: 0,
+        h: 0,
+    };
+    link.on_cm(off(), true, t0 + Duration::from_secs(10));
+    let late = link.on_cm(
+        SenseCamIpc::Frame { b64: frame_b64() },
+        true,
+        t0 + Duration::from_secs(11),
+    );
+    assert!(peer_msgs(&late).is_empty(), "no frame after off");
+    assert_eq!(link.own(), CamState::Off);
+    assert_eq!(link.drops().count("stopped"), 1);
+    // Turned on again: frames pass again.
+    link.on_cm(
+        SenseCamIpc::State {
+            cam: "on".into(),
+            mic: "on".into(),
+            w: 640,
+            h: 360,
+        },
+        true,
+        t0 + Duration::from_secs(50),
+    );
+    let out = link.on_cm(
+        SenseCamIpc::Frame { b64: frame_b64() },
+        true,
+        t0 + Duration::from_secs(50),
+    );
+    assert_eq!(peer_msgs(&out).len(), 1);
+    let out = link.on_call(false, true, false, t0 + Duration::from_secs(60));
+    // 0-10 and 50-60: the late frame at 11 added nothing.
+    assert_eq!(
+        *audits(&out)[0],
+        json!({ "ev": "call/end", "secs": 60, "video_secs": 20 })
+    );
+}
+
+// PR #182 Y-1 / O-1: every stop closes the sink before the sender is handed off, and cancels a
+// camera that is still opening.
+#[test]
+fn a_stop_quiets_the_sink_and_cancels_an_opening_camera() {
+    let mut own = OwnCam::default();
+    let (gen, live, shared, old) = own.begin();
+    assert!(old.is_none());
+    assert!(own.starting);
+    assert!(own.wanted(gen));
+    let lost = Arc::new(Mutex::new(0u32));
+    let seen = lost.clone();
+    let mut sink = make_sink(
+        shared,
+        live.clone(),
+        Box::new(|_e: EncodedCam| {}),
+        Box::new(move |_e: &CamError| *lock(&seen) += 1),
+    );
+    sink(SenderEvent::Lost(CamError::Busy));
+    assert_eq!(*lock(&lost), 1, "a live sink passes");
+    // "Kamerayı kapat" while the camera opens.
+    assert!(own.off(CamState::Off).is_none());
+    assert!(!live.load(Ordering::SeqCst), "closed before the sender is handed off");
+    assert!(!own.wanted(gen), "the opening camera is cancelled");
+    sink(SenderEvent::Lost(CamError::Busy));
+    assert_eq!(*lock(&lost), 1, "nothing passes after the stop");
+    // A new start closes the previous one too.
+    let (g1, l1, _, _) = own.begin();
+    let (g2, _, _, _) = own.begin();
+    assert!(!own.wanted(g1) && own.wanted(g2));
+    assert!(!l1.load(Ordering::SeqCst));
+}
+
+// PR #182 O-2: only an explicit "Y" opens the call's Host camera.
+#[test]
+fn camera_permission_needs_an_explicit_yes() {
+    assert!(camera_option_allows("Y"));
+    for v in ["", "N", "y", "1", "true"] {
+        assert!(!camera_option_allows(v), "{v:?}");
+    }
 }
 
 #[test]

@@ -85,9 +85,38 @@ pub fn failed_msg(text: &str) -> String {
     t.to_owned()
 }
 
+/// PR #182 D-5: failed answers in a row while waiting for the sign-in approval before the wait
+/// ends as `panel_unreachable` (instead of running into `timeout`).
+pub const POLL_FAILURE_LIMIT: u32 = 5;
+
+/// Counts failed answers in a row of the approval wait; a good answer resets it.
+#[derive(Debug, Default)]
+pub struct PollFailures(u32);
+
+impl PollFailures {
+    /// `true` when the wait should end as `panel_unreachable`.
+    pub fn note(&mut self, failed: bool) -> bool {
+        self.0 = if failed { self.0.saturating_add(1) } else { 0 };
+        self.0 >= POLL_FAILURE_LIMIT
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn approval_wait_ends_after_failures_in_a_row() {
+        let mut f = PollFailures::default();
+        for _ in 0..POLL_FAILURE_LIMIT - 1 {
+            assert!(!f.note(true));
+        }
+        assert!(!f.note(false), "a good answer resets");
+        for _ in 0..POLL_FAILURE_LIMIT - 1 {
+            assert!(!f.note(true));
+        }
+        assert!(f.note(true));
+    }
 
     #[test]
     fn parser_and_server_errors_become_panel_unreachable() {
