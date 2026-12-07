@@ -4,9 +4,9 @@ import 'package:flutter_hbb/sense/strings/camera.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('no permission: the line says so, not "Kamera bağlanıyor…"', () {
+  test('no permission: the line names the camera, not "Kamera bağlanıyor…" (the box says why)', () {
     const s = SenseCameraBarState(name: 'PC', problem: SenseCameraProblem.noAuth);
-    expect(s.line, 'Kamera yetkisi kapalı');
+    expect(s.line, 'Kamera 1');
   });
 
   test('the hint under it says the permission is off at the panel', () {

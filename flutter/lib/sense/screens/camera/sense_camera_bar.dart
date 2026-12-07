@@ -123,7 +123,7 @@ class SenseCameraBarState {
   /// "Kamera 1 · Doğrudan", "Kamera bağlanıyor…", "Kamera bulunamadı".
   String get line {
     // Y4: with the permission off the line must not say "bağlanıyor" under "yetkisi kapalı".
-    if (problem == SenseCameraProblem.noAuth) return _S.cameraNoAuth;
+    if (problem == SenseCameraProblem.noAuth) return cameraLabel(current);
     if (!ready) return _S.cameraConnecting;
     if (cameras <= 0) return _S.cameraNone;
     final path = relay == null ? null : (relay! ? _S.relay : _S.direct);
