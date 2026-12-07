@@ -483,7 +483,9 @@ class _Brand extends StatelessWidget {
     };
     // Sürüm 14 (#186, K-2): logo + name + line are one area; a press anywhere on it opens the
     // connection card. Only the logo's dot (closed cards, #180) takes its own click.
-    return DecoratedBox(
+    // A Container (not a DecoratedBox): the right border takes its own pixel, as before (the
+    // locked bar goldens keep their places).
+    return Container(
       decoration: const BoxDecoration(border: Border(right: BorderSide(color: SenseColors.line))),
       child: SenseInteractive(
         key: const ValueKey('sense-bar-link'),
