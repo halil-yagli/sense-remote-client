@@ -1,3 +1,6 @@
+// Sense Remote (Sürüm 14, GÖR-B2): on macOS the capturer below lives in `camera/mac.rs`.
+#![cfg_attr(target_os = "macos", allow(unused_imports))]
+
 use std::{
     io,
     sync::{Arc, Mutex},
@@ -25,13 +28,19 @@ use crate::{PixelBuffer, Pixfmt};
 // "view camera" code below is unchanged.
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 pub mod sense;
+// Sense Remote (Sürüm 14, GÖR-B2; O22, K-3): "view camera" on a Mac Host through the app's
+// AVFoundation module (`camera/mac.rs`); `Cameras` and `CameraCapturer` for macOS live there.
+#[cfg(target_os = "macos")]
+pub mod mac;
+#[cfg(target_os = "macos")]
+pub use mac::CameraCapturer;
 
 pub const PRIMARY_CAMERA_IDX: usize = 0;
 lazy_static::lazy_static! {
     static ref SYNC_CAMERA_DISPLAYS: Arc<Mutex<Vec<DisplayInfo>>> = Arc::new(Mutex::new(Vec::new()));
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 const CAMERA_NOT_SUPPORTED: &str = "This platform doesn't support camera yet";
 
 pub struct Cameras;
@@ -163,7 +172,7 @@ impl Cameras {
     }
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 impl Cameras {
     pub fn all_info() -> ResultType<Vec<DisplayInfo>> {
         return Ok(Vec::new());
@@ -193,9 +202,10 @@ pub struct CameraCapturer {
     last_data: Vec<u8>, // for faster compare and copy
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 pub struct CameraCapturer;
 
+#[cfg(not(target_os = "macos"))]
 impl CameraCapturer {
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     fn new(current: usize) -> ResultType<Self> {
@@ -215,6 +225,7 @@ impl CameraCapturer {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 impl TraitCapturer for CameraCapturer {
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     fn frame<'a>(&'a mut self, _timeout: std::time::Duration) -> std::io::Result<Frame<'a>> {

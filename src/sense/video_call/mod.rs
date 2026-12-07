@@ -24,6 +24,8 @@ pub mod encode;
 // Sense Remote (Sürüm 14, GÖR-B): the call on the session connection, Host gate and both ends.
 pub mod link;
 pub mod pace;
+// Sense Remote (Sürüm 14, GÖR-B2; O22, K-3): "Kamerayı görüntüle" on a Mac Host.
+pub mod view_cam;
 pub mod wire;
 
 #[cfg(target_os = "macos")]
