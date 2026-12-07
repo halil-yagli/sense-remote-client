@@ -281,8 +281,8 @@ fn audit_records_start_and_end_without_device_names() {
     let out = link.on_call(true, true, false, t0);
     let a = audits(&out);
     assert_eq!(a.len(), 1);
-    // D-2: no camera was on when the call started; `video_secs` tells the rest.
-    assert_eq!(*a[0], json!({ "ev": "call/start", "video": false }));
+    // D-2 / panel #127: `video` is always false; `video_secs` tells "görüntülü".
+    assert_eq!(*a[0], json!({ "ev": "call/start", "video": false, "call": 1 }));
     // The Host camera on from second 10 to 40 of a 100-second call.
     link.on_cm(SenseCamIpc::Frame { b64: frame_b64() }, true, t0 + Duration::from_secs(10));
     link.on_cm(
@@ -298,13 +298,27 @@ fn audit_records_start_and_end_without_device_names() {
     let out = link.on_call(false, true, false, t0 + Duration::from_secs(100));
     assert!(cm_msgs(&out).iter().any(|m| matches!(m, SenseCamIpc::Stop)), "#193: camera off");
     let a = audits(&out);
-    assert_eq!(*a[0], json!({ "ev": "call/end", "secs": 100, "video_secs": 30 }));
+    assert_eq!(
+        *a[0],
+        json!({ "ev": "call/end", "call": 1, "secs": 100, "video_secs": 30 })
+    );
     // Exactly the panel's AuditConnEvent fields (strictObject): no name, no picture.
     for key in a[0].as_object().unwrap().keys() {
-        assert!(["ev", "secs", "video_secs"].contains(&key.as_str()), "{key}");
+        assert!(["ev", "call", "secs", "video_secs"].contains(&key.as_str()), "{key}");
     }
     // Ending twice records once.
     assert!(link.on_call(false, true, false, t0 + Duration::from_secs(101)).is_empty());
+    // Panel #127: the second call on the same connection is its own entry, number 2 on both.
+    let out = link.on_call(true, true, false, t0 + Duration::from_secs(200));
+    assert_eq!(*audits(&out)[0], json!({ "ev": "call/start", "video": false, "call": 2 }));
+    let out = link.on_call(false, true, false, t0 + Duration::from_secs(205));
+    assert_eq!(
+        *audits(&out)[0],
+        json!({ "ev": "call/end", "call": 2, "secs": 5, "video_secs": 0 })
+    );
+    for key in audits(&out)[0].as_object().unwrap().keys() {
+        assert!(["ev", "call", "secs", "video_secs"].contains(&key.as_str()), "{key}");
+    }
 }
 
 // PR #182 Y-1: a frame the camera thread sent after "Kamerayı kapat" does not reach the
@@ -352,7 +366,7 @@ fn no_host_frame_after_the_camera_was_turned_off() {
     // 0-10 and 50-60: the late frame at 11 added nothing.
     assert_eq!(
         *audits(&out)[0],
-        json!({ "ev": "call/end", "secs": 60, "video_secs": 20 })
+        json!({ "ev": "call/end", "call": 1, "secs": 60, "video_secs": 20 })
     );
 }
 
@@ -404,7 +418,7 @@ fn older_controller_keeps_a_voice_call() {
     let mut link = HostLink::default();
     let out = link.on_call(true, false, false, now);
     assert!(peer_msgs(&out).is_empty());
-    assert_eq!(*audits(&out)[0], json!({ "ev": "call/start", "video": false }));
+    assert_eq!(*audits(&out)[0], json!({ "ev": "call/start", "video": false, "call": 1 }));
     let out = link.on_mute(true);
     assert!(out.is_empty());
     let out = link.on_cm(
@@ -650,4 +664,12 @@ fn video_clock_counts_camera_time() {
     c.update(true, t0 + Duration::from_secs(10));
     assert_eq!(c.finish(t0 + Duration::from_secs(12)), 7);
     assert_eq!(c.finish(t0 + Duration::from_secs(20)), 0);
+}
+
+// Panel #127 CallSeq: 1..=1_000_000.
+#[test]
+fn call_number_stays_in_the_panels_range() {
+    assert_eq!(call_start_event(0)["call"], 1);
+    assert_eq!(call_end_event(u32::MAX, 1, 0)["call"], 1_000_000);
+    assert_eq!(call_start_event(3)["video"], false);
 }

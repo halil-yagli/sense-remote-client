@@ -572,6 +572,20 @@ pub enum HostOut {
     Audit(Value),
 }
 
+/// Panel `CallSeq` upper bound.
+const CALL_SEQ_MAX: u32 = 1_000_000;
+
+/// `call/start` of the connection's audit record (panel `AuditConnEvent`, strictObject): only
+/// these keys. Needs panel #127 (`call`); an older panel rejects the event.
+pub fn call_start_event(call: u32) -> Value {
+    json!({ "ev": "call/start", "video": false, "call": call.clamp(1, CALL_SEQ_MAX) })
+}
+
+/// `call/end`, same `call` number as its start.
+pub fn call_end_event(call: u32, secs: u64, video_secs: u64) -> Value {
+    json!({ "ev": "call/end", "call": call.clamp(1, CALL_SEQ_MAX), "secs": secs, "video_secs": video_secs })
+}
+
 /// PR #182 O-2: the call's Host camera is allowed only by an explicit `enable-camera = "Y"`
 /// (written by the panel's envelope). Unset, or `access-mode = full`, does not open it.
 pub fn camera_option_allows(value: &str) -> bool {
@@ -595,6 +609,9 @@ pub struct HostLink {
     peer_hello: bool,
     peer_relay: bool,
     call_since: Option<Instant>,
+    /// This connection's call number (1, 2, …), the same on a call's `call/start` and `call/end`
+    /// (panel `AuditConnEvent.call`, PR #127: each call is its own audit entry).
+    calls: u32,
     video: VideoClock,
     /// The Host's camera as the CM reported it.
     own: CamState,
@@ -617,6 +634,7 @@ impl Default for HostLink {
             peer_hello: false,
             peer_relay: false,
             call_since: None,
+            calls: 0,
             video: VideoClock::default(),
             own: CamState::Off,
             own_stopped: false,
@@ -676,10 +694,10 @@ impl HostLink {
             self.allowed = allowed;
             self.ghost = ghost;
             self.pacer = Pacer::new(start_profile(self.peer_relay));
-            // PR #182 D-2: `video` = a camera was on when the call started (panel
-            // `AuditConnEvent`); a camera that comes on later shows in `call/end.video_secs`,
-            // from which the panel marks the call "görüntülü".
-            let video = self.own == CamState::On || self.peer == CamState::On;
+            self.calls = self.calls.saturating_add(1);
+            // PR #182 D-2 / panel #127: `video` is always false; the panel marks a call
+            // "görüntülü" only by `call/end.video_secs > 0` (a camera was really on).
+            let video = false;
             crate::sense::diag::kinds::call_start(video);
             out.push(HostOut::Cm(SenseCamIpc::Ctl {
                 json: cm_perm_json(allowed),
@@ -697,7 +715,7 @@ impl HostLink {
                     out.push(HostOut::Peer(self.own_state_msg()));
                 }
             }
-            out.push(HostOut::Audit(json!({ "ev": "call/start", "video": video })));
+            out.push(HostOut::Audit(call_start_event(self.calls)));
         } else {
             let secs = self
                 .call_since
@@ -707,9 +725,7 @@ impl HostLink {
             crate::sense::diag::kinds::call_end(secs, video_secs);
             // #193 / G-A3: the call is over, the Host camera goes off with it.
             out.push(HostOut::Cm(SenseCamIpc::Stop));
-            out.push(HostOut::Audit(
-                json!({ "ev": "call/end", "secs": secs, "video_secs": video_secs }),
-            ));
+            out.push(HostOut::Audit(call_end_event(self.calls, secs, video_secs)));
             self.own = CamState::Off;
             self.own_size = (0, 0);
             self.peer = CamState::Off;
