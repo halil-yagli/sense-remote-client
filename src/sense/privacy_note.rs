@@ -18,6 +18,8 @@ pub fn code(state: PrivacyModeState) -> Option<&'static str> {
         PrvOffFailed => "off_failed",
         PrvOffByPeer => "off_by_peer",
         PrvOffUnknown => "off_unknown",
+        // #21: ghost mode is on from another connection to this Host.
+        PrvOnByOther => "on_by_other",
         _ => return None,
     })
 }
@@ -42,5 +44,7 @@ mod tests {
         assert_eq!(code(PrivacyModeState::PrvOffFailed), Some("off_failed"));
         assert_eq!(code(PrivacyModeState::PrvOffByPeer), Some("off_by_peer"));
         assert_eq!(code(PrivacyModeState::PrvOffUnknown), Some("off_unknown"));
+        // #21: no stock dialog, a note.
+        assert_eq!(code(PrivacyModeState::PrvOnByOther), Some("on_by_other"));
     }
 }
