@@ -143,7 +143,7 @@ fn ui_visible() -> bool {
 thread_local! {
     /// The poller thread's own long-lived runtime: a pooled connection belongs to the runtime
     /// that opened it (see `common::sense_share_http_clients_on_this_thread`).
-    static POLLER_RT: RefCell<Option<tokio::runtime::Runtime>> = const { RefCell::new(None) };
+    static POLLER_RT: RefCell<Option<hbb_common::tokio::runtime::Runtime>> = const { RefCell::new(None) };
 }
 
 /// One HTTP request: on the poller thread over its shared client (the connection stays open
@@ -711,7 +711,7 @@ fn ensure_poller() {
         let spawned = std::thread::Builder::new()
             .name("sense-grants".to_owned())
             .spawn(|| {
-                match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                match hbb_common::tokio::runtime::Builder::new_current_thread().enable_all().build() {
                     Ok(rt) => {
                         crate::common::sense_share_http_clients_on_this_thread();
                         POLLER_RT.with(|cell| *cell.borrow_mut() = Some(rt));
