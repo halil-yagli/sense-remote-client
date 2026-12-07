@@ -84,7 +84,7 @@ class SenseCallStrip extends StatelessWidget {
         if (status != null) ...[
           const SizedBox(width: SenseCallStripSize.gap),
           // Two pairs + time + Bitir leave little room in 240 px: the status shortens.
-          Flexible(
+          Expanded(
             child: Text(
               status,
               key: const Key('sense-call-strip-status'),
@@ -97,7 +97,7 @@ class SenseCallStrip extends StatelessWidget {
             ),
           ),
         ],
-        const Spacer(),
+        if (status == null) const Spacer(),
         // With a status the time gives way (it is also in the chat's "Görüşmede" row).
         if (status == null) ...[
         Text(

@@ -37,8 +37,8 @@ class SenseCmCallBeside extends StatelessWidget {
   final bool columnLeft;
   final SenseCallPicture? picture;
 
-  /// Two-line pill height + gap: the tiles start below the pill.
-  static const double pillReserve = 50;
+  /// Pill height (up to three lines with "mikrofon açık") + gap: the tiles start below the pill.
+  static const double pillReserve = 60;
 
   @override
   Widget build(BuildContext context) {
