@@ -120,6 +120,9 @@ abstract final class SenseLayerLook {
   static const double retryTop = 6;
   static const double retryGap = 8;
 
+  /// Sürüm 14 (#186): label and value of a connection card row (prototype `.p14lov .lr` gap).
+  static const double rowGap = 24;
+
   // Ended card: `.endov .nc svg` opacity .9, `.endov .nbtn` gap 8, margin-top 6.
   static const double endLogoOpacity = 0.9;
   static const double endButtonsGap = 8;

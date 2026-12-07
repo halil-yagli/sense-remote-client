@@ -489,8 +489,13 @@ SenseListSpec senseKeyboardList(SenseSessionBackend b) {
         rustdesk: 'View Mode',
         value: b.viewOnly,
         onLevel: SenseLevel.warn,
-        why: SenseRules.viewOnlyEnabled(f) ? null : _S.whyOldVersion,
-        onChanged: SenseRules.viewOnlyEnabled(f) ? b.setViewOnly : null,
+        // Sürüm 14 (O5, K190): without the control right "Yalnız izle" can be turned on, not off
+        // (the Host refuses the input as well, G3).
+        noRights: b.viewOnly && !control,
+        why: !SenseRules.viewOnlyEnabled(f)
+            ? _S.whyOldVersion
+            : (b.viewOnly && !control ? _S.whyNoControl : null),
+        onChanged: SenseRules.viewOnlyEnabled(f) && !(b.viewOnly && !control) ? b.setViewOnly : null,
       ),
     if (SenseRules.swapCtrlCmd(f))
       SenseToggleEntry(
@@ -550,7 +555,8 @@ SenseListSpec senseKeyboardList(SenseSessionBackend b) {
         label: _S.showRemoteCursor,
         rustdesk: 'Show remote cursor',
         value: b.showRemoteCursor,
-        why: f.viewOnly ? _S.whyViewOnly : (b.showRemoteCursorLocked ? _S.whyPanel : null),
+        // Sürüm 14 (7a): the lock comes from "Uzak imleci izle", not from the panel.
+        why: f.viewOnly ? _S.whyViewOnly : (b.showRemoteCursorLocked ? _S.whyFollowCursor : null),
         onChanged: !f.viewOnly && !b.showRemoteCursorLocked ? b.setShowRemoteCursor : null,
       ),
     if (SenseRules.showMyCursor(f))
@@ -753,8 +759,11 @@ SenseListSpec senseActionsList(SenseSessionBackend b) {
         label: _S.typeClipboard,
         rustdesk: 'Send clipboard keystrokes',
         noRights: !control,
-        onTap: b.typeClipboard,
-        toast: _S.typed,
+        // Sürüm 14 (7a, K188): the Host swallows keys in "Yalnız izle" (closed here, with the
+        // reason); an empty clipboard says so instead of "yazıldı".
+        why: editable ? null : _S.whyViewOnly,
+        onTap: editable ? () => b.typeClipboard() : null,
+        toastAfterTap: editable ? () async => await b.typeClipboard() ? _S.typed : _S.clipboardEmpty : null,
       ),
     if (SenseRules.fileCopyPaste(f))
       SenseToggleEntry(

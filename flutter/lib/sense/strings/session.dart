@@ -9,6 +9,16 @@ abstract final class SenseSessionStrings {
   static const String serverRelay = 'aktarma';
   static const String serverPathUnknown = 'yol ölçülüyor';
 
+  /// Sürüm 14 (#186): the "Sunucu" row of the connection card: only the place
+  /// (`Türkiye (İstanbul)`; the delay is in its own box), `—` without a name.
+  static String serverValue(String? name) {
+    final n = (name ?? '').trim();
+    return n.isEmpty ? '—' : n;
+  }
+
+  /// Sürüm 14 (#184): the name in the bar of an extra screen window ("PC-2 · Ekran 2").
+  static String extraScreenName(String name, int screen) => '$name · Ekran $screen';
+
   /// `Sunucu: Türkiye (İstanbul) · doğrudan · 4 ms`; an empty name gives `Sunucu: —`.
   static String serverLine(String? name, bool? direct, int? ms) {
     final n = (name ?? '').trim();
@@ -42,6 +52,13 @@ abstract final class SenseSessionStrings {
   static const String endTooltip = 'Bağlantıyı bitir';
   static const String ghostTooltip = 'Sahadaki ekranlarda "Bakım yapılıyor" perdesi';
 
+  // Sürüm 14 (O1, #184 #185): window buttons of the session windows (prototype `.p14wc`).
+  static const String winMinimize = 'Küçült';
+  static const String winMaximize = 'Büyüt';
+  static const String winRestore = 'Geri al';
+  static const String winCloseMain = 'Bitir · bağlantıyı sonlandırır (oturum notu sorulur)';
+  static const String winCloseExtra = 'Bu ekranı kapat · bağlantı sürer';
+
   // Status tags next to the lists (O1).
   static const String tagRecording = 'Kayıt';
   static const String tagViewOnly = 'Yalnız izle';
@@ -64,8 +81,12 @@ abstract final class SenseSessionStrings {
       'Ekranda değişiklik yok. Kare hızı henüz ölçülmedi; görüntü değişince en çok $v fps ile akar.';
   static String fpsHintStalling(int v, int? secs) =>
       secs == null || secs <= 0 ? 'Görüntü takılıyor: şu an $v fps geliyor' : "Görüntü takılıyor: son $secs sn'de $v fps geldi";
-  static String frameLine(int v, {bool still = false, bool stalling = false, int? remoteHz}) => [
-        'Kare hızı: $v fps',
+  static String frameLine(int v, {bool still = false, bool stalling = false, int? remoteHz}) =>
+      'Kare hızı: ${frameValue(v, still: still, stalling: stalling, remoteHz: remoteHz)}';
+
+  /// Sürüm 14 (#186): the value of the connection card's "Kare hızı" row.
+  static String frameValue(int v, {bool still = false, bool stalling = false, int? remoteHz}) => [
+        '$v fps',
         if (still) 'ekran durağan',
         if (stalling) 'takılıyor',
         if (remoteHz != null) 'karşı ekran $remoteHz Hz',
@@ -110,6 +131,7 @@ abstract final class SenseSessionStrings {
         return 'Hayalet mod sahadan kapatıldı';
       case 'off_unknown':
         return 'Hayalet mod kapandı';
+      // Sürüm 14 (SB-R #172): the Host has ghost mode on for another connection.
       case 'on_by_other':
         return 'Hayalet mod başka bir bağlantıda açık';
     }
@@ -124,6 +146,10 @@ abstract final class SenseSessionStrings {
   static const String whyNotTaken = 'henüz alınmadı';
   static const String whyCustomQuality = 'Özel kalite açıkken';
   static const String whyPanel = 'panelden yönetilir';
+  /// Sürüm 14 (7a): "Uzak imleci göster" is locked by "Uzak imleci izle", not by the panel.
+  static const String whyFollowCursor = 'Uzak imleci izle açıkken hep görünür';
+  /// Sürüm 14 (O5, K190): without the control right "Yalnız izle" stays on.
+  static const String whyNoControl = 'kontrol yetkin yok';
   static const String whyOldVersion = 'bu bilgisayarın sürümü desteklemiyor';
   static const String whyNotReady = 'bağlantı hazır olunca';
   static const String whyScreenshotBusy = 'bitince yeniden açılır';
@@ -325,6 +351,8 @@ abstract final class SenseSessionStrings {
   static const String fingerprintCopied = 'Parmak izi kopyalandı';
   static const String fingerprintNone = 'Parmak izi yok';
   static const String typed = 'Panodaki metin yazıldı';
+  /// Sürüm 14 (7a, K188): nothing was typed, so no "yazıldı".
+  static const String clipboardEmpty = 'Panoda metin yok';
 
   // ---- Kamera penceresi (O6 "Kamerayı görüntüle") ----
   static const String cameraWindow = 'Kamera';

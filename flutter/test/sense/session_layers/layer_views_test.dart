@@ -68,8 +68,9 @@ class _FakeWindow extends StatelessWidget {
   }
 }
 
-Future<void> _pump(WidgetTester tester, Widget layer, {bar.SenseLinkSample? link, bool popupOpen = true}) async {
-  tester.view.physicalSize = const Size(1280, 720);
+Future<void> _pump(WidgetTester tester, Widget layer,
+    {bar.SenseLinkSample? link, bool popupOpen = true, Size size = const Size(1280, 720)}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(MaterialApp(
@@ -210,59 +211,62 @@ void main() {
           find.byKey(const Key('golden')), matchesGoldenFile(_golden('o13_weak_minimized')));
     }, skip: _skip('o13_weak_minimized'), tags: ['golden']);
   });
-  // Sürüm 10 (#110), Sürüm 12 (FO-B1): the small card that drops from the logo area.
-  group('O13 good-link card (#110, FO-B1)', () {
+  // Sürüm 10 (#110); Sürüm 14 (#186, OT-W): the connection card opened from the logo area —
+  // in the middle, over the weak layer's blur (prototype `.p14lov`), as the O13 cards.
+  group('O13 good-link card (#110, #186)', () {
     const good = SenseLinkView(
       phase: SenseLinkPhase.normal,
       sample: SenseLinkSample(rttMs: 18, lossPct: 0.2, fps: 60),
     );
 
-    Color? spanColor(WidgetTester tester, String text) {
-      final rich = tester.widget<Text>(find.byKey(const Key('sense-layer-info-values')));
-      Color? found;
-      rich.textSpan!.visitChildren((s) {
-        if (s is TextSpan && s.text == text) found = s.style?.color;
-        return found == null;
-      });
-      return found;
+    String rowValue(WidgetTester tester, Key key) {
+      final texts = tester.widgetList<Text>(find.descendant(of: find.byKey(key), matching: find.byType(Text)));
+      return texts.last.data!;
     }
 
-    testWidgets('lines: title, type, values as one line, limits; no veil, no blur, no logo', (tester) async {
+    testWidgets('lines: logo, title, path, three value boxes, Yol, Sunucu, limits, hint', (tester) async {
       await _pump(tester, SenseLinkInfoLayer(view: good, direct: true, onClose: () {}), popupOpen: false);
+      final card = find.byKey(const Key('sense-layer-info'));
       expect(find.text('Bağlantı iyi'), findsOneWidget);
       expect(find.text('Doğrudan bağlantı (aktarma yok)'), findsOneWidget);
-      expect(find.text('gecikme 18 ms · tahmini kayıp %0,2 · görüntü 60 fps'), findsOneWidget,
-          reason: 'v11 value boxes kept as a line; "tahmini kayıp" stays (#69)');
-      expect(spanColor(tester, '18 ms'), SenseColors.text, reason: 'good values in white');
+      expect(find.descendant(of: card, matching: find.byType(SenseMark)), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.byType(SenseStatTile)), findsNWidgets(3));
+      expect(find.text('18 ms'), findsOneWidget);
+      expect(find.text('%0,2'), findsOneWidget);
+      expect(find.text('Yol'), findsOneWidget);
+      expect(find.text('Doğrudan'), findsOneWidget);
+      expect(find.text('Sunucu'), findsOneWidget);
       expect(find.textContaining('Çalışılabilir bağlantı'), findsOneWidget);
-      expect(find.byKey(const Key('sense-layer-end')), findsNothing);
-      expect(find.byType(SenseLayerVeil), findsNothing, reason: 'FO-B1: no blur over the screen');
-      final card = find.byKey(const Key('sense-layer-info'));
-      expect(find.descendant(of: card, matching: find.byType(SenseMark)), findsNothing);
-      expect(find.descendant(of: card, matching: find.byType(SenseStatTile)), findsNothing);
+      expect(find.text('Kapatılan uyarılar logodaki noktaya basınca geri gelir.'), findsOneWidget);
+      expect(find.byKey(const Key('sense-layer-end')), findsNothing, reason: 'a good link has no Bitir');
     });
 
-    testWidgets('sits under the computer name: left 50, 8 px under the bar', (tester) async {
+    testWidgets('in the middle of the window, over a 4 px blur at 62 % brightness', (tester) async {
       await _pump(tester, SenseLinkInfoLayer(view: good, direct: true, onClose: () {}), popupOpen: false);
+      final veil = tester.widget<SenseLayerVeil>(find.byKey(const Key('sense-layer-info-veil')));
+      expect(veil.blur, SenseLayerLook.weakBlur);
+      expect(veil.brightness, SenseLayerLook.weakBrightness);
       final r = tester.getRect(find.byKey(const Key('sense-layer-info')));
-      expect(r.left, SenseQuickCardLook.left);
-      expect(r.top, SenseSizes.sessionToolbarHeight + SenseQuickCardLook.below);
-      expect(r.width, greaterThanOrEqualTo(SenseQuickCardLook.minWidth));
+      final area = tester.getRect(find.byKey(const Key('sense-layer-info-barrier')));
+      expect(r.center.dx, closeTo(area.center.dx, 1));
+      expect(r.center.dy, closeTo(area.center.dy, 1));
     });
 
-    testWidgets('server line (#144): name, path, ms; empty name gives a dash', (tester) async {
+    testWidgets('Sunucu row (#144): only the place (the delay has its box); empty name gives a dash', (tester) async {
+      const k = Key('sense-layer-info-server');
       await _pump(
           tester, SenseLinkInfoLayer(view: good, direct: true, serverName: 'Türkiye (İstanbul)', onClose: () {}),
           popupOpen: false);
-      expect(find.text('Sunucu: Türkiye (İstanbul) · doğrudan · 18 ms'), findsOneWidget);
+      expect(rowValue(tester, k), 'Türkiye (İstanbul)');
       await _pump(tester, SenseLinkInfoLayer(view: good, direct: false, serverName: 'Almanya', onClose: () {}),
           popupOpen: false);
-      expect(find.text('Sunucu: Almanya · aktarma · 18 ms'), findsOneWidget);
+      expect(rowValue(tester, k), 'Almanya');
+      expect(find.text('Aktarma'), findsOneWidget);
       await _pump(tester, SenseLinkInfoLayer(view: good, direct: true, serverName: '', onClose: () {}),
           popupOpen: false);
-      expect(find.text('Sunucu: —'), findsOneWidget);
+      expect(rowValue(tester, k), '—');
       await _pump(tester, SenseLinkInfoLayer(view: good, direct: true, onClose: () {}), popupOpen: false);
-      expect(find.text('Sunucu: —'), findsOneWidget);
+      expect(rowValue(tester, k), '—');
     });
 
     testWidgets('frame line (#152/#154) is kept', (tester) async {
@@ -274,7 +278,9 @@ void main() {
               frame: const SenseFrameInfo(drawnFps: 60, remoteHz: 60),
               onClose: () {}),
           popupOpen: false);
-      expect(find.text('Kare hızı: 60 fps · karşı ekran 60 Hz'), findsOneWidget);
+      // Sürüm 14 (#186): a row like Yol and Sunucu.
+      expect(rowValue(tester, const Key('sense-layer-info-frames')), '60 fps · karşı ekran 60 Hz');
+      expect(find.text('Kare hızı'), findsOneWidget);
     });
 
     testWidgets('relay, unknown type, not measured and "Dalgalı" wording', (tester) async {
@@ -289,34 +295,35 @@ void main() {
           popupOpen: false);
       expect(find.text('Bağlantı türü ölçülüyor'), findsOneWidget);
       expect(find.text('Bağlantı dalgalı'), findsOneWidget);
-      expect(spanColor(tester, '272 ms'), SenseColors.warn);
-      expect(find.text('gecikme 272 ms · tahmini kayıp — · görüntü 8 fps'), findsOneWidget);
+      expect(_valueColor(tester, '272 ms'), SenseColors.warn);
     });
 
-    testWidgets('a click beside the card (the logo area too) closes it; a click on it does not', (tester) async {
+    testWidgets('a click beside the card closes it; a click on it does not', (tester) async {
       var closed = 0;
       await _pump(tester, SenseLinkInfoLayer(view: good, direct: true, onClose: () => closed++), popupOpen: false);
       await tester.tap(find.text('Bağlantı iyi'));
       expect(closed, 0);
       await tester.tapAt(const Offset(40, 680));
       expect(closed, 1);
-      await tester.tapAt(const Offset(30, 20));
-      expect(closed, 2, reason: 'the logo area: same as the prototype toggle');
     });
 
-    testWidgets('golden: small connection card under the logo', (tester) async {
-      await _pump(
-          tester,
-          SenseLinkInfoLayer(
-              view: good,
-              direct: true,
-              serverName: 'Türkiye (İstanbul)',
-              frame: const SenseFrameInfo(drawnFps: 60, remoteHz: 60),
-              onClose: () {}),
-          link: const bar.SenseLinkSample(path: bar.SenseLinkPath.direct, fps: 60, rttMs: 18),
-          popupOpen: false);
-      await expectLater(find.byKey(const Key('golden')), matchesGoldenFile(_golden('o13_good_card')));
-    }, skip: _skip('o13_good_card'), tags: ['golden']);
+    for (final size in const [Size(1280, 720), Size(1366, 768)]) {
+      final name = 'o13_good_card_${size.width.toInt()}';
+      testWidgets('golden: connection card in the middle at ${size.width.toInt()}', (tester) async {
+        await _pump(
+            tester,
+            SenseLinkInfoLayer(
+                view: good,
+                direct: true,
+                serverName: 'Türkiye (İstanbul)',
+                frame: const SenseFrameInfo(drawnFps: 60, remoteHz: 60),
+                onClose: () {}),
+            link: const bar.SenseLinkSample(path: bar.SenseLinkPath.direct, fps: 60, rttMs: 18),
+            popupOpen: false,
+            size: size);
+        await expectLater(find.byKey(const Key('golden')), matchesGoldenFile(_golden(name)));
+      }, skip: _skip(name), tags: ['golden']);
+    }
   });
   group('O13 lost (c12)', () {
     testWidgets('texts, all red, 6 px blur, 45 % brightness', (tester) async {
@@ -618,8 +625,9 @@ void main() {
       c.openCard(); // what the bar's logo area calls
       await tester.pump();
       expect(find.text(SenseLayerStrings.goodTitle), findsOneWidget);
-      expect(find.textContaining('gecikme 20 ms'), findsOneWidget);
-      await tester.tapAt(const Offset(640, 600));
+      // Sürüm 14 (#186): the values are tiles of the card in the middle.
+      expect(find.text('20 ms'), findsOneWidget);
+      await tester.tapAt(const Offset(640, 700));
       await tester.pump();
       expect(c.infoOpen, isFalse);
       expect(find.byType(SenseLayerVeil), findsNothing);
@@ -690,7 +698,7 @@ void main() {
       expect(c.infoOpen, isTrue);
       expect(find.text(SenseLayerStrings.goodTitle), findsOneWidget);
       expect(find.byKey(const Key('sense-layer-info-server')), findsOneWidget);
-      expect(find.text('Kare hızı: 58 fps · karşı ekran 144 Hz'), findsOneWidget, reason: 'moving picture: drawn rate');
+      expect(find.text('58 fps · karşı ekran 144 Hz'), findsOneWidget, reason: 'moving picture: drawn rate');
       SenseFrameCap.remove('p1');
 
       await tester.pumpWidget(const SizedBox());

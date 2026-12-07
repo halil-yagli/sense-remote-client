@@ -34,6 +34,7 @@ class SenseSessionFrame extends StatefulWidget {
     this.menus,
     this.onDragStart,
     this.onDoubleTap,
+    this.window = const SenseBarWindow(),
   });
 
   /// Null while the selected tab's session is not built yet: the frame is drawn with an
@@ -46,6 +47,9 @@ class SenseSessionFrame extends StatefulWidget {
   final SenseBarController? menus;
   final VoidCallback? onDragStart;
   final VoidCallback? onDoubleTap;
+
+  /// Sürüm 14 (O1): window buttons, the macOS traffic light inset, extra screen window.
+  final SenseBarWindow window;
 
   @override
   State<SenseSessionFrame> createState() => _SenseSessionFrameState();
@@ -117,16 +121,24 @@ class _SenseSessionFrameState extends State<SenseSessionFrame> {
     if (fav != null) {
       // The model's own results (a shortcut ran, the Host refused) come as toasts too.
       fav.onNotice = notify;
-      return KeyedSubtree(
-        key: const ValueKey('sense-list-favorites'),
-        child: SenseFavoritesList(model: fav, maxHeight: maxHeight, onNotify: notify, onClose: _menus.close),
+      // Sürüm 14 (7a, K185): the open list takes the focus, so Esc closes it instead of going
+      // to the remote computer (the remote view keeps every key it has the focus for).
+      return SenseOneShotFlight(
+        key: _listFlight,
+        onClose: _menus.close,
+        escape: true,
+        builder: (close) => KeyedSubtree(
+          key: const ValueKey('sense-list-favorites'),
+          child: SenseFavoritesList(model: fav, maxHeight: maxHeight, onNotify: notify, onClose: close),
+        ),
       );
     }
     // Sürüm 13 (#180): "×" and Esc fly the list into the logo, then it closes.
+    // Sürüm 14 (7a, K185): Esc reaches the list also while the remote view had the focus.
     return SenseOneShotFlight(
       key: _listFlight,
       onClose: _menus.close,
-      escape: false,
+      escape: true,
       builder: (close) => SenseSessionList(
         key: ValueKey('sense-list-${open.name}'),
         spec: senseBuildList(open, b),
@@ -153,11 +165,19 @@ class _SenseSessionFrameState extends State<SenseSessionFrame> {
             if (layer != null) layer,
           ]),
           builder: (context, _) {
+            // Sürüm 14 (7a bulgu 8, K188): the favourites' results (Ctrl+Alt+Shift+1–9, a Host
+            // refusal) show also when the list was never opened.
+            final fav = b?.favorites;
+            if (fav != null && fav.onNotice == null) {
+              fav.onNotice = (m) {
+                if (context.mounted) SenseToast.show(context, m);
+              };
+            }
             final hidden = b?.barHidden ?? false;
             final motion = SenseMotion.toolbarHide;
             final open = _menus.openMenu;
             final Widget bar = b == null || popups == null
-                ? const ColoredBox(key: ValueKey('sense-bar-empty'), color: SenseColors.bg)
+                ? _EmptyBar(window: widget.window, onDragStart: widget.onDragStart, onDoubleTap: widget.onDoubleTap)
                 : SenseSessionBar(
                     backend: b,
                     menus: _menus,
@@ -165,6 +185,7 @@ class _SenseSessionFrameState extends State<SenseSessionFrame> {
                     links: _links,
                     onDragStart: widget.onDragStart,
                     onDoubleTap: widget.onDoubleTap,
+                    window: widget.window,
                   );
             // Esc is taken only while a list or the card is up, so the remote keeps its Esc.
             // Sürüm 13 (#180): the list flies into the logo first.
@@ -257,6 +278,35 @@ class _SenseSessionFrameState extends State<SenseSessionFrame> {
           },
         );
       }),
+    );
+  }
+}
+
+/// The bar before the selected tab's session is built: empty, but the window can still be
+/// moved, minimised, maximised and closed (Sürüm 14, #185).
+class _EmptyBar extends StatelessWidget {
+  const _EmptyBar({required this.window, this.onDragStart, this.onDoubleTap});
+
+  final SenseBarWindow window;
+  final VoidCallback? onDragStart;
+  final VoidCallback? onDoubleTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final buttons = window.buttons;
+    return ColoredBox(
+      key: const ValueKey('sense-bar-empty'),
+      color: SenseColors.bg,
+      child: Stack(children: [
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onPanStart: onDragStart == null ? null : (_) => onDragStart!(),
+            onDoubleTap: onDoubleTap,
+          ),
+        ),
+        if (buttons != null) Positioned(top: 0, right: 0, bottom: 1, child: buttons),
+      ]),
     );
   }
 }

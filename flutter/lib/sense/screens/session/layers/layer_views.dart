@@ -75,9 +75,12 @@ class SenseLayerVeil extends StatelessWidget {
 
 /// The card of the layers (`.nc`).
 class SenseLayerCard extends StatelessWidget {
-  const SenseLayerCard({super.key, required this.children, this.onClose, this.closeLabel});
+  const SenseLayerCard({super.key, required this.children, this.onClose, this.closeLabel, this.closeKey});
 
   final List<Widget> children;
+
+  /// Key of the "x" (default `sense-layer-minimize`).
+  final Key? closeKey;
 
   /// Tooltip of the "x"; default "Kapat (sol üstteki logoya küçülür) · Esc" (#180).
   final String? closeLabel;
@@ -121,7 +124,7 @@ class SenseLayerCard extends StatelessWidget {
           right: SenseLayerLook.closeInset,
           // Sürüm 13 (#180): the one "×" of every card (components/sense_dismiss.dart).
           child: SenseDismissButton(
-            key: const Key('sense-layer-minimize'),
+            key: closeKey ?? const Key('sense-layer-minimize'),
             onTap: onClose!,
             tooltip: closeLabel ?? SenseCommonStrings.closeToLogo,
           ),
@@ -321,7 +324,7 @@ class SenseLinkLayer extends StatelessWidget {
 /// Karar #152: the rate the good-link card shows and its line. A still screen (K44 rule,
 /// or 0 fps on a healthy link) shows the last rate measured while the picture moved, else
 /// the reachable one; a moving picture the rate drawn on this screen. Null: not measured.
-({int shown, String line})? senseCardFrame(SenseLinkSample s, SenseFrameInfo f) {
+({int shown, String line, String value})? senseCardFrame(SenseLinkSample s, SenseFrameInfo f) {
   final fps = s.fps;
   if (fps == null) return null;
   final still = s.still || fps == 0;
@@ -330,13 +333,16 @@ class SenseLinkLayer extends StatelessWidget {
   return (
     shown: shown,
     line: SenseSessionStrings.frameLine(shown, still: still, stalling: stalling, remoteHz: f.remoteHz),
+    value: SenseSessionStrings.frameValue(shown, still: still, stalling: stalling, remoteHz: f.remoteHz),
   );
 }
 
-/// Sürüm 10 (#110), Sürüm 12 (FO-B1): the connection card opened from the bar's logo / status
-/// area while the link is good. A small card that drops from under the computer name (no veil,
-/// no blur; prototype `.qcard`): title, `Sunucu: … · yol · ms`, connection type, `Kare hızı: …`,
-/// and the v11 value boxes and limits as lines. A click beside it (the logo area too) closes it.
+/// Sürüm 14 (#186, YH O13 "Elle açma"): the connection card the bar's connection area opens.
+/// The same card as the weak / lost one (prototype `.p14lov .nc`): in the middle of the
+/// screen, everything under it blurred and darkened like the weak layer; logo, "Bağlantı iyi" /
+/// "Bağlantı dalgalı", the path, the three value boxes, the "Yol" and "Sunucu" rows, the frame
+/// line, the working limits and where closed warnings come back. A click beside the card closes
+/// it; "×" and Esc fly it into the logo (it closes once, no dot).
 class SenseLinkInfoLayer extends StatelessWidget {
   const SenseLinkInfoLayer({
     super.key,
@@ -346,7 +352,6 @@ class SenseLinkInfoLayer extends StatelessWidget {
     this.serverName,
     this.frame = const SenseFrameInfo(),
     this.appear = 1,
-    this.anchor = const Offset(SenseQuickCardLook.left, SenseSizes.sessionToolbarHeight + SenseQuickCardLook.below),
   });
 
   final SenseLinkView view;
@@ -362,15 +367,6 @@ class SenseLinkInfoLayer extends StatelessWidget {
   final SenseFrameInfo frame;
   final double appear;
 
-  /// Top-left corner of the card in the layer (under the computer name).
-  final Offset anchor;
-
-  static Color _levelColor(SenseLevel? l) => switch (l) {
-        SenseLevel.warn => SenseColors.warn,
-        SenseLevel.hot => SenseColors.dangerText,
-        _ => SenseColors.text,
-      };
-
   @override
   Widget build(BuildContext context) {
     final s = view.sample;
@@ -380,76 +376,77 @@ class SenseLinkInfoLayer extends StatelessWidget {
       false => SenseLayerStrings.pathRelay,
       null => SenseLayerStrings.pathUnknown,
     };
-    final muted = SenseTextStyles.of(size: SenseFontSize.hintLarge, color: SenseColors.textMuted);
-    TextSpan value(String label, String? v, SenseLevel? level) => TextSpan(children: [
-          TextSpan(text: '$label '),
-          TextSpan(
-            text: v ?? SenseLayerStrings.noValue,
-            style: muted.copyWith(
-              color: v == null ? SenseColors.textMuted : _levelColor(level),
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ]);
-    final dot = TextSpan(text: ' · ', style: muted);
-    final card = Container(
-      key: const Key('sense-layer-info'),
-      constraints: const BoxConstraints(minWidth: SenseQuickCardLook.minWidth),
-      padding: const EdgeInsets.symmetric(horizontal: SenseQuickCardLook.padH, vertical: SenseQuickCardLook.padV),
-      decoration: BoxDecoration(
-        color: SenseColors.surface,
-        border: Border.all(color: SenseColors.line),
-        borderRadius: BorderRadius.circular(SenseRadii.popup),
-        boxShadow: [
-          BoxShadow(
-            color: SenseColors.bg.withOpacity(SenseQuickCardLook.shadowOpacity),
-            blurRadius: SenseQuickCardLook.shadowBlur,
-            offset: const Offset(0, SenseQuickCardLook.shadowY),
-          ),
-        ],
+    final tiles = [
+      SenseStatTile(
+        key: const Key('sense-layer-info-latency'),
+        label: SenseLayerStrings.latency,
+        value: s.rttMs == null ? null : SenseLayerStrings.ms(s.rttMs!.round()),
+        level: s.rttMs == null ? null : s.latencyLevel,
+        large: true,
       ),
-      child: IntrinsicWidth(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+      SenseStatTile(
+        key: const Key('sense-layer-info-loss'),
+        label: SenseLayerStrings.lossEstimated,
+        value: s.lossPct == null ? null : SenseLayerStrings.percent(s.lossPct!),
+        level: s.lossPct == null ? null : s.lossLevel,
+        large: true,
+      ),
+      SenseStatTile(
+        key: const Key('sense-layer-info-fps'),
+        label: SenseLayerStrings.frames,
+        value: fr == null ? null : SenseLayerStrings.fps(fr.shown),
+        level: s.fps == null ? null : s.fpsShownLevel,
+        large: true,
+      ),
+    ];
+    final muted = SenseTextStyles.of(size: SenseFontSize.hintLarge, color: SenseColors.textMuted);
+    final card = SenseOneShotFlight(
+      onClose: onClose,
+      escape: true,
+      builder: (close) => GestureDetector(
+        // The card takes its own clicks (only a click beside it closes it).
+        behavior: HitTestBehavior.opaque,
+        onTap: () {},
+        child: SenseLayerCard(
+          key: const Key('sense-layer-info'),
+          onClose: close,
+          closeKey: const Key('sense-layer-info-close'),
           children: [
-            Text(
-              view.wavy ? SenseLayerStrings.wavyTitle : SenseLayerStrings.goodTitle,
-              style: SenseTextStyles.of(
-                  size: SenseFontSize.popupTitle,
-                  weight: SenseFontWeight.bold,
-                  color: view.wavy ? SenseColors.warn : SenseColors.text),
+            _logo(breathe: false),
+            _title(view.wavy ? SenseLayerStrings.wavyTitle : SenseLayerStrings.goodTitle,
+                view.wavy ? SenseColors.warn : SenseColors.ok),
+            Text(path, key: const Key('sense-layer-info-path'), textAlign: TextAlign.center, style: muted),
+            _tiles(tiles),
+            _InfoRow(
+              label: SenseLayerStrings.rowPath,
+              value: switch (direct) {
+                true => SenseLayerStrings.rowPathDirect,
+                false => SenseLayerStrings.rowPathRelay,
+                null => SenseLayerStrings.noValue,
+              },
             ),
-            const SizedBox(height: SenseQuickCardLook.gap),
-            Text(
-              SenseSessionStrings.serverLine(serverName, direct, s.rttMs?.round()),
+            _InfoRow(
               key: const Key('sense-layer-info-server'),
-              style: muted.copyWith(color: SenseColors.text),
+              label: SenseLayerStrings.rowServer,
+              value: SenseSessionStrings.serverValue(serverName),
             ),
-            const SizedBox(height: SenseQuickCardLook.gap),
-            Text(path, key: const Key('sense-layer-info-path'), style: muted),
-            if (fr != null) ...[
-              const SizedBox(height: SenseQuickCardLook.gap),
-              Text(fr.line, key: const Key('sense-layer-info-frames'), style: muted),
-            ],
-            const SizedBox(height: SenseQuickCardLook.gap + SenseQuickCardLook.valuesTop),
-            Text.rich(
-              TextSpan(children: [
-                value(SenseLayerStrings.latency, s.rttMs == null ? null : SenseLayerStrings.ms(s.rttMs!.round()),
-                    s.rttMs == null ? null : s.latencyLevel),
-                dot,
-                value(SenseLayerStrings.lossEstimated, s.lossPct == null ? null : SenseLayerStrings.percent(s.lossPct!),
-                    s.lossPct == null ? null : s.lossLevel),
-                dot,
-                value(SenseLayerStrings.frames, fr == null ? null : SenseLayerStrings.fps(fr.shown),
-                    s.fps == null ? null : s.fpsShownLevel),
-              ]),
-              key: const Key('sense-layer-info-values'),
-              style: muted,
-            ),
-            const SizedBox(height: SenseQuickCardLook.gap),
+            // Sürüm 14 (#186): a row like Yol and Sunucu (the fps box above is not repeated
+            // as a line of its own).
+            if (fr != null)
+              _InfoRow(
+                key: const Key('sense-layer-info-frames'),
+                label: SenseSessionStrings.frameRate,
+                value: fr.value,
+              ),
             Text(
               senseWorkingLimitsText(),
+              textAlign: TextAlign.center,
+              style: SenseTextStyles.of(size: SenseFontSize.hintSmall, color: SenseColors.textMuted),
+            ),
+            Text(
+              SenseLayerStrings.reopenHint,
+              key: const Key('sense-layer-info-hint'),
+              textAlign: TextAlign.center,
               style: SenseTextStyles.of(size: SenseFontSize.hintSmall, color: SenseColors.textDim),
             ),
           ],
@@ -457,35 +454,19 @@ class SenseLinkInfoLayer extends StatelessWidget {
       ),
     );
     return Stack(children: [
-      // A click beside the card closes it (the card itself takes its own clicks).
+      // A click beside the card closes it; the veil blurs the screen under it (prototype
+      // `.p14lov`: the weak layer's 4 px blur and 62 % brightness).
       Positioned.fill(
         child: GestureDetector(
           key: const Key('sense-layer-info-barrier'),
           behavior: HitTestBehavior.opaque,
           onTap: onClose,
-        ),
-      ),
-      Positioned(
-        left: anchor.dx,
-        top: anchor.dy,
-        child: Opacity(
-          opacity: appear,
-          // Sürüm 13 (#180): "×" and Esc fly the card into the logo, then it closes.
-          child: SenseOneShotFlight(
-            onClose: onClose,
-            builder: (close) => GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {},
-              child: Stack(children: [
-                card,
-                Positioned(
-                  top: SenseLayerLook.closeInset,
-                  right: SenseLayerLook.closeInset,
-                  child: SenseDismissButton(
-                      key: const Key('sense-layer-info-close'), onTap: close, size: SenseLayerLook.closeSize),
-                ),
-              ]),
-            ),
+          child: SenseLayerVeil(
+            key: const Key('sense-layer-info-veil'),
+            blur: SenseLayerLook.weakBlur,
+            brightness: SenseLayerLook.weakBrightness,
+            appear: appear,
+            child: card,
           ),
         ),
       ),
@@ -493,6 +474,31 @@ class SenseLinkInfoLayer extends StatelessWidget {
   }
 }
 
+/// "Yol · Doğrudan", "Sunucu · Türkiye (İstanbul) · 18 ms" (prototype `.p14lov .lr`).
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({super.key, required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.only(top: SenseLayerLook.cardGap),
+      decoration: const BoxDecoration(border: Border(top: BorderSide(color: SenseColors.line))),
+      child: Row(children: [
+        Text(label, style: SenseTextStyles.of(size: SenseFontSize.hintLarge, color: SenseColors.textMuted)),
+        const SizedBox(width: SenseLayerLook.rowGap),
+        const Spacer(),
+        Text(
+          value,
+          style: SenseTextStyles.of(size: SenseFontSize.hintLarge, weight: SenseFontWeight.medium)
+              .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+        ),
+      ]),
+    );
+  }
+}
 
 /// Sürüm 11 (#121): logged in, no picture yet — the O13 card's look with the connection type
 /// and "Bağlantıyı bitir", instead of a black screen.

@@ -46,6 +46,9 @@ abstract final class SenseDismissLook {
   /// The dot sits on the logo's top right corner.
   static const double dotInset = -3;
 
+  /// Sürüm 14 (#186): the dot's click area reaches this far past the dot (`.ldot.on::after`).
+  static const double dotTapPad = 9;
+
   /// The "×" (`.nx`), same as the layer card's: 26 px, 7 px in from the corner.
   static const double closeSize = 26;
   static const double closeInset = 7;
@@ -155,6 +158,15 @@ class SenseDismissStack extends ChangeNotifier {
     final n = _entries.length;
     _entries.removeWhere((e) => e.kind == kind);
     if (_entries.length != n) _changed();
+  }
+
+  /// Sürüm 14 (D13-2): a new session of the same connection starts with no closed cards: the
+  /// dot of the last session never moves into the next one. Nothing is recorded.
+  static void forget(String scope) {
+    final s = _all[scope];
+    if (s == null || s._entries.isEmpty) return;
+    s._entries.clear();
+    s._changed();
   }
 
   /// Drops every entry whose kind [active] says is over (prototype `disSync`).
@@ -467,12 +479,16 @@ class SenseFlyToLogoState extends State<SenseFlyToLogo> with SingleTickerProvide
 /// shows the dot of closed warnings and opens the last closed card on a click. With nothing
 /// closed a click does [onTap] (or nothing).
 class SenseDismissLogo extends StatefulWidget {
-  const SenseDismissLogo({super.key, this.scope, required this.child, this.onTap});
+  const SenseDismissLogo({super.key, this.scope, required this.child, this.onTap, this.dotOnly = false});
 
   /// The connection (null: the nearest [SenseDismissScope], else the window).
   final String? scope;
   final Widget child;
   final VoidCallback? onTap;
+
+  /// Sürüm 14 (#186, K-2): only the dot brings closed cards back; the rest of the logo takes no
+  /// click, so the area around it (the session bar's connection area) gets it.
+  final bool dotOnly;
 
   @override
   State<SenseDismissLogo> createState() => _SenseDismissLogoState();
@@ -562,6 +578,33 @@ class _SenseDismissLogoState extends State<SenseDismissLogo> {
               ),
             ),
           );
+    if (widget.dotOnly) {
+      // The dot's click area reaches past the dot (prototype `.ldot.on::after{inset:-9px}`).
+      final tap = level == null
+          ? null
+          : Positioned(
+              top: SenseDismissLook.dotInset - SenseDismissLook.dotTapPad,
+              right: SenseDismissLook.dotInset - SenseDismissLook.dotTapPad,
+              child: Semantics(
+                button: true,
+                label: SenseCommonStrings.reopenFromLogo,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    key: const ValueKey('sense-dismiss-dot-tap'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _tap,
+                    child: const SizedBox.square(dimension: SenseDismissLook.dot + 2 * SenseDismissLook.dotTapPad),
+                  ),
+                ),
+              ),
+            );
+      return Stack(
+        key: const ValueKey('sense-dismiss-logo'),
+        clipBehavior: Clip.none,
+        children: [widget.child, if (dot != null) dot, if (tap != null) tap],
+      );
+    }
     final logo = Stack(clipBehavior: Clip.none, children: [widget.child, if (dot != null) dot]);
     if (!active) return KeyedSubtree(key: const ValueKey('sense-dismiss-logo'), child: logo);
     return Semantics(

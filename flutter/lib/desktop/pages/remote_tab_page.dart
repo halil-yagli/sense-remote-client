@@ -152,7 +152,11 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
         // Sense Remote: the one session bar, Sense island and lists around the remote
         // screen; the tab strip only with more than one session (TK9 decision 3).
         pageViewBuilder: (pageView) => kSenseRemoteWindow
-            ? SenseSessionTabFrame(controller: tabController, child: pageView)
+            // Sense Remote (Sürüm 14, #184): an extra screen window's × closes the stock way.
+            ? SenseSessionTabFrame(
+                controller: tabController,
+                onWindowClose: handleWindowCloseButton,
+                child: pageView)
             : pageView,
         labelGetter: DesktopTab.tablabelGetter,
         tabBuilder: (key, icon, label, themeConf) => Obx(() {

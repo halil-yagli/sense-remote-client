@@ -251,7 +251,8 @@ class _SenseSessionLayersState extends State<SenseSessionLayers> {
           shrinkTo: widget.shrinkTo ?? to);
     } else if (_c.infoOpen) {
       // Sürüm 10 (#110): the card opened from the logo area while the link is good. It closes
-      // once (no dot): its own flight ([SenseOneShotFlight]).
+      // once (no dot): its own flight ([SenseOneShotFlight]). Sürüm 14 (#186): in the middle,
+      // over a blurred screen.
       layerKey = 'info';
       layer = (t, s, to) => SenseLinkInfoLayer(
           view: link,
@@ -259,7 +260,6 @@ class _SenseSessionLayersState extends State<SenseSessionLayers> {
           serverName: _c.serverName,
           frame: SenseFrameCap.of(widget.id).value,
           onClose: _c.closeInfo,
-          anchor: Offset(SenseQuickCardLook.left, widget.stripTop + SenseQuickCardLook.below),
           appear: t);
     }
     final build = layer;

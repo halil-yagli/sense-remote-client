@@ -44,10 +44,17 @@ abstract final class SenseLayerStrings {
   static const String pathUnknown = 'Bağlantı türü ölçülüyor';
   static const String closeCard = 'Kapat';
 
-  /// Sürüm 12 (FO-A12): the line under the computer name while the transport is lost
-  /// (prototype `netRender`: at least "1. deneme").
+  // Sürüm 14 (#186): rows and hint of the connection card (prototype `.p14lov`).
+  static const String rowPath = 'Yol';
+  static const String rowPathDirect = 'Doğrudan';
+  static const String rowPathRelay = 'Aktarma';
+  static const String rowServer = 'Sunucu';
+  static const String reopenHint = 'Kapatılan uyarılar logodaki noktaya basınca geri gelir.';
+
+  /// Sürüm 12 (FO-A12): the line under the computer name while the transport is lost.
+  /// Sürüm 14 (E9): the real number of attempts — none yet (0) says no number, as the card.
   static String barReconnecting(int attempt) =>
-      'Kesildi · Yeniden bağlanılıyor (${attempt < 1 ? 1 : attempt}. deneme)';
+      attempt < 1 ? 'Kesildi · Yeniden bağlanılıyor…' : 'Kesildi · Yeniden bağlanılıyor ($attempt. deneme)';
 
   /// Small word in the top bar while values shake but the layer is not up.
   static const String wavy = 'Dalgalı';

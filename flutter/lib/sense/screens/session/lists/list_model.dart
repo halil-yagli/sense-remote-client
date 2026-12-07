@@ -64,10 +64,16 @@ class SenseActionEntry extends SenseListEntry {
     this.confirmLabel,
     this.confirmPrimary = false,
     this.toast,
+    this.toastAfterTap,
   });
 
   /// Null = not available right now (faded).
   final VoidCallback? onTap;
+
+  /// Sürüm 14 (7a, K188): an action that can come back without doing anything says what really
+  /// happened: when set, it runs instead of [onTap] and its answer is the toast (no "yapıldı"
+  /// when nothing was done).
+  final Future<String> Function()? toastAfterTap;
 
   @override
   bool get disabled => onTap == null;
