@@ -271,15 +271,11 @@ fn execute(path: PathBuf, args: Vec<String>, _ui: bool) {
     }
 }
 
-// Sense Remote: our setup file is `SenseRemote-Kurulum-<n>.exe` (browsers may add " (1)");
-// it opens the setup screen like RustDesk's `*install.exe`. Only the file name counts.
-fn is_click_setup(arg_exe: &str) -> bool {
-    let name = Path::new(&arg_exe.replace('\\', "/"))
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default()
-        .to_lowercase();
-    name.ends_with("install.exe") || (name.ends_with(".exe") && name.contains("-kurulum"))
+// Sense Remote (Sürüm 14, #190 K1): the downloaded file always opens the setup screen when it is
+// started without arguments, whatever it is called (renamed, " (1)" from the browser, ...).
+// There is no portable / quick-support run: an uninstalled computer takes no connection.
+fn opens_setup(args: &[String]) -> bool {
+    args.is_empty()
 }
 
 fn main() -> Result<(), String> {
@@ -294,11 +290,8 @@ fn main() -> Result<(), String> {
         }
         i += 1;
     }
-    let click_setup = args.is_empty() && is_click_setup(&arg_exe);
-    #[cfg(windows)]
-    let quick_support = args.is_empty() && win::is_quick_support_exe(&arg_exe);
-    #[cfg(not(windows))]
-    let quick_support = false;
+    let click_setup = opens_setup(&args);
+    let _ = &arg_exe;
 
     #[cfg(windows)]
     if args.first().is_some_and(|arg| arg == "--update") {
@@ -318,8 +311,6 @@ fn main() -> Result<(), String> {
     ) {
         if click_setup {
             args = vec!["--install".to_owned()];
-        } else if quick_support {
-            args = vec!["--quick_support".to_owned()];
         }
         execute(exe, args, ui);
     }
@@ -381,13 +372,6 @@ mod win {
         let _allow_err = std::fs::copy(src, &format!("{}\\{}", dir.to_string_lossy(), tgt));
     }
 
-    /// Check if the executable is a Quick Support version.
-    /// Note: This function must be kept in sync with `src/core_main.rs`.
-    #[inline]
-    pub(super) fn is_quick_support_exe(exe: &str) -> bool {
-        let exe = exe.to_lowercase();
-        exe.contains("-qs-") || exe.contains("-qs.exe") || exe.contains("_qs.exe")
-    }
 }
 
 #[cfg(test)]
@@ -395,14 +379,12 @@ mod meta_tests {
     use super::*;
 
     #[test]
-    fn sense_setup_file_names_open_the_setup_screen() {
-        assert!(is_click_setup("SenseRemote-Kurulum-1.exe"));
-        assert!(is_click_setup(r"C:\Users\a\Downloads\SenseRemote-Kurulum-12 (1).exe"));
-        assert!(is_click_setup("senseremote-kurulum-1.EXE"));
-        assert!(is_click_setup("rustdesk-install.exe"));
-        assert!(!is_click_setup("SenseRemote.exe"));
-        assert!(!is_click_setup(r"C:\x-kurulum\SenseRemote.exe"));
-        assert!(!is_click_setup("SenseRemote-Kurulum-1.exe.txt"));
+    fn setup_does_not_depend_on_the_file_name() {
+        // Sürüm 14 (#190 K1): before, a renamed file (e.g. "SenseRemote.exe") ran as a portable
+        // app; now every argument-less start opens the setup screen.
+        assert!(opens_setup(&[]));
+        assert!(!opens_setup(&["--silent-install".to_owned()]));
+        assert!(!opens_setup(&["--update".to_owned()]));
     }
 
     #[test]

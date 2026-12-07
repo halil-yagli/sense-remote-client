@@ -33,6 +33,29 @@ use std::sync::Mutex;
 const OIDC_OP: &str = "Google";
 const ENROLL_PATH: &str = "/api/sense/enroll";
 const PROJECTS_PATH: &str = "/api/device-group/accessible";
+/// Sense Remote (Sürüm 14, PA-0 `enroll-precheck.ts`): may this person install this computer.
+const PRECHECK_PATH: &str = "/api/enroll/precheck";
+/// Panel codes of `POST /api/enroll/precheck` (contract `EnrollPrecheckCode`).
+const PRECHECK_ERRORS: [&str; 10] = [
+    "token_invalid",
+    "install_scope",
+    "device_mismatch",
+    "permission_denied",
+    "device_closed",
+    "domain_denied",
+    "uuid_mismatch",
+    "validation",
+    "rate_limited",
+    "retry",
+];
+
+/// Sense Remote (Sürüm 14, #190 K2 K206): the company e-mail domain, the panel's
+/// `SR_ALLOWED_DOMAIN` (and the wizard's `kSenseCompanyDomain`). Build variable
+/// `SENSE_COMPANY_DOMAIN`; not secret.
+pub const COMPANY_DOMAIN: &str = match option_env!("SENSE_COMPANY_DOMAIN") {
+    Some(domain) if !domain.is_empty() => domain,
+    _ => "sensedepartment.com",
+};
 const PROJECTS_PAGE_SIZE: usize = 100;
 const PROJECTS_MAX_PAGES: usize = 10;
 /// Panel error codes (contract `EnrollErrorCode`); the wizard translates them.
@@ -89,6 +112,40 @@ pub fn login_cancel() {
 
 pub fn is_signed_in() -> bool {
     OidcSession::sense_access_token().is_some()
+}
+
+/// Sense Remote (Sürüm 14, #190 K206): an e-mail of the company domain (`ad@<COMPANY_DOMAIN>`, any
+/// case). The panel already refuses other accounts; this is the second layer in Rust.
+pub fn is_company_email(email: &str, domain: &str) -> bool {
+    let email = email.trim().to_lowercase();
+    let domain = domain.trim().trim_start_matches('@').to_lowercase();
+    match email.rsplit_once('@') {
+        Some((local, host)) => !local.is_empty() && !domain.is_empty() && host == domain,
+        None => false,
+    }
+}
+
+/// The signed-in setup account is a company account: `Err("not-signed-in")` without a sign-in,
+/// `Err("domain_denied")` for another domain. The panel puts the e-mail in `name`; `email` wins
+/// when present.
+pub fn company_sign_in() -> Result<(), &'static str> {
+    if !is_signed_in() {
+        return Err("not-signed-in");
+    }
+    let Some(user) = OidcSession::sense_user() else {
+        return Err("not-signed-in");
+    };
+    let email = user
+        .email
+        .clone()
+        .filter(|e| !e.trim().is_empty())
+        .unwrap_or(user.name.clone());
+    if is_company_email(&email, COMPANY_DOMAIN) {
+        Ok(())
+    } else {
+        log::warn!("Sense Remote: setup sign-in is not a company account, install refused");
+        Err("domain_denied")
+    }
 }
 
 /// JSON for the wizard: `{"state": "requesting" | "waiting" | "done" | "failed", ...}`.
@@ -204,6 +261,131 @@ pub fn projects() -> String {
         }
     }
     json!({ "ok": true, "projects": all }).to_string()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Precheck (Sürüm 14, #190 K5 B3): the panel says whether this person may install this computer
+// BEFORE anything is installed. Same decision as the registration (`enrollGate` on the panel).
+// ---------------------------------------------------------------------------------------------
+
+/// Body of `POST /api/enroll/precheck` (contract `EnrollPrecheckBody`).
+fn precheck_body(role: SenseRole, id: &str, uuid: &str) -> Value {
+    json!({ "rustdesk_id": id, "uuid": uuid, "role": role.as_str() })
+}
+
+/// Panel answer -> the wizard's JSON: `{"ok": true, "projects": [{id, name, locations: [{id,
+/// name}]}], "existing": bool}` (the shape of `projects`) or `{"ok": false, "code": "<code>"}`.
+/// Anything unexpected is `retry` (the panel never answers 5xx on purpose).
+fn parse_precheck_answer(status: u16, body: &str) -> Value {
+    let refused = |code: &str| json!({ "ok": false, "code": code });
+    let value: Option<Value> = serde_json::from_str(body).ok();
+    if status == 200 {
+        let Some(value) = value.filter(|v| v.get("ok") == Some(&Value::Bool(true))) else {
+            return refused("retry");
+        };
+        let projects: Vec<Project> = value
+            .get("projects")
+            .and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(precheck_project).collect())
+            .unwrap_or_default();
+        let existing = value.get("existing").and_then(Value::as_bool).unwrap_or(false);
+        return json!({ "ok": true, "projects": projects, "existing": existing });
+    }
+    let code = value
+        .as_ref()
+        .and_then(|v| v.get("code"))
+        .and_then(Value::as_str)
+        .and_then(|code| PRECHECK_ERRORS.iter().find(|known| **known == code))
+        .copied();
+    refused(code.unwrap_or(match status {
+        401 => "token_invalid",
+        429 => "rate_limited",
+        _ => "retry",
+    }))
+}
+
+/// One `EnrollPrecheckProject` in the shape of `projects` (invalid ids and names are skipped).
+fn precheck_project(item: &Value) -> Option<Project> {
+    let id = item.get("project_id")?.as_str()?;
+    let name = item.get("name")?.as_str()?.trim();
+    let locations = item
+        .get("locations")
+        .and_then(Value::as_array)
+        .map(|locs| {
+            locs.iter()
+                .filter_map(|loc| {
+                    let id = loc.get("location_id")?.as_str()?;
+                    let name = loc.get("name")?.as_str()?.trim();
+                    (is_location_id(id) && is_shown_name(name)).then(|| Location {
+                        id: id.to_owned(),
+                        name: name.to_owned(),
+                    })
+                })
+                .take(MAX_LOCATIONS_PER_PROJECT)
+                .collect()
+        })
+        .unwrap_or_default();
+    (is_project_id(id) && is_shown_name(name)).then(|| Project {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        locations,
+    })
+}
+
+/// `main_sense_enroll_precheck`: asks the panel with the setup sign-in (the token never goes to
+/// Dart) whether this computer may be installed with `role` (`host` | `controller` | `both`;
+/// the panel takes `ctrl` too). JSON as `parse_precheck_answer`; `network` when the panel was
+/// not reached, `not-signed-in` / `domain_denied` / `invalid-role` from this computer.
+pub fn precheck(role: &str) -> String {
+    let refused = |code: &str| json!({ "ok": false, "code": code }).to_string();
+    let role = match role.trim() {
+        "ctrl" => Some(SenseRole::Controller),
+        other => SenseRole::parse(other),
+    };
+    let Some(role) = role else {
+        return refused("invalid-role");
+    };
+    if let Err(code) = company_sign_in() {
+        return refused(code);
+    }
+    let Some(token) = OidcSession::sense_access_token() else {
+        return refused("not-signed-in");
+    };
+    // Same pair the installer stores and the registration sends (`sense::install`, `enroll`).
+    let body = precheck_body(role, &Config::get_id(), &crate::ui_interface::get_uuid());
+    let url = format!("{}{PRECHECK_PATH}", super::api_server());
+    let header = format!("Authorization: Bearer {token}");
+    match post_json(url, body.to_string(), header) {
+        Ok((status, answer)) => {
+            let result = parse_precheck_answer(status, &answer);
+            if result.get("ok") != Some(&Value::Bool(true)) {
+                log::warn!(
+                    "Sense Remote: install precheck refused: {} (HTTP {status})",
+                    result.get("code").and_then(Value::as_str).unwrap_or("")
+                );
+            }
+            result.to_string()
+        }
+        Err(err) => {
+            log::warn!("Sense Remote: install precheck failed: {err}");
+            refused("network")
+        }
+    }
+}
+
+/// Sense Remote (Sürüm 14, #190 K5): `sense::install` runs only after the panel said yes, also if
+/// a wizard did not ask first. `Err(code)` = the code the wizard shows; nothing is installed.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub fn precheck_allows(role: &str) -> Result<(), String> {
+    let answer: Value = serde_json::from_str(&precheck(role)).unwrap_or(Value::Null);
+    if answer.get("ok") == Some(&Value::Bool(true)) {
+        return Ok(());
+    }
+    Err(answer
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap_or("retry")
+        .to_owned())
 }
 
 /// `http_request_sync` answers `{"status_code", "headers", "body"}`.
@@ -583,6 +765,91 @@ pub fn finish() {
 mod tests {
     use super::*;
     use crate::hbbs_http::account::{AuthBody, UserInfo, UserPayload, UserStatus};
+
+    #[test]
+    fn only_company_emails_pass_the_rust_gate() {
+        // #190 K206: Gmail and look-alike domains are refused in Rust too.
+        let d = "sensedepartment.com";
+        assert!(is_company_email("ad.soyad@sensedepartment.com", d));
+        assert!(is_company_email(" Ad.Soyad@SenseDepartment.COM ", d));
+        assert!(is_company_email("ad@sensedepartment.com", "@sensedepartment.com"));
+        for bad in [
+            "someone@gmail.com",
+            "ad@sensedepartment.com.evil.test",
+            "ad@evilsensedepartment.com",
+            "ad@sub.sensedepartment.com",
+            "@sensedepartment.com",
+            "sensedepartment.com",
+            "",
+        ] {
+            assert!(!is_company_email(bad, d), "{bad}");
+        }
+        assert!(!is_company_email("ad@sensedepartment.com", ""));
+        if option_env!("SENSE_COMPANY_DOMAIN").unwrap_or_default().is_empty() {
+            assert_eq!(COMPANY_DOMAIN, "sensedepartment.com");
+        }
+    }
+
+    #[test]
+    fn precheck_body_matches_the_contract() {
+        let body = precheck_body(SenseRole::Both, "123456789", "dXVpZA");
+        assert_eq!(
+            body,
+            json!({"rustdesk_id": "123456789", "uuid": "dXVpZA", "role": "both"})
+        );
+        assert_eq!(body.as_object().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn precheck_answers() {
+        let ok = json!({
+            "ok": true,
+            "existing": true,
+            "projects": [
+                {"project_id": "prj_abc", "name": "Proje", "locations": [
+                    {"location_id": "loc_1", "name": "Salon"},
+                    {"location_id": "bad", "name": "x"}
+                ]},
+                {"project_id": "nope", "name": "Gizli"}
+            ]
+        });
+        let v = parse_precheck_answer(200, &ok.to_string());
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["existing"], true);
+        let projects = v["projects"].as_array().unwrap();
+        assert!(projects.iter().all(|p| p["id"] != "nope"));
+        for code in [
+            "permission_denied",
+            "device_closed",
+            "domain_denied",
+            "uuid_mismatch",
+            "install_scope",
+        ] {
+            let body = json!({"ok": false, "code": code}).to_string();
+            assert_eq!(
+                parse_precheck_answer(403, &body),
+                json!({"ok": false, "code": code})
+            );
+        }
+        // Unknown code, odd bodies, missing endpoint: retry; 401 / 429 by status.
+        assert_eq!(parse_precheck_answer(403, r#"{"ok":false,"code":"x"}"#)["code"], "retry");
+        assert_eq!(parse_precheck_answer(404, "Not Found")["code"], "retry");
+        assert_eq!(parse_precheck_answer(200, "{}")["code"], "retry");
+        assert_eq!(parse_precheck_answer(200, r#"{"ok":false}"#)["code"], "retry");
+        assert_eq!(parse_precheck_answer(401, "")["code"], "token_invalid");
+        assert_eq!(parse_precheck_answer(429, "")["code"], "rate_limited");
+    }
+
+    #[test]
+    fn precheck_needs_a_valid_role_and_a_sign_in() {
+        let v: Value = serde_json::from_str(&precheck("admin")).unwrap();
+        assert_eq!(v, json!({"ok": false, "code": "invalid-role"}));
+        // No sign-in in the test process: refused before any request.
+        OidcSession::sense_forget_auth();
+        let v: Value = serde_json::from_str(&precheck("host")).unwrap();
+        assert_eq!(v, json!({"ok": false, "code": "not-signed-in"}));
+        assert_eq!(precheck_allows("ctrl"), Err("not-signed-in".to_owned()));
+    }
 
     const API: &str = "https://remote.snsdpt.com";
 

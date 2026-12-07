@@ -10,7 +10,9 @@
 //! the whitelist, before the password, so a busy Host does not spend a password try), and again
 //! at authorization while [`ADMISSION`] is held, so two logins racing past the first check
 //! cannot both get in. This is an operational rule, not an access control: every connection
-//! still has to pass the password; the peer id it is keyed on is the one the peer reports.
+//! still has to pass the password. The peer id it is keyed on is the one the peer reports; since
+//! Sürüm 14 (G4) a Host only gets this far with a Controller whose panel-signed grants were
+//! issued for that id (`sense::actor`, checked by `conn_policy::host_admits` before this).
 
 /// Login error sent to a second Controller. The app maps it to its "Meşgul" text.
 pub const BUSY: &str = "sense_busy";
