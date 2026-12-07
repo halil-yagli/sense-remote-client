@@ -73,6 +73,8 @@ SensePrecheckAction sensePrecheckAction(String code) {
     case 'token_invalid':
     case 'install_scope':
     case 'device_mismatch':
+    // GUV-Ç (this computer, before the panel): no setup sign-in.
+    case 'not-signed-in':
       return SensePrecheckAction.relogin;
     case 'rate_limited':
       return SensePrecheckAction.wait;
@@ -81,6 +83,8 @@ SensePrecheckAction sensePrecheckAction(String code) {
     case 'permission_denied':
     case 'device_closed':
     case 'uuid_mismatch':
+    // GUV-Ç: the wizard sent a role the core does not know (a bug; retrying will not help).
+    case 'invalid-role':
       return SensePrecheckAction.stop;
     default:
       // network, retry, validation, not_ready, anything new: try again; never install.

@@ -86,8 +86,14 @@ void main() {
           SenseUnconfiguredReason.noRole);
       expect(f(SenseHomeRole.host, '{"unconfigured":true,"reason":"role_unreadable"}'),
           SenseUnconfiguredReason.unreadable);
+      // GUV-Ç sends no "role_invalid"; any other reason is locked as unreadable.
       expect(f(SenseHomeRole.controller, '{"unconfigured":true,"reason":"role_invalid"}'),
-          SenseUnconfiguredReason.invalid);
+          SenseUnconfiguredReason.unreadable);
+      // GUV-Ç shape with the role; a waiting computer is not locked.
+      expect(f(SenseHomeRole.host, '{"unconfigured":true,"reason":"no_role","role":""}'),
+          SenseUnconfiguredReason.noRole);
+      expect(f(SenseHomeRole.host, '{"unconfigured":false,"reason":"no_envelope","role":"host"}'),
+          isNull);
       // Unknown reason: locked anyway.
       expect(f(SenseHomeRole.host, '{"unconfigured":true,"reason":"something_new"}'),
           SenseUnconfiguredReason.unreadable);

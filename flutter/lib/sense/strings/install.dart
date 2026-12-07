@@ -219,6 +219,13 @@ const Map<String, String> kSenseInstallTr = {
       'Panele ulaşılamadı. İnternet bağlantısını kontrol edip yeniden dene.',
   'precheck-not_ready':
       'Bu kurulum dosyası izin denetimini yapamıyor. Sense ekibine bildir.',
+  'precheck-not-signed-in': 'Kurulum için Sense hesabınla giriş yapılmamış. Sense hesabınla yeniden gir.',
+  'precheck-domain_denied':
+      'Kurulumu yalnız @sensedepartment.com uzantılı Sense hesaplarıyla yapabilirsin.',
+  'precheck-invalid-role':
+      'Seçilen rol bu kurulum dosyasında tanınmadı. Sense ekibine bildir.',
+  'precheck-validation': 'Panel bu bilgisayarın bilgilerini kabul etmedi. Yeniden dene; sorun sürerse Sense ekibine bildir.',
+  'precheck-retry': 'Panel şu anda yanıt veremedi. Yeniden dene.',
   'precheck-other': 'Panel şu anda yanıt veremedi. Yeniden dene.',
 
   // ---- "Bu bilgisayar kurulmamış" (K8, Sürüm 14 #190; P14 "Kurulmamış ekranı") ----
@@ -236,6 +243,25 @@ const Map<String, String> kSenseInstallTr = {
   'unconf-closed': 'Gelen bağlantı kabul edilmez; “kimlikle bağlan” yoktur.',
   'unconf-start': 'Kurulumu başlat',
   'unconf-code': 'Hata kodu {code} · yalnızca kurulum sihirbazı açılabilir.',
+  // Sürüm 14 (GUV-Ç `unconfigured_state`, `unconfigured: false` with a reason): installed, but
+  // connections wait. Same status box as the "kurulmamış" card, other text.
+  'wait-no_envelope': 'Panel onayı bekleniyor',
+  'wait-no_envelope-hint':
+      'Bu bilgisayar kuruldu; panelden yetki gelene kadar gelen bağlantı kabul edilmez.',
+  'wait-envelope_unreadable': 'Panel onayı okunamadı',
+  'wait-envelope_unreadable-hint':
+      'Panelden gelen yetki okunamadı; panel yeniden gönderene kadar gelen bağlantı kabul edilmez.',
+  'wait-signed_out': 'Oturum kapalı',
+  'wait-signed_out-hint': 'Bağlanmak için Sense hesabınla giriş yap.',
+  'wait-grants_expired': 'Yetkilerin yenilenemedi',
+  'wait-grants_expired-hint':
+      'Panel yetkinin süresi doldu; panele ulaşılınca kendiliğinden yenilenir. Bu sırada bağlantı açılamaz.',
+  'wait-grants_invalid': 'Yetkiler okunamadı',
+  'wait-grants_invalid-hint': 'Panel yetkin okunamadı. Çıkış yapıp Sense hesabınla yeniden gir.',
+  'wait-no_permission': 'Bağlanma yetkin yok',
+  'wait-no_permission-hint': 'Panelde bağlanma yetkin açık değil. Yöneticinden iste.',
+  'wait-other': 'Bağlantı şu an kapalı',
+  'wait-other-hint': 'Bu bilgisayar bir panel adımını bekliyor (kod {code}).',
 
   // ---- macOS (K1, K6) ----
   'apps-title-a': 'Uygulamalar',

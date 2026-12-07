@@ -75,6 +75,49 @@ abstract final class SenseConnectStrings {
   static const String deniedBody = 'Karşı taraf bağlantıyı reddetti.';
   static const String noPermissionTitle = 'Yetkin yok';
   static const String noPermissionBody = 'Bu bilgisayara bu türde bağlanma yetkin yok. Panelden yetki iste.';
+  // Sürüm 14 (GUV-Ç K-1, G2): `sense_refused {"neden": …}`. [local] = this Controller's own gate.
+  static (String, String) refused(String code, {required bool local, required String name}) {
+    if (local) {
+      switch (code) {
+        case 'signed_out':
+          return ('Giriş gerekiyor', 'Bağlanmak için önce Sense hesabınla giriş yap.');
+        case 'grants_expired':
+          return ('Yetkilerin yenilenemedi',
+              'Panel yetkinin süresi doldu ve yenilenemedi. İnternet bağlantını kontrol edip yeniden dene.');
+        case 'grants_invalid':
+          return ('Yetkiler okunamadı', 'Panel yetkin okunamadı. Çıkış yapıp Sense hesabınla yeniden gir.');
+        case 'no_permission':
+          return ('Bağlanma yetkin yok', 'Panelde bağlanma yetkin açık değil. Yöneticinden iste.');
+        case 'not_controller':
+          return ('Bu bilgisayar bağlanamaz', 'Bu bilgisayar yalnız gelen bağlantı için kurulmuş.');
+        case 'no_role':
+        case 'role_unreadable':
+          return ('Bu bilgisayar kurulmamış', 'Bağlanmak için önce Sense Remote kurulumunu tamamla.');
+      }
+      return ('Bağlantı açılamadı', 'Bu bilgisayarın güvenlik kuralı bağlantıyı açmadı.');
+    }
+    switch (code) {
+      case 'no_role':
+      case 'role_unreadable':
+        return ('Uzak bilgisayar kurulmamış', '$name Sense Remote ile kurulmamış; bağlantı kabul etmiyor.');
+      case 'not_host':
+        return ('Bağlantı almıyor', '$name yalnız giden bağlantı için kurulmuş.');
+      case 'no_envelope':
+        return ('Panel onayı bekleniyor', '$name panelden henüz yetki almadı; o gelene kadar bağlantı kabul etmez.');
+      case 'envelope_unreadable':
+        return ('Panel onayı okunamadı', '$name panel yetkisini okuyamadı. Biraz sonra yeniden dene.');
+      case 'actor_missing':
+        return ('Kimliğin doğrulanamadı',
+            'Bağlantı isteğinde panel yetkin yoktu. Uygulamayı güncelleyip Sense hesabınla yeniden gir.');
+      case 'actor_invalid':
+        return ('Kimliğin doğrulanamadı', 'Panel yetkin geçersiz ya da süresi dolmuş. Sense hesabınla yeniden gir.');
+      case 'actor_no_connect':
+        return ('Bağlanma yetkin yok', 'Panelde bu bilgisayara bağlanma yetkin açık değil. Yöneticinden iste.');
+    }
+    return ('Bağlantı reddedildi', '$name bağlantıyı güvenlik kuralı nedeniyle reddetti.');
+  }
+
+  static String refusedCode(String code) => 'Kod: $code';
   static const String timeoutTitle = 'Zaman aşımı';
   static String timeoutBody(String name) => '$name zamanında yanıt vermedi.';
   static const String networkTitle = 'Ağ hatası';

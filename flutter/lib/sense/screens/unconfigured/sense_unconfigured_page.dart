@@ -38,12 +38,13 @@ enum SenseUnconfiguredReason {
   final String textKey;
 }
 
-/// Pure: the reason from `main_sense_unconfigured_state` (GUV-Ç, Rust):
-/// `{"unconfigured": true, "reason": "no_role" | "role_unreadable" | "role_invalid"}`.
-/// `{"unconfigured": false}`, the placeholder `{"error": "not_ready"}` and anything that does
+/// Pure: the reason from `main_sense_unconfigured_state` (GUV-Ç, Rust, `conn_policy`):
+/// `{"unconfigured": true, "reason": "no_role" | "role_unreadable", "role": ""}`.
+/// `{"unconfigured": false, …}`, the placeholder `{"error": "not_ready"}` and anything that does
 /// not parse give `null` (the Dart role reading decides, see [senseUnconfiguredReasonFor]).
-/// `unconfigured: true` with an unknown reason is locked as [SenseUnconfiguredReason.unreadable]
-/// (fail closed).
+/// `unconfigured: true` with any other reason (also `role_invalid`, which the core does not send)
+/// is locked as [SenseUnconfiguredReason.unreadable] (fail closed). [SenseUnconfiguredReason.invalid]
+/// stays for the prototype's "Bozuk" until the core tells a broken record apart.
 SenseUnconfiguredReason? senseUnconfiguredFromJson(String json) {
   Object? value;
   try {
@@ -55,8 +56,6 @@ SenseUnconfiguredReason? senseUnconfiguredFromJson(String json) {
   switch (value['reason']) {
     case 'no_role':
       return SenseUnconfiguredReason.noRole;
-    case 'role_invalid':
-      return SenseUnconfiguredReason.invalid;
     default:
       return SenseUnconfiguredReason.unreadable;
   }
