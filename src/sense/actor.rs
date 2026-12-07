@@ -100,7 +100,9 @@ pub fn verify_proof(
     }
     let envelope: Value =
         serde_json::from_str(proof).map_err(|_| Refusal::Invalid(Reason::Malformed))?;
-    let (duuid, email) = claimed(&envelope).ok_or(Refusal::Invalid(Reason::Malformed))?;
+    // A payload that can not be read is still given to `verify`, so a forged one is reported as
+    // a bad signature (checked first) rather than malformed.
+    let (duuid, email) = claimed(&envelope).unwrap_or_default();
     let checked = grants::verify(
         &envelope,
         keys,

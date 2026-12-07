@@ -164,7 +164,12 @@ pub fn session_add_sync(
 ) -> SyncReturn<String> {
     // Sense Remote (Sürüm 14, K-1): only a Controller signed in to the panel, with `connect` in
     // its signed grants, opens a session (no "connect without an account" left).
-    if let Err(code) = crate::sense::conn_policy::controller_admits_now() {
+    // (Unit tests of RustDesk's session code run without a role; the gate itself is tested in
+    // `conn_policy`, and that this call stays here by its source check.)
+    if let Err(code) = (!cfg!(test))
+        .then(crate::sense::conn_policy::controller_admits_now)
+        .unwrap_or(Ok(()))
+    {
         if is_terminal {
             std::env::remove_var("IS_TERMINAL_ADMIN");
         }
@@ -3825,9 +3830,14 @@ mod sense_s14_placeholder_tests {
         ] {
             assert_eq!(code, "not_ready");
         }
+        // GUV-Ç (Sürüm 14) filled these two: no role in the test process = closed.
+        let state: serde_json::Value =
+            serde_json::from_str(&main_sense_unconfigured_state()).unwrap();
+        assert_eq!(state["unconfigured"], true);
+        let precheck: serde_json::Value =
+            serde_json::from_str(&main_sense_enroll_precheck("host".to_owned())).unwrap();
+        assert_eq!(precheck["ok"], false);
         for json in [
-            main_sense_unconfigured_state(),
-            main_sense_enroll_precheck("host".to_owned()),
             main_sense_cameras(),
             session_sense_cam_state(sid).0,
             cm_sense_cam_state(1).0,

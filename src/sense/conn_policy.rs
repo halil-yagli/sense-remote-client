@@ -581,7 +581,7 @@ mod tests {
         let client = include_str!("../client.rs");
         assert!(client.contains("lr.sense_actor = crate::sense::actor::login_proof();"));
         let ffi = include_str!("../flutter_ffi.rs");
-        assert!(ffi.contains("crate::sense::conn_policy::controller_admits_now()"));
+        assert!(ffi.contains(".then(crate::sense::conn_policy::controller_admits_now)"));
         assert!(ffi.contains("crate::sense::conn_policy::unconfigured_state_now()"));
         assert!(ffi.contains("crate::sense::enroll::precheck(&role)"));
     }
