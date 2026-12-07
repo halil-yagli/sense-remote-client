@@ -26,11 +26,16 @@ import '../../sense/screens/session/layers/connect_cards.dart'
     show SenseConnectCards, SenseConnectKind;
 import '../../sense/screens/session/layers/data/session_bridge.dart'
     show SenseFfiConnectHost;
+import '../../sense/screens/shared/side_records.dart' show SenseSideRecords;
 
 import 'package:flutter_hbb/native/custom_cursor.dart'
     if (dart.library.html) 'package:flutter_hbb/web/custom_cursor.dart';
 
 final SimpleWrapper<bool> _firstEnterImage = SimpleWrapper(false);
+
+// Sense Remote (Sürüm 14, KG, D13-3): FFI record and shared state of the camera pages, owned by
+// the page's own session (a quick close and open of the same computer).
+final SenseSideRecords<FFI> _senseCameraRecords = SenseSideRecords<FFI>();
 
 // Used to skip session close if "move to new window" is clicked.
 final Map<String, bool> closeSessionOnDispose = {};
@@ -109,7 +114,9 @@ class _ViewCameraPageState extends State<ViewCameraPage>
   void initState() {
     super.initState();
     _ffi = FFI(widget.sessionId);
-    Get.put<FFI>(_ffi, tag: widget.id);
+    // Sense Remote (Sürüm 14, KG, D13-3): a new page's FFI replaces an old page's record
+    // (`Get.put` alone keeps the old one).
+    _senseCameraRecords.enter(widget.id, _ffi);
     _ffi.imageModel.addCallbackOnFirstImage((String peerId) {
       showKBLayoutTypeChooserIfNeeded(
           _ffi.ffiModel.pi.platform, _ffi.dialogManager);
@@ -231,6 +238,7 @@ class _ViewCameraPageState extends State<ViewCameraPage>
     // Sense Remote (Sürüm 13, B-1): the card goes first, and only this page's own: the clean-up
     // below awaits, and a new camera window of the same computer may be up by then.
     SenseConnectCards.remove(widget.id, session: _ffi);
+    _senseCameraRecords.unmount(widget.id);
     final closeSession = closeSessionOnDispose.remove(widget.id) ?? true;
 
     // https://github.com/flutter/flutter/issues/64935
@@ -254,8 +262,9 @@ class _ViewCameraPageState extends State<ViewCameraPage>
           overlays: SystemUiOverlay.values);
     }
     WakelockManager.disable(_uniqueKey);
-    await Get.delete<FFI>(tag: widget.id);
-    removeSharedStates(widget.id);
+    // Sense Remote (Sürüm 14, KG, D13-3): only this page's own record; a newer camera page of
+    // the same computer keeps its FFI record and shared state (this runs after the awaits).
+    if (_senseCameraRecords.release(widget.id, _ffi)) removeSharedStates(widget.id);
   }
 
   Widget emptyOverlay() => BlockableOverlay(

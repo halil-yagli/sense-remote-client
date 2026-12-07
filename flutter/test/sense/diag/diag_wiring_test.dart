@@ -4,6 +4,7 @@ import 'package:flutter_hbb/sense/components/popup_host.dart';
 import 'package:flutter_hbb/sense/components/toggle.dart';
 import 'package:flutter_hbb/sense/diag_log.dart';
 import 'package:flutter_hbb/sense/screens/camera/sense_camera_bar.dart';
+import 'package:flutter_hbb/sense/screens/camera/sense_camera_controls.dart';
 import 'package:flutter_hbb/sense/screens/session/lists/list_model.dart';
 import 'package:flutter_hbb/sense/screens/session/lists/session_list.dart';
 import 'package:flutter_hbb/sense/tokens/sense_tokens.dart';
@@ -108,17 +109,19 @@ void main() {
       home: Scaffold(
         backgroundColor: SenseColors.bg,
         body: Column(children: [
-          SenseCameraBar(
+          // Sürüm 14 (KG, O22): the choice sits in the bar under the picture.
+          SenseCameraControls(
             state: const SenseCameraBarState(name: 'PC', ready: true, cameras: 2, relay: false),
             onPick: (_) {},
-            onEnd: () {},
+            onTake: () {},
+            onBack: () {},
           ),
         ]),
       ),
     ));
-    final bar = tester.getSize(find.byKey(const ValueKey('sense-camera-bar')));
+    final bar = tester.getSize(find.byKey(const ValueKey('sense-camera-controls')));
     final choice = tester.getSize(find.byKey(const ValueKey('sense-camera-choice')));
-    final end = tester.getSize(find.byKey(const ValueKey('sense-camera-end')));
+    final end = tester.getSize(find.byKey(const ValueKey('sense-camera-back')));
     expect(choice.height, lessThan(bar.height - 8));
     expect((choice.height - end.height).abs(), lessThan(8));
   });

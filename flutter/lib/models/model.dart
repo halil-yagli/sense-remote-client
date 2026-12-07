@@ -2672,8 +2672,10 @@ class CanvasModel with ChangeNotifier {
   static double get topToEdge => isDesktop
       ? tabBarHeight + windowBorderWidth + kDragToResizeAreaPadding.top
       : 0;
-  static double get bottomToEdge =>
-      isDesktop ? windowBorderWidth + kDragToResizeAreaPadding.bottom : 0;
+  static double get bottomToEdge => isDesktop
+      // Sense Remote (Sürüm 14, KG, O22): + the bar under the camera picture (0 elsewhere).
+      ? windowBorderWidth + kDragToResizeAreaPadding.bottom + stateGlobal.senseBottomBarHeight.value
+      : 0;
 
   Size getSize() {
     final mediaData = MediaQueryData.fromView(ui.window);
