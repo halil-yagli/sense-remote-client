@@ -133,9 +133,11 @@ fn removable_app_dir(dir: &std::path::Path, app_name: &str) -> Option<String> {
     let depth = text
         .get(3..)
         .map_or(0, |rest| rest.split('\\').filter(|part| !part.is_empty()).count());
-    let named = dir
-        .file_name()
-        .and_then(|name| name.to_str())
+    // Split on the Windows separator by hand: `Path::file_name` does not on the Linux test runner.
+    let named = text
+        .trim_end_matches('\\')
+        .rsplit('\\')
+        .next()
         .is_some_and(|name| name.eq_ignore_ascii_case(app_name));
     (absolute && clean && depth >= 3 && named && is_plain_app_name(app_name))
         .then(|| text.trim_end_matches('\\').to_owned())
