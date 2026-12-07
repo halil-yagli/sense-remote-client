@@ -83,12 +83,17 @@ class SenseCallStrip extends StatelessWidget {
         ],
         if (status != null) ...[
           const SizedBox(width: SenseCallStripSize.gap),
-          Text(
-            status,
-            key: const Key('sense-call-strip-status'),
-            style: SenseTextStyles.of(
-              size: SenseFontSize.hintSmall,
-              color: cam.shown ? SenseColors.dangerTextSoft : SenseColors.textMuted,
+          // Two pairs + time + Bitir leave little room in 240 px: the status shortens.
+          Flexible(
+            child: Text(
+              status,
+              key: const Key('sense-call-strip-status'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: SenseTextStyles.of(
+                size: SenseFontSize.hintSmall,
+                color: cam.shown ? SenseColors.dangerTextSoft : SenseColors.textMuted,
+              ),
             ),
           ),
         ],
