@@ -215,7 +215,7 @@ void main() {
       expect(const SenseCameraBarState(name: 'PC', ready: true, cameras: 1, width: 640, height: 480).sizeChip, '640×480');
     });
 
-    test('the core's problem wins over the camera list', () {
+    test("the core's problem wins over the camera list", () {
       expect(const SenseCameraBarState(name: 'PC', ready: true, cameras: 2, problem: SenseCameraProblem.denied).shownProblem,
           SenseCameraProblem.denied);
     });
