@@ -78,7 +78,7 @@ class SenseBarWindow {
 const double kSenseBarCentreGap = 40;
 
 /// Sürüm 14: the narrowest the logo + computer name area gets before the lists would shrink.
-const double kSenseBarBrandMinWidth = 150;
+const double kSenseBarBrandMinWidth = 120;
 
 /// How long a ghost mode note stays next to the button.
 const Duration kSenseGhostNoteHold = Duration(seconds: 5);
