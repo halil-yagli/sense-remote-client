@@ -15,6 +15,7 @@ import 'package:flutter_hbb/sense/screens/shared/chat/chat_controller.dart';
 import 'package:flutter_hbb/sense/screens/shared/chat/chat_entry.dart';
 import 'package:flutter_hbb/sense/strings/call.dart';
 import 'package:flutter_hbb/sense/tokens/sense_tokens.dart';
+import 'package:flutter_hbb/sense/screens/host_live/sense_cm_geometry.dart' show kSenseCmCallColumn;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
@@ -141,6 +142,16 @@ void main() {
       final s = b.firstSmall(false);
       expect(s.dx, l.dx + SenseSizes.callTileLargeWidth + SenseSizes.callTileGap);
       expect(s.dy, l.dy);
+    });
+
+    test('Y1: in the Host call column (256 px) "Sen" goes under the large tile and its strip', () {
+      const narrow = SenseTileBounds(area: Size(kSenseCmCallColumn, 600));
+      final l = narrow.firstLarge();
+      final s = narrow.firstSmall(false);
+      final block = senseTileBlock(large: true, mini: false);
+      expect(s.dx, l.dx);
+      expect(s.dy, greaterThanOrEqualTo(l.dy + block.height), reason: 'not hidden behind the large tile');
+      expect(s.dx + SenseCallTileSize.small.width, lessThanOrEqualTo(kSenseCmCallColumn));
     });
 
     test('never outside the area, never under the bar or the island', () {

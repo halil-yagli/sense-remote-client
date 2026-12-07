@@ -132,7 +132,8 @@ class SenseCameraControls extends StatelessWidget {
           const SizedBox(width: 10),
         ],
         Expanded(
-          child: Text(SenseCameraStrings.hint,
+          child: Text(
+              s.shownProblem == SenseCameraProblem.noAuth ? SenseCameraStrings.hintNoAuth : SenseCameraStrings.hint,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: SenseTextStyles.of(size: SenseFontSize.hint, color: SenseColors.textMuted)),
