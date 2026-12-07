@@ -1291,8 +1291,17 @@ impl Connection {
                     conn.sense_cam_tick();
                     // Sense Remote (Sürüm 14, GÖR-B2; G-E1): the panel turned the camera
                     // permission off during "Kamerayı görüntüle": the connection ends.
-                    if conn.view_camera && conn.authorized && !conn.sense_cam_allowed() {
-                        conn.on_close("No permission of viewing camera", true).await;
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    if crate::sense::video_call::view_cam::view_camera_must_end(
+                        conn.view_camera,
+                        conn.authorized,
+                        conn.sense_cam_allowed(),
+                    ) {
+                        // PR #184 D-1: the reason first, so the Controller shows "yetki yok"
+                        // instead of reconnecting.
+                        let reason = crate::sense::video_call::view_cam::NO_VIEW_PERMISSION;
+                        conn.send_close_reason_no_retry(reason).await;
+                        conn.on_close(reason, true).await;
                         break;
                     }
                     // Sense Remote (O11): microphone level for the Host card during a call.

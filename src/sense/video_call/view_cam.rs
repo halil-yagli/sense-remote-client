@@ -48,6 +48,64 @@ pub fn error_text(e: &CamError) -> String {
     }
 }
 
+// ---- macOS permission (PR #184 O-2) ---------------------------------------------------------
+
+// Codes of `SenseCamMacAuth` (cam_mac.mm).
+const AUTH_MISSING_PLIST: i32 = -1;
+const AUTH_NOT_DETERMINED: i32 = 0;
+const AUTH_AUTHORIZED: i32 = 3;
+
+/// What opening a Mac camera does with the system permission.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum AuthStep {
+    Open,
+    /// Show the system question first (only the video call, where the person at the Mac acts).
+    Ask,
+    Refuse(CamError),
+}
+
+/// `ask = false` ("Kamerayı görüntüle"): a permission never asked is refused, never asked, so
+/// the other side can never make the Mac show its permission question.
+pub(crate) fn auth_step(status: i32, ask: bool) -> AuthStep {
+    match status {
+        AUTH_AUTHORIZED => AuthStep::Open,
+        AUTH_NOT_DETERMINED if ask => AuthStep::Ask,
+        AUTH_MISSING_PLIST => AuthStep::Refuse(CamError::Open(
+            "Info.plist has no NSCameraUsageDescription".to_owned(),
+        )),
+        _ => AuthStep::Refuse(CamError::Denied),
+    }
+}
+
+// ---- which cameras (PR #184 O-1) -------------------------------------------------------------
+
+// Kinds of `SenseCamKind` (cam_mac.mm).
+const KIND_BUILT_IN: i32 = 1;
+const KIND_EXTERNAL: i32 = 2;
+
+/// "Kamerayı görüntüle" offers the computer's cameras only: built-in first, then USB. Continuity
+/// Camera (a nearby iPhone, kind 3) and unknown kinds are left out (G-E1 "bilgisayarın
+/// kamerası"; a phone camera would be a team decision).
+pub(crate) fn for_view<T>(cams: Vec<T>, kind: impl Fn(&T) -> i32) -> Vec<T> {
+    let (mut built_in, external): (Vec<T>, Vec<T>) = cams
+        .into_iter()
+        .filter(|c| matches!(kind(c), KIND_BUILT_IN | KIND_EXTERNAL))
+        .partition(|c| kind(c) == KIND_BUILT_IN);
+    built_in.extend(external);
+    built_in
+}
+
+// ---- connection gate (PR #184 O-2) -----------------------------------------------------------
+
+/// A "Kamerayı görüntüle" connection whose panel camera permission is no longer an explicit
+/// "Y" ends (checked every second by the Host connection).
+pub fn view_camera_must_end(view_camera: bool, authorized: bool, allowed: bool) -> bool {
+    view_camera && authorized && !allowed
+}
+
+/// The close reason sent then; the Controller shows its "yetki yok" card for it.
+pub const NO_VIEW_PERMISSION: &str = "No permission of viewing camera";
+
 /// A camera that delivered nothing for this long is treated as gone (unplugged, taken over):
 /// the capture loop restarts and the viewer sees the state instead of a frozen picture.
 pub fn stalled(since_last_frame: Duration) -> bool {
@@ -111,7 +169,7 @@ mod mac {
     use std::time::Instant;
 
     pub fn list() -> Result<Vec<MacCamera>, String> {
-        Ok(cam_mac::list_raw()
+        Ok(for_view(cam_mac::list_raw(), |c| c.kind)
             .into_iter()
             .map(|c| {
                 let (width, height) = view_size(c.max_h);
@@ -148,14 +206,22 @@ mod mac {
     impl MacCameraStream for ViewStream {
         fn next(&mut self, timeout: Duration) -> Result<Option<MacFrame>, String> {
             match self.src.next(timeout).map_err(|e| error_text(&e))? {
-                Some(raw) => {
-                    self.last = Instant::now();
-                    Ok(fit(raw, self.width, self.height).map(|f| MacFrame {
-                        data: f.data,
-                        stride: f.stride,
-                        bgra: f.bgra,
-                    }))
-                }
+                // PR #184 D-2: only a usable frame counts; a camera whose frames keep
+                // failing to fit is lost like a silent one.
+                Some(raw) => match fit(raw, self.width, self.height) {
+                    Some(f) => {
+                        self.last = Instant::now();
+                        Ok(Some(MacFrame {
+                            data: f.data,
+                            stride: f.stride,
+                            bgra: f.bgra,
+                        }))
+                    }
+                    None if stalled(self.last.elapsed()) => {
+                        Err("camera frames unusable".to_owned())
+                    }
+                    None => Ok(None),
+                },
                 None if stalled(self.last.elapsed()) => {
                     Err("camera stopped delivering frames".to_owned())
                 }
@@ -230,6 +296,39 @@ mod tests {
         let mut r = raw(640, 480, 640 * 4, PixelOrder::Bgra);
         r.data.truncate(100);
         assert!(fit(r, 1280, 720).is_none());
+    }
+
+    #[test]
+    fn a_permission_never_asked_is_refused_without_asking() {
+        // "Kamerayı görüntüle": never the system question.
+        assert_eq!(auth_step(AUTH_NOT_DETERMINED, false), AuthStep::Refuse(CamError::Denied));
+        assert_eq!(auth_step(1, false), AuthStep::Refuse(CamError::Denied)); // restricted
+        assert_eq!(auth_step(2, false), AuthStep::Refuse(CamError::Denied)); // denied
+        assert_eq!(auth_step(AUTH_AUTHORIZED, false), AuthStep::Open);
+        assert!(matches!(auth_step(AUTH_MISSING_PLIST, false), AuthStep::Refuse(CamError::Open(_))));
+        // The video call (the person at the Mac pressed the button) may ask.
+        assert_eq!(auth_step(AUTH_NOT_DETERMINED, true), AuthStep::Ask);
+        assert_eq!(auth_step(AUTH_AUTHORIZED, true), AuthStep::Open);
+        assert_eq!(auth_step(2, true), AuthStep::Refuse(CamError::Denied));
+        assert_eq!(auth_step(99, true), AuthStep::Refuse(CamError::Denied));
+    }
+
+    #[test]
+    fn only_the_computers_cameras_built_in_first() {
+        // (name, kind): 3 = Continuity Camera (iPhone), 0 = unknown.
+        let cams = vec![("iphone", 3), ("usb", 2), ("other", 0), ("facetime", 1), ("usb2", 2)];
+        let names: Vec<&str> = for_view(cams, |c| c.1).into_iter().map(|c| c.0).collect();
+        assert_eq!(names, ["facetime", "usb", "usb2"]);
+        assert!(for_view(vec![("iphone", 3)], |c| c.1).is_empty());
+    }
+
+    #[test]
+    fn view_camera_ends_when_the_panel_permission_goes() {
+        assert!(view_camera_must_end(true, true, false));
+        assert!(!view_camera_must_end(true, true, true));
+        assert!(!view_camera_must_end(true, false, false)); // not logged in yet
+        assert!(!view_camera_must_end(false, true, false)); // a remote session: the call gate
+        assert_eq!(classify_error(NO_VIEW_PERMISSION).kind(), "open");
     }
 
     #[test]

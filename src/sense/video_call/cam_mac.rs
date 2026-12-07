@@ -18,6 +18,7 @@
 //! process on first camera access, so opening is refused with an error instead.
 
 use super::capture::{desc_label, CamError, CameraInfo, Permission, PixelOrder, Raw, Source};
+use super::view_cam::AuthStep;
 use std::{
     ffi::{c_char, c_void, CStr, CString},
     sync::{Arc, Condvar, Mutex},
@@ -206,16 +207,15 @@ pub(super) fn open_with(
     fps: u32,
     ask: bool,
 ) -> Result<Box<dyn Source>, CamError> {
-    match unsafe { SenseCamMacAuth() } {
-        AUTH_AUTHORIZED => {}
-        AUTH_NOT_DETERMINED if !ask => return Err(CamError::Denied),
-        AUTH_NOT_DETERMINED => {
+    // PR #184 O-2: the decision is `view_cam::auth_step` (tested on Linux).
+    match super::view_cam::auth_step(unsafe { SenseCamMacAuth() }, ask) {
+        AuthStep::Open => {}
+        AuthStep::Ask => {
             if !unsafe { SenseCamMacRequestAccess(ASK_TIMEOUT_MS) } {
                 return Err(CamError::Denied);
             }
         }
-        AUTH_MISSING_PLIST => return Err(error_of(ERR_PLIST)),
-        _ => return Err(CamError::Denied),
+        AuthStep::Refuse(e) => return Err(e),
     }
     let uid = CString::new(id).map_err(|_| CamError::None)?;
     let slot = Arc::new(Slot {
