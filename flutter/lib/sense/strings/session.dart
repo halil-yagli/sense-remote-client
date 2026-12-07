@@ -360,5 +360,7 @@ abstract final class SenseSessionStrings {
   static const String cameraConnecting = 'Kamera bağlanıyor…';
   static const String cameraNone = 'Kamera bulunamadı';
   static String cameraCount(int n) => '$n kamera';
+  /// Sürüm 14 (KG): the camera's rate in the size chip (prototype "1280×720 · 30 fps").
+  static String cameraFps(int n) => '$n fps';
   static const String cameraEndTooltip = 'Kamera bağlantısını bitir';
 }

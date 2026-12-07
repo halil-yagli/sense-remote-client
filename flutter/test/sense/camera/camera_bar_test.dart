@@ -72,6 +72,18 @@ const _two = SenseCameraBarState(
   height: 720,
 );
 
+/// Sürüm 14 (GÖR-B): names as `make_displays_msg` sends them, fps from the core.
+const _live = SenseCameraBarState(
+  name: 'Giriş Salonu PC-2',
+  ready: true,
+  cameras: 2,
+  relay: false,
+  names: ['Logitech C920', 'Integrated Webcam'],
+  width: 1280,
+  height: 720,
+  fps: 30,
+);
+
 void main() {
   group('status line', () {
     test('connecting, no camera, one camera with its path', () {
@@ -178,6 +190,83 @@ void main() {
     // No retry button without a retry handler.
     expect(find.byKey(const ValueKey('sense-camera-notice-retry')), findsNothing);
   });
+
+  group('GÖR-B answer (PR #182)', () {
+    test('view state: denied, busy, none, blocked and fps', () {
+      expect(SenseCameraView.parse('{"view":true,"cam":"on","fps":30}'), const SenseCameraView(fps: 30));
+      expect(SenseCameraView.parse('{"view":true,"cam":"off","fps":0}'), const SenseCameraView());
+      expect(SenseCameraView.parse('{"view":true,"cam":"denied","fps":0}')!.problem, SenseCameraProblem.denied);
+      expect(SenseCameraView.parse('{"view":true,"cam":"busy","fps":0}')!.problem, SenseCameraProblem.busy);
+      expect(SenseCameraView.parse('{"view":true,"cam":"none","fps":0}')!.problem, SenseCameraProblem.noCamera);
+      expect(SenseCameraView.parse('{"view":true,"cam":"blocked","fps":0}')!.problem, SenseCameraProblem.noAuth);
+      expect(SenseCameraView.parse('{"view":true,"cam":"on","fps":-3}')!.fps, 0);
+      // Not a camera view: the bars keep what the camera list says.
+      for (final raw in ['', 'x', '{"error":"no_session"}', '{"error":"no_call"}', '{"me":"on","peer":"on"}']) {
+        expect(SenseCameraView.parse(raw), isNull, reason: raw);
+      }
+    });
+
+    test('size chip carries the fps', () {
+      const base = SenseCameraBarState(name: 'PC', ready: true, cameras: 1);
+      expect(base.sizeChip, isNull);
+      expect(const SenseCameraBarState(name: 'PC', ready: true, cameras: 1, width: 1280, height: 720, fps: 30).sizeChip,
+          '1280×720 · 30 fps');
+      expect(const SenseCameraBarState(name: 'PC', ready: true, cameras: 1, fps: 15).sizeChip, '15 fps');
+      expect(const SenseCameraBarState(name: 'PC', ready: true, cameras: 1, width: 640, height: 480).sizeChip, '640×480');
+    });
+
+    test('the core's problem wins over the camera list', () {
+      expect(const SenseCameraBarState(name: 'PC', ready: true, cameras: 2, problem: SenseCameraProblem.denied).shownProblem,
+          SenseCameraProblem.denied);
+    });
+  });
+
+  testWidgets('real camera names, fps in the chip (GÖR-B)', (tester) async {
+    _window(tester, const Size(1280, 720));
+    await tester.pumpWidget(_app(_live));
+    expect(find.text('Kamera görünümü · Logitech C920'), findsOneWidget);
+    expect(find.text('1280×720 · 30 fps'), findsOneWidget);
+    expect(find.text('Integrated Webcam'), findsOneWidget);
+    expect(find.text('Logitech C920 · Doğrudan'), findsOneWidget);
+  });
+
+  testWidgets('Host camera permission off: "Kamera izni yok"', (tester) async {
+    _window(tester, const Size(1280, 720));
+    var back = 0;
+    await tester.pumpWidget(_app(
+        const SenseCameraBarState(name: 'PC', ready: true, cameras: 1, problem: SenseCameraProblem.denied),
+        onBack: () => back++));
+    expect(find.text('Kamera izni yok'), findsOneWidget);
+    expect(find.textContaining('sistem ayarlarından kapalı'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sense-camera-chip-name')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('sense-camera-notice-back')));
+    expect(back, 1);
+  });
+
+  testWidgets('camera view, live with names and fps', (tester) async {
+    _window(tester, const Size(1280, 720));
+    await tester.pumpWidget(_app(_live));
+    await tester.pump();
+    await expectLater(find.byKey(const Key('golden')), matchesGoldenFile(_golden('camera_view_live')));
+  }, skip: _skip('camera_view_live'), tags: const ['golden']);
+
+  testWidgets('camera view, Host permission off', (tester) async {
+    _window(tester, const Size(1280, 720));
+    await tester.pumpWidget(_app(
+        const SenseCameraBarState(name: 'Giriş Salonu PC-2', ready: true, cameras: 1, problem: SenseCameraProblem.denied),
+        onRetry: () {}));
+    await tester.pump();
+    await expectLater(find.byKey(const Key('golden')), matchesGoldenFile(_golden('camera_view_denied')));
+  }, skip: _skip('camera_view_denied'), tags: const ['golden']);
+
+  testWidgets('camera view, camera in use', (tester) async {
+    _window(tester, const Size(1280, 720));
+    await tester.pumpWidget(_app(
+        const SenseCameraBarState(name: 'Giriş Salonu PC-2', ready: true, cameras: 1, problem: SenseCameraProblem.busy),
+        onRetry: () {}));
+    await tester.pump();
+    await expectLater(find.byKey(const Key('golden')), matchesGoldenFile(_golden('camera_view_busy')));
+  }, skip: _skip('camera_view_busy'), tags: const ['golden']);
 
   testWidgets('camera view, two cameras (1280 × 720, T9)', (tester) async {
     _window(tester, const Size(1280, 720));

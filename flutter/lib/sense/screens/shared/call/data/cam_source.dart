@@ -1,7 +1,7 @@
 // Sense Remote: the camera side of a call (YH O11, S5; ÇK-0 imzaları, GÖR-B gövdesi).
 // Controller: `session_sense_cam_*` of the session; Host card: `cm_sense_cam_*` of the
-// connection. Every function answers "" when done, a code otherwise ("not_ready" until
-// GÖR-B fills the body). Pictures stay in memory (G8: never written, never logged).
+// connection. Every function answers "" when done, a code otherwise (GÖR-B, PR #182).
+// Pictures stay in memory (G8: never written, never logged).
 
 import 'dart:typed_data';
 
@@ -22,9 +22,9 @@ abstract class SenseCamSource {
   Future<String> start(String deviceId);
   Future<String> stop();
 
-  /// Tells the other side (`state.mic`, G-B3). The microphone itself is the voice
-  /// call's ([SenseChatCall.setMuted]).
-  Future<String> setMic(bool on);
+  // Sürüm 14 (GÖR-B): no microphone call here. The voice call's mute
+  // ([SenseChatCall.setMuted] → `session_sense_call_set_muted`) also tells the other side
+  // (`state.mic`, G-B3); `*_sense_mic_set` stay in the core only for older callers.
 
   /// Windows `ms-settings:privacy-webcam`, macOS Gizlilik → Kamera.
   Future<String> openSettings();
@@ -60,9 +60,6 @@ class SenseSessionCamSource implements SenseCamSource {
   Future<String> stop() => bind.sessionSenseCamStop(sessionId: sessionId);
 
   @override
-  Future<String> setMic(bool on) => bind.sessionSenseMicSet(sessionId: sessionId, on: on);
-
-  @override
   Future<String> openSettings() => bind.mainSenseOpenCameraSettings();
 
   @override
@@ -93,9 +90,6 @@ class SenseHostCamSource implements SenseCamSource {
 
   @override
   Future<String> stop() => bind.cmSenseCamStop(connId: connId);
-
-  @override
-  Future<String> setMic(bool on) => bind.cmSenseMicSet(connId: connId, on: on);
 
   @override
   Future<String> openSettings() => bind.mainSenseOpenCameraSettings();
