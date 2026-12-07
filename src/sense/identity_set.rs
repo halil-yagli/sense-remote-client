@@ -700,6 +700,11 @@ pub(super) fn next_ts() -> i64 {
 // UI side (FFI)
 // ---------------------------------------------------------------------------------------------
 
+/// The uninstall notice (S14 güvenlik, Y-1): the main IPC serves it to elevated peers only.
+pub fn is_uninstall_notice(message: &SenseIdentityIpc) -> bool {
+    matches!(message, SenseIdentityIpc::Uninstalled { .. })
+}
+
 /// UI → `--server`. Windows: only a SYSTEM-owned main pipe (the service's `--server`), as for
 /// the permanent password; macOS: the user `--server`.
 #[tokio::main(flavor = "current_thread")]
@@ -1110,6 +1115,11 @@ mod tests {
                 remove_from_panel: true,
             },
         ] {
+            // Only the uninstall notice is held back for non-elevated peers (Y-1).
+            assert_eq!(
+                is_uninstall_notice(&message),
+                matches!(message, SenseIdentityIpc::Uninstalled { .. })
+            );
             let data = crate::ipc::Data::SenseIdentitySet(message.clone());
             let text = serde_json::to_string(&data).unwrap();
             match serde_json::from_str::<crate::ipc::Data>(&text).unwrap() {

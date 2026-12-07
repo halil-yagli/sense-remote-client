@@ -1948,12 +1948,19 @@ fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String>
 }
 
 pub fn uninstall_me(kill_self: bool) -> ResultType<()> {
-    // Sense Remote (YŞ, #58): "Panelden de kaldırılsın mı?" first; the answer goes to the panel
-    // signed, while the service (the device key) still runs. Cancel = nothing is uninstalled.
-    if !crate::sense::lifecycle::before_uninstall() {
-        log::info!("Sense Remote: uninstall cancelled");
-        return Ok(());
-    }
+    // Sense Remote (YŞ, #58): "Panelden de kaldırılsın mı?" first. Cancel = nothing is
+    // uninstalled. S14 güvenlik (Y-1): only the question is asked here; the answer goes to the
+    // elevated cleanup step, which tells the panel (signed by the service, which still runs).
+    let notice = match crate::sense::lifecycle::ask_before_uninstall() {
+        crate::sense::lifecycle::Asked::Cancel => {
+            log::info!("Sense Remote: uninstall cancelled");
+            return Ok(());
+        }
+        crate::sense::lifecycle::Asked::NothingToReport => None,
+        crate::sense::lifecycle::Asked::Notify { remove_from_panel } => {
+            crate::sense::lifecycle::notice_arg(Some(remove_from_panel))
+        }
+    };
     if is_self_service_running() {
         // This CLI entry is synchronous. Portable builds reuse the retained user configuration.
         let result = tokio::runtime::Builder::new_current_thread()
@@ -1980,12 +1987,16 @@ pub fn uninstall_me(kill_self: bool) -> ResultType<()> {
     // started afterwards is a new, unknown computer.
     let app_name = crate::get_app_name();
     let user_config = hbb_common::config::Config::path("");
-    let local_copy = std::env::var_os("LOCALAPPDATA")
-        .map(|dir| std::path::PathBuf::from(dir).join(app_name.to_lowercase()));
+    // S14 güvenlik (O-11): from the known-folder API, never the user's LOCALAPPDATA variable.
+    let local_copy = crate::sense::winos::local_app_data()
+        .map(|dir| dir.join(app_name.to_lowercase()));
     run_cmds(
         format!(
             "{}\r\n{}\r\n{}\r\n{}",
-            crate::sense::winos::uninstall_pre_commands(sense_uninstall_cleanup_exe().as_deref()),
+            crate::sense::winos::uninstall_pre_commands(
+                sense_uninstall_cleanup_exe().as_deref(),
+                notice
+            ),
             get_uninstall(kill_self, true)?,
             crate::sense::winos::clean_identity_commands(
                 user_config.parent(),

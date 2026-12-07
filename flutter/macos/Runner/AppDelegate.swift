@@ -29,14 +29,14 @@ class AppDelegate: FlutterAppDelegate {
     }
 
     // Sense Remote (YS, #193): true for the processes that only work in the background, and for a
-    // launch an update made on purpose in the background (marker file of this user, written by
+    // launch an update made on purpose in the background (marker file in this user's own Library/Caches, made by the user, written by
     // the update, `src/sense/update/restore_mac.rs`; the name and the 60 s limit are the same there).
     private func senseStartedInBackground() -> Bool {
         let background = ["--server", "--service", "--tray", "--update", "--check-hwcodec-config"]
         if CommandLine.arguments.dropFirst().contains(where: { background.contains($0) }) {
             return true
         }
-        let path = "/tmp/.sense-remote-bg-open-\(getuid())"
+        let path = NSHomeDirectory() + "/Library/Caches/.sense-remote-bg-open"
         if let attributes = try? FileManager.default.attributesOfItem(atPath: path),
            let modified = attributes[.modificationDate] as? Date,
            Date().timeIntervalSince(modified) < 60 {

@@ -42,13 +42,20 @@ pub enum DirKind {
 }
 
 /// Lines put in FRONT of the uninstall script: the guard task goes first (so it does not start
-/// again while files are removed), then this program's cleanup step. `exe` is the installed
+/// again while files are removed), then this program's cleanup step. `notice` (S14 güvenlik,
+/// Y-1): the word of `lifecycle::notice_arg`; the cleanup step is the elevated process that tells
+/// the panel about the uninstall, so a process the logged-in user could run never sends it. `exe` is the installed
 /// program, already checked for the elevated cmd (`None`: no cleanup step, the task line stays).
-pub fn uninstall_pre_commands(exe: Option<&str>) -> String {
+pub fn uninstall_pre_commands(exe: Option<&str>, notice: Option<&str>) -> String {
     let task = crate::sense::update::apply_win::GUARD_TASK;
     let mut out = format!("schtasks /Delete /TN \"{task}\" /F > nul 2>&1\r\n");
     if let Some(exe) = exe {
-        out.push_str(&format!("\"{exe}\" {UNINSTALL_CLEANUP_FLAG}\r\n"));
+        match notice {
+            Some(word) if matches!(word, "remove" | "keep") => {
+                out.push_str(&format!("\"{exe}\" {UNINSTALL_CLEANUP_FLAG} {word}\r\n"))
+            }
+            _ => out.push_str(&format!("\"{exe}\" {UNINSTALL_CLEANUP_FLAG}\r\n")),
+        }
     }
     out
 }
@@ -98,7 +105,7 @@ pub fn clean_identity_commands(
     let mut out = String::new();
     for dir in [user_config, local_copy].into_iter().flatten() {
         if let Some(dir) = removable_app_dir(dir, app_name) {
-            out.push_str(&format!("if exist \"{dir}\" rd /s /q \"{dir}\"\r\n"));
+            out.push_str(&guarded_remove(&dir));
         }
     }
     if is_plain_app_name(app_name) {
@@ -111,6 +118,27 @@ pub fn clean_identity_commands(
             ));
         }
     }
+    out
+}
+
+/// S14 güvenlik, O-11: removes `dir` only when no folder on its way (from the profile folder
+/// down) is a junction or a symbolic link at the moment the line runs; a link a user planted
+/// inside the profile (`AppData`, `Local`, ...) would otherwise send the elevated `rd` somewhere
+/// else. (`rd /s /q` itself never follows a link: it deletes the link, checked on Windows 11;
+/// this guards the links *above* the folder.) `fsutil reparsepoint query` exits 0 only for a
+/// reparse point.
+fn guarded_remove(dir: &str) -> String {
+    let parts: Vec<&str> = dir.split('\\').collect();
+    let mut out = String::from("set \"sr_skip=\"\r\n");
+    for end in 3..=parts.len() {
+        let prefix = parts[..end].join("\\");
+        out.push_str(&format!(
+            "fsutil reparsepoint query \"{prefix}\" > nul 2>&1 && set \"sr_skip=1\"\r\n"
+        ));
+    }
+    out.push_str(&format!(
+        "if not defined sr_skip if exist \"{dir}\" rd /s /q \"{dir}\"\r\n"
+    ));
     out
 }
 
@@ -282,7 +310,7 @@ pub fn this_display_version() -> String {
 // ---------------------------------------------------------------------------------------------
 
 #[cfg(windows)]
-pub use win::{secure_desktop_tick, uninstall_cleanup};
+pub use win::{local_app_data, secure_desktop_tick, uninstall_cleanup};
 #[cfg(windows)]
 pub(super) use win::display_details_kept;
 
@@ -329,6 +357,21 @@ mod win {
         unsafe { CoTaskMemFree(Some(value.0.cast())) };
         let path = PathBuf::from(path.ok()?);
         crate::sense::update::apply_win::is_safe_path(&path).then_some(path)
+    }
+
+    /// `FOLDERID_LocalAppData` of the calling user from the shell's known-folder API, never the
+    /// `LOCALAPPDATA` variable (a user sets that to any folder; S14 güvenlik, O-11).
+    pub fn local_app_data() -> Option<PathBuf> {
+        use windows::Win32::{
+            System::Com::CoTaskMemFree,
+            UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath, KF_FLAG_DEFAULT},
+        };
+        let value =
+            unsafe { SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, None) }.ok()?;
+        let path = unsafe { value.to_string() };
+        unsafe { CoTaskMemFree(Some(value.0.cast())) };
+        let path = PathBuf::from(path.ok()?);
+        path.is_absolute().then_some(path)
     }
 
     /// Owner + DACL of `path` as SDDL (the updater's `sddl_of`, read only).
@@ -391,6 +434,14 @@ mod win {
     /// (0 = nothing left to do or done). Never fails the uninstall: the script goes on.
     pub fn uninstall_cleanup() -> i32 {
         use crate::sense::update::apply_win::{sense_data_dir, update_dir};
+        // S14 güvenlik, Y-1: this step runs elevated (UAC) and the service is still up, so the
+        // notice goes from here: the main IPC takes it only from an elevated / SYSTEM peer.
+        // `<exe> --sense-uninstall-cleanup remove|keep`: no word, no notice.
+        if let Some(remove) =
+            crate::sense::lifecycle::parse_notice_arg(std::env::args().nth(2).as_deref())
+        {
+            let _ = crate::sense::lifecycle::notify_uninstalled(remove);
+        }
         let Some(program_data) = program_data() else {
             log::warn!("Sense Remote: uninstall cleanup: no ProgramData");
             return 1;
@@ -528,15 +579,19 @@ mod tests {
 
     #[test]
     fn uninstall_pre_commands_delete_the_guard_then_clean() {
-        let lines = uninstall_pre_commands(Some("C:\\Program Files\\SenseRemote\\SenseRemote.exe"));
+        let exe = Some("C:\\Program Files\\SenseRemote\\SenseRemote.exe");
+        // The answer travels as a word after the flag; any other word is dropped.
+        assert!(uninstall_pre_commands(exe, Some("remove")).contains("--sense-uninstall-cleanup remove\r\n"));
+        assert!(uninstall_pre_commands(exe, Some("keep")).contains("--sense-uninstall-cleanup keep\r\n"));
+        assert!(uninstall_pre_commands(exe, Some("x & calc")).ends_with("--sense-uninstall-cleanup\r\n"));
         assert_eq!(
-            lines,
+            uninstall_pre_commands(exe, None),
             "schtasks /Delete /TN \"SenseRemoteUpdateGuard\" /F > nul 2>&1\r\n\
              \"C:\\Program Files\\SenseRemote\\SenseRemote.exe\" --sense-uninstall-cleanup\r\n"
         );
         // Without a usable program path the task is still removed.
         assert_eq!(
-            uninstall_pre_commands(None),
+            uninstall_pre_commands(None, Some("remove")),
             "schtasks /Delete /TN \"SenseRemoteUpdateGuard\" /F > nul 2>&1\r\n"
         );
     }
@@ -574,8 +629,23 @@ mod tests {
             "SenseRemote",
         );
         assert!(lines.contains(
-            "if exist \"C:\\Users\\Ece\\AppData\\Roaming\\SenseRemote\" rd /s /q \"C:\\Users\\Ece\\AppData\\Roaming\\SenseRemote\"\r\n"
+            "if not defined sr_skip if exist \"C:\\Users\\Ece\\AppData\\Roaming\\SenseRemote\" rd /s /q \"C:\\Users\\Ece\\AppData\\Roaming\\SenseRemote\"\r\n"
         ));
+        // O-11: every folder on the way (profile, AppData, Roaming, the folder) is asked for a
+        // link right before the removal; one link and nothing is removed.
+        for prefix in [
+            r"C:\Users\Ece",
+            r"C:\Users\Ece\AppData",
+            r"C:\Users\Ece\AppData\Roaming",
+            r"C:\Users\Ece\AppData\Roaming\SenseRemote",
+        ] {
+            assert!(
+                lines.contains(&format!(
+                    "fsutil reparsepoint query \"{prefix}\" > nul 2>&1 && set \"sr_skip=1\"\r\n"
+                )),
+                "{prefix}"
+            );
+        }
         assert!(lines.contains("\"C:\\Users\\Ece\\AppData\\Local\\senseremote\"\r\n"));
         // The service profiles come by %WINDIR% (the SYSTEM service keeps the key pair there).
         assert!(lines.contains(

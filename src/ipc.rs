@@ -1445,7 +1445,26 @@ async fn handle(data: Data, stream: &mut Connection) {
         // Sense Remote (D3c): `--server` answers the Host window (name / location, signed to the
         // panel with the device key; last connections).
         Data::SenseIdentitySet(message) => {
-            if let Some(reply) = crate::sense::identity_set::on_main_ipc(message).await {
+            // Sense Remote (S14 güvenlik, Y-1): the uninstall notice drops this computer from the
+            // panel; only SYSTEM or an elevated process (the uninstaller's UAC step) may send it,
+            // not any process of the logged-in user.
+            #[cfg(windows)]
+            let allowed = !crate::sense::identity_set::is_uninstall_notice(&message)
+                || stream.sense_peer_is_privileged();
+            #[cfg(not(windows))]
+            let allowed = true;
+            if !allowed {
+                log::warn!("Sense Remote: uninstall notice refused, peer is not elevated");
+                allow_err!(
+                    stream
+                        .send(&Data::SenseIdentitySet(
+                            crate::sense::identity_set::SenseIdentityIpc::Answer(
+                                crate::sense::lifecycle::refused_json(),
+                            ),
+                        ))
+                        .await
+                );
+            } else if let Some(reply) = crate::sense::identity_set::on_main_ipc(message).await {
                 allow_err!(stream.send(&Data::SenseIdentitySet(reply)).await);
             }
         }

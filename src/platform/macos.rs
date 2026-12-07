@@ -1157,7 +1157,11 @@ poll_interval=0.1
 while /bin/kill -0 "$1" 2>/dev/null; do
     /bin/sleep "$poll_interval"
 done
-: > "/tmp/.sense-remote-bg-open-$(/usr/bin/id -u)" 2>/dev/null || true
+# S14 guvenlik (Y-2): the marker is in the user's own folder, never in /tmp.
+if [ -n "$HOME" ]; then
+    /bin/rm -f "$HOME/Library/Caches/.sense-remote-bg-open" 2>/dev/null
+    : > "$HOME/Library/Caches/.sense-remote-bg-open" 2>/dev/null || true
+fi
 if ! output=$(/usr/bin/open -g -n "$2" 2>&1); then
     /usr/bin/logger -t "$0" "Failed to relaunch updated app: $output"
     exit 1
@@ -1944,8 +1948,16 @@ fi
 # the tray or a service, not a window), in the background: `open -g` and a marker the app reads
 # (`sense/update/restore_mac.rs`, AppDelegate.swift) so it does not take the focus itself.
 for gui_uid in $gui_uids; do
-    marker="/tmp/.sense-remote-bg-open-$gui_uid"
-    : > "$marker" && chmod 644 "$marker" || true
+    # S14 guvenlik (Y-2): this script is root, so it never writes a path a user can steer (no
+    # /tmp file, no symlink to follow): the marker is made BY the user (`sudo -u`), in the user's
+    # own folder (home from the directory service, which only root can change).
+    gui_name=$(/usr/bin/id -un "$gui_uid" 2>/dev/null || true)
+    gui_home=$(/usr/bin/dscl . -read "/Users/$gui_name" NFSHomeDirectory 2>/dev/null | /usr/bin/sed -n 's/^NFSHomeDirectory: //p')
+    case "$gui_name:$gui_home" in
+        ?*:/Users/*)
+            launchctl asuser "$gui_uid" /usr/bin/sudo -u "$gui_name" /bin/sh -c ': > "$1/Library/Caches/.sense-remote-bg-open"' sh "$gui_home" || true
+            ;;
+    esac
     launchctl asuser "$gui_uid" open -g -a "{app_bundle}" || true
 done
 echo "[root-update] Done!" >> {tmp_dir}/rustdesk_root_update.log

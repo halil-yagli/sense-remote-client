@@ -144,6 +144,26 @@ pub fn answer_json(result: Result<bool, &'static str>) -> String {
     }
 }
 
+/// Answer of the main IPC to an uninstall notice from a peer that is not SYSTEM / elevated.
+pub fn refused_json() -> String {
+    answer_json(Err("not_elevated"))
+}
+
+/// The word the uninstall script gives the elevated cleanup step (`--sense-uninstall-cleanup
+/// <word>`): the person's answer to "Panelden de kaldırılsın mı?". `None` = nothing to report.
+pub fn notice_arg(remove_from_panel: Option<bool>) -> Option<&'static str> {
+    remove_from_panel.map(|remove| if remove { "remove" } else { "keep" })
+}
+
+/// Reads that word back; anything else (also a missing word) sends no notice.
+pub fn parse_notice_arg(word: Option<&str>) -> Option<bool> {
+    match word {
+        Some("remove") => Some(true),
+        Some("keep") => Some(false),
+        _ => None,
+    }
+}
+
 /// `""` when the answer says the panel took the notice, otherwise the error code.
 pub fn code_of_answer(answer: Option<&str>) -> String {
     let Some(answer) = answer else {
@@ -242,19 +262,43 @@ pub fn notify_uninstalled(remove_from_panel: bool) -> String {
     code
 }
 
-/// The question first, then the notice. `false` = the person cancelled: the caller must not
-/// uninstall. Without an installed role there is nothing to ask (and nothing to send).
-pub fn before_uninstall() -> bool {
+/// What the question decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asked {
+    /// The person cancelled: nothing is uninstalled.
+    Cancel,
+    /// No installed role: nothing to ask, nothing to send.
+    NothingToReport,
+    /// Go on; the panel is told `remove_from_panel` (by the elevated step on Windows).
+    Notify { remove_from_panel: bool },
+}
+
+/// Only the question (S14 güvenlik, Y-1: on Windows the notice itself is sent later, from the
+/// elevated cleanup step, never from this unprivileged process).
+pub fn ask_before_uninstall() -> Asked {
     if !has_something_to_report(super::installed_role()) {
-        return true;
+        return Asked::NothingToReport;
     }
-    let choice = ask();
-    let Some(remove_from_panel) = choice.remove_from_panel() else {
-        log::info!("Sense Remote: uninstall cancelled at the panel question");
-        return false;
-    };
-    let _ = notify_uninstalled(remove_from_panel);
-    true
+    match ask().remove_from_panel() {
+        Some(remove_from_panel) => Asked::Notify { remove_from_panel },
+        None => {
+            log::info!("Sense Remote: uninstall cancelled at the panel question");
+            Asked::Cancel
+        }
+    }
+}
+
+/// macOS: the question, then the notice at once (the key is the user's own there).
+/// `false` = the person cancelled: the caller must not uninstall.
+pub fn before_uninstall() -> bool {
+    match ask_before_uninstall() {
+        Asked::Cancel => false,
+        Asked::NothingToReport => true,
+        Asked::Notify { remove_from_panel } => {
+            let _ = notify_uninstalled(remove_from_panel);
+            true
+        }
+    }
 }
 
 /// The dialog (Windows: a message box; macOS: an AppleScript dialog). A dialog that can not be
@@ -340,6 +384,32 @@ fn panel_signout(token: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_answer_travels_to_the_elevated_step_as_one_word() {
+        // S14 güvenlik, Y-1: the unprivileged side only passes the answer; the elevated step
+        // sends the notice.
+        assert_eq!(notice_arg(Some(true)), Some("remove"));
+        assert_eq!(notice_arg(Some(false)), Some("keep"));
+        assert_eq!(notice_arg(None), None);
+        assert_eq!(parse_notice_arg(Some("remove")), Some(true));
+        assert_eq!(parse_notice_arg(Some("keep")), Some(false));
+        // No word, or any other word: no notice (never a default).
+        assert_eq!(parse_notice_arg(None), None);
+        assert_eq!(parse_notice_arg(Some("")), None);
+        assert_eq!(parse_notice_arg(Some("Remove")), None);
+        assert_eq!(parse_notice_arg(Some("remove & calc")), None);
+        for answer in [Some(true), Some(false)] {
+            assert_eq!(parse_notice_arg(notice_arg(answer)), answer);
+        }
+    }
+
+    #[test]
+    fn a_refused_notice_reads_as_not_elevated() {
+        assert_eq!(code_of_answer(Some(&refused_json())), "not_elevated");
+        // It is not an "ok" that would count as taken.
+        assert!(!refused_json().contains("\"ok\""));
+    }
 
     #[test]
     fn dialog_buttons_map_to_choices() {
