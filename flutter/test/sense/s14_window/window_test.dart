@@ -159,22 +159,48 @@ void main() {
       setWindow(tester, const Size(1600, 900));
       final c = _Calls();
       await tester.pumpWidget(
-          _app(FakeBackend(), c, window: SenseBarWindow(extraScreen: true, buttons: _buttons(c, extra: true))));
+          _app(FakeBackend(), c, window: SenseBarWindow(extraScreen: true, screen: 2, buttons: _buttons(c, extra: true))));
       expect(_key('sense-bar-end'), findsNothing);
       expect(find.text('Bitir'), findsNothing);
+      expect(find.text('Giriş Salonu PC-2 · Ekran 2'), findsOneWidget, reason: 'prototype: "PC-2 · Ekran 2"');
       expect(find.bySemanticsLabel(SenseSessionStrings.winCloseExtra), findsOneWidget);
       await drain(tester);
     });
 
-    testWidgets('macOS: the bar keeps 78 px free for the traffic lights', (tester) async {
-      setWindow(tester, const Size(1280, 720));
-      final c = _Calls();
-      await tester.pumpWidget(
-          _app(FakeBackend(), c, window: const SenseBarWindow(leadingInset: SenseSizes.sessionMacTrafficInset)));
-      expect(tester.getRect(_key('sense-bar-link')).left, greaterThanOrEqualTo(SenseSizes.sessionMacTrafficInset));
-      expect(_key('sense-window-buttons'), findsNothing);
-      expect(tester.takeException(), isNull);
-      await drain(tester);
+    testWidgets('macOS: 78 px free on the left; the centre gap stays in the middle', (tester) async {
+      for (final size in const [Size(1280, 720), Size(1366, 768), Size(1600, 900)]) {
+        setWindow(tester, size);
+        final c = _Calls();
+        await tester.pumpWidget(
+            _app(FakeBackend(), c, window: const SenseBarWindow(leadingInset: SenseSizes.sessionMacTrafficInset)));
+        expect(tester.getRect(_key('sense-bar-link')).left, greaterThanOrEqualTo(SenseSizes.sessionMacTrafficInset));
+        expect(_key('sense-window-buttons'), findsNothing);
+        final mid = size.width / 2;
+        expect(tester.getTopRight(_menu(SenseBarMenu.favorites)).dx, closeTo(mid - 20, 1), reason: '$size');
+        expect(tester.getTopLeft(_key('sense-bar-popup-status')).dx, closeTo(mid + 20, 1), reason: '$size');
+        expect(tester.takeException(), isNull);
+        await drain(tester);
+      }
+    });
+
+    testWidgets('T9 T2: the lists keep their text size at 1280, 1366 and 1600 (star below 1500)', (tester) async {
+      for (final mac in const [false, true]) {
+        for (final size in const [Size(1280, 720), Size(1366, 768), Size(1440, 900), Size(1600, 900)]) {
+          setWindow(tester, size);
+          final c = _Calls();
+          await tester.pumpWidget(_app(FakeBackend()..recordingOn = true, c,
+              window: mac
+                  ? const SenseBarWindow(leadingInset: SenseSizes.sessionMacTrafficInset)
+                  : SenseBarWindow(buttons: _buttons(c))));
+          // Drawn width equals laid-out width: no scale-down anywhere above the list buttons.
+          final box = tester.renderObject<RenderBox>(_menu(SenseBarMenu.screens));
+          final drawn = box.localToGlobal(Offset(box.size.width, 0)).dx - box.localToGlobal(Offset.zero).dx;
+          expect(drawn, closeTo(box.size.width, 0.01), reason: 'mac=$mac $size');
+          expect(_key('sense-fav-star'), size.width < 1500 ? findsOneWidget : findsNothing, reason: '$size');
+          expect(tester.takeException(), isNull);
+          await drain(tester);
+        }
+      }
     });
 
     testWidgets('no session yet: the empty bar still has the buttons and moves the window', (tester) async {
@@ -425,7 +451,7 @@ void main() {
         setWindow(tester, size);
         final c = _Calls();
         await tester.pumpWidget(_app(FakeBackend(), c,
-            still: true, window: SenseBarWindow(extraScreen: true, buttons: _buttons(c, extra: true))));
+            still: true, window: SenseBarWindow(extraScreen: true, screen: 2, buttons: _buttons(c, extra: true))));
         await expectLater(find.byKey(const Key('golden')), matchesGoldenFile(_golden(extra)));
         await drain(tester);
       }, skip: _skip(extra), tags: ['golden']);

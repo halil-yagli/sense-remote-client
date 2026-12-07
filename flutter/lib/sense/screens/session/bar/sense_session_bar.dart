@@ -58,7 +58,7 @@ abstract class SenseBarPopups implements Listenable {
 
 /// Sürüm 14 (O1, #184 #185 #187): what the window around the bar asks of it.
 class SenseBarWindow {
-  const SenseBarWindow({this.leadingInset = 0, this.buttons, this.extraScreen = false});
+  const SenseBarWindow({this.leadingInset = 0, this.buttons, this.extraScreen = false, this.screen});
 
   /// Room kept free on the left (macOS traffic lights: `SenseSizes.sessionMacTrafficInset`;
   /// 0 in full screen, where the lights are gone).
@@ -69,10 +69,16 @@ class SenseBarWindow {
 
   /// "Her ekranı ayrı pencerede aç": a window of one more screen. No Bitir in it (#184).
   final bool extraScreen;
+
+  /// The screen an extra screen window shows (1-based): the name reads "PC-2 · Ekran 2".
+  final int? screen;
 }
 
 /// Gap kept free in the middle of the bar for the island.
 const double kSenseBarCentreGap = 40;
+
+/// Sürüm 14: the narrowest the logo + computer name area gets before the lists would shrink.
+const double kSenseBarBrandMinWidth = 150;
 
 /// How long a ghost mode note stays next to the button.
 const Duration kSenseGhostNoteHold = Duration(seconds: 5);
@@ -249,8 +255,10 @@ class _SenseSessionBarState extends State<SenseSessionBar> {
         final favorites = b.favorites;
         Widget favoritesButton() {
           final m = SenseBarMenu.favorites;
+          // Sürüm 14 (T9, T2): a star below 1500 px as in the prototype (`renderCats`), so the
+          // lists never shrink their text to fit.
           final button = SenseFavoritesButton(
-            compact: compact,
+            compact: labels.short,
             open: menus.isOpen(m),
             onTap: ready
                 ? () {
@@ -296,7 +304,9 @@ class _SenseSessionBarState extends State<SenseSessionBar> {
         final line = senseLinkLine(b.link);
         final left = _Brand(
           scope: b.peerId,
-          name: b.peerName,
+          name: widget.window.extraScreen && widget.window.screen != null
+              ? SenseSessionStrings.extraScreenName(b.peerName, widget.window.screen!)
+              : b.peerName,
           line: senseBarLineText(b.link, line.text, b.viewScalePercent),
           level: line.level,
           hint: line.hint,
@@ -389,10 +399,11 @@ class _SenseSessionBarState extends State<SenseSessionBar> {
                   onDoubleTap: widget.onDoubleTap,
                 ),
               ),
-            Padding(
-              padding: EdgeInsets.only(left: widget.window.leadingInset),
+            // Sürüm 14 (O1): the macOS traffic light room moves only the left area; the centre
+            // gap (and the island under it) stays in the middle of the window.
+            Positioned.fill(
               child: CustomMultiChildLayout(
-                delegate: _BarLayout(),
+                delegate: _BarLayout(widget.window.leadingInset),
                 children: [
                 LayoutId(id: _Slot.left, child: left),
                 LayoutId(
@@ -433,18 +444,28 @@ enum _Slot { left, lists, popups, right }
 /// grid `minmax(0,1fr) minmax(0,1fr)`), so the island is in the middle. A group that does
 /// not fit its side is scaled down instead of overflowing.
 class _BarLayout extends MultiChildLayoutDelegate {
+  _BarLayout(this.inset);
+
+  /// Room kept free on the left (macOS traffic lights).
+  final double inset;
+
   @override
   void performLayout(Size size) {
     final h = size.height - 1; // above the bottom line
     final w = size.width;
+    final half = w / 2 - kSenseBarCentreGap / 2;
     final rightSize = layoutChild(_Slot.right, BoxConstraints(maxWidth: w * 0.42, minHeight: h, maxHeight: h));
-    final leftSize = layoutChild(_Slot.left, BoxConstraints(maxWidth: w * 0.26, minHeight: h, maxHeight: h));
     // Each middle group may use the room on its own side; both stay against the centre.
-    final listsRoom = (w / 2 - leftSize.width - kSenseBarCentreGap / 2).clamp(0.0, w);
-    final popupsRoom = (w / 2 - rightSize.width - kSenseBarCentreGap / 2).clamp(0.0, w);
+    // Sürüm 14 (T9, T2): the lists keep their text size; when the left side is short (the
+    // macOS inset), the computer name gives way first (it ends in "…"), down to its minimum.
+    final leftNatural = w * 0.26;
+    final listsRoom = (half - inset - kSenseBarBrandMinWidth).clamp(0.0, w);
     final listsSize = layoutChild(_Slot.lists, BoxConstraints(maxWidth: listsRoom, minHeight: h, maxHeight: h));
+    final leftMax = (half - inset - listsSize.width).clamp(0.0, leftNatural).toDouble();
+    layoutChild(_Slot.left, BoxConstraints(maxWidth: leftMax, minHeight: h, maxHeight: h));
+    final popupsRoom = (w / 2 - rightSize.width - kSenseBarCentreGap / 2).clamp(0.0, w);
     final popupsSize = layoutChild(_Slot.popups, BoxConstraints(maxWidth: popupsRoom, minHeight: h, maxHeight: h));
-    positionChild(_Slot.left, Offset.zero);
+    positionChild(_Slot.left, Offset(inset, 0));
     positionChild(_Slot.right, Offset(w - rightSize.width, 0));
     positionChild(_Slot.lists, Offset(w / 2 - kSenseBarCentreGap / 2 - listsSize.width, 0));
     positionChild(_Slot.popups, Offset(w / 2 + kSenseBarCentreGap / 2, 0));
@@ -452,7 +473,7 @@ class _BarLayout extends MultiChildLayoutDelegate {
   }
 
   @override
-  bool shouldRelayout(_BarLayout oldDelegate) => false;
+  bool shouldRelayout(_BarLayout oldDelegate) => oldDelegate.inset != inset;
 }
 
 class _Brand extends StatelessWidget {

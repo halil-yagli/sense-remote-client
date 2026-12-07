@@ -45,6 +45,7 @@ SenseBarWindow senseBarWindowFor({
   required bool tabStrip,
   required bool maximized,
   required bool extraScreen,
+  int? screen,
   VoidCallback? onMinimize,
   VoidCallback? onToggleMaximize,
   VoidCallback? onClose,
@@ -53,10 +54,12 @@ SenseBarWindow senseBarWindowFor({
     return SenseBarWindow(
       leadingInset: fullscreen || tabStrip ? 0 : SenseSizes.sessionMacTrafficInset,
       extraScreen: extraScreen,
+      screen: screen,
     );
   }
   return SenseBarWindow(
     extraScreen: extraScreen,
+    screen: screen,
     buttons: fullscreen || tabStrip
         ? null
         : SenseWindowButtons(
@@ -220,6 +223,8 @@ class _SenseSessionTabFrameState extends State<SenseSessionTabFrame> {
         tabStrip: stateGlobal.showTabBar.isTrue,
         maximized: stateGlobal.isMaximized.isTrue,
         extraScreen: extra,
+        // RustDesk counts the screens from 0; the bar says "Ekran 2" for the second one.
+        screen: extra && page?.display != null ? page!.display! + 1 : null,
         onMinimize: () => _window?.minimize(),
         onToggleMaximize: _toggleMaximize,
         // Main window: the same end as Bitir (note step, every window of the connection, the

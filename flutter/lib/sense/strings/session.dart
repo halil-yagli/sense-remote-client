@@ -9,13 +9,15 @@ abstract final class SenseSessionStrings {
   static const String serverRelay = 'aktarma';
   static const String serverPathUnknown = 'yol ölçülüyor';
 
-  /// Sürüm 14 (#186): the "Sunucu" row of the connection card: `Türkiye (İstanbul) · 4 ms`,
-  /// `—` without a name.
-  static String serverValue(String? name, int? ms) {
+  /// Sürüm 14 (#186): the "Sunucu" row of the connection card: only the place
+  /// (`Türkiye (İstanbul)`; the delay is in its own box), `—` without a name.
+  static String serverValue(String? name) {
     final n = (name ?? '').trim();
-    if (n.isEmpty) return '—';
-    return ms == null ? n : '$n · $ms ms';
+    return n.isEmpty ? '—' : n;
   }
+
+  /// Sürüm 14 (#184): the name in the bar of an extra screen window ("PC-2 · Ekran 2").
+  static String extraScreenName(String name, int screen) => '$name · Ekran $screen';
 
   /// `Sunucu: Türkiye (İstanbul) · doğrudan · 4 ms`; an empty name gives `Sunucu: —`.
   static String serverLine(String? name, bool? direct, int? ms) {
@@ -79,8 +81,12 @@ abstract final class SenseSessionStrings {
       'Ekranda değişiklik yok. Kare hızı henüz ölçülmedi; görüntü değişince en çok $v fps ile akar.';
   static String fpsHintStalling(int v, int? secs) =>
       secs == null || secs <= 0 ? 'Görüntü takılıyor: şu an $v fps geliyor' : "Görüntü takılıyor: son $secs sn'de $v fps geldi";
-  static String frameLine(int v, {bool still = false, bool stalling = false, int? remoteHz}) => [
-        'Kare hızı: $v fps',
+  static String frameLine(int v, {bool still = false, bool stalling = false, int? remoteHz}) =>
+      'Kare hızı: ${frameValue(v, still: still, stalling: stalling, remoteHz: remoteHz)}';
+
+  /// Sürüm 14 (#186): the value of the connection card's "Kare hızı" row.
+  static String frameValue(int v, {bool still = false, bool stalling = false, int? remoteHz}) => [
+        '$v fps',
         if (still) 'ekran durağan',
         if (stalling) 'takılıyor',
         if (remoteHz != null) 'karşı ekran $remoteHz Hz',

@@ -324,7 +324,7 @@ class SenseLinkLayer extends StatelessWidget {
 /// Karar #152: the rate the good-link card shows and its line. A still screen (K44 rule,
 /// or 0 fps on a healthy link) shows the last rate measured while the picture moved, else
 /// the reachable one; a moving picture the rate drawn on this screen. Null: not measured.
-({int shown, String line})? senseCardFrame(SenseLinkSample s, SenseFrameInfo f) {
+({int shown, String line, String value})? senseCardFrame(SenseLinkSample s, SenseFrameInfo f) {
   final fps = s.fps;
   if (fps == null) return null;
   final still = s.still || fps == 0;
@@ -333,6 +333,7 @@ class SenseLinkLayer extends StatelessWidget {
   return (
     shown: shown,
     line: SenseSessionStrings.frameLine(shown, still: still, stalling: stalling, remoteHz: f.remoteHz),
+    value: SenseSessionStrings.frameValue(shown, still: still, stalling: stalling, remoteHz: f.remoteHz),
   );
 }
 
@@ -427,9 +428,16 @@ class SenseLinkInfoLayer extends StatelessWidget {
             _InfoRow(
               key: const Key('sense-layer-info-server'),
               label: SenseLayerStrings.rowServer,
-              value: SenseSessionStrings.serverValue(serverName, s.rttMs?.round()),
+              value: SenseSessionStrings.serverValue(serverName),
             ),
-            if (fr != null) Text(fr.line, key: const Key('sense-layer-info-frames'), style: muted),
+            // Sürüm 14 (#186): a row like Yol and Sunucu (the fps box above is not repeated
+            // as a line of its own).
+            if (fr != null)
+              _InfoRow(
+                key: const Key('sense-layer-info-frames'),
+                label: SenseSessionStrings.frameRate,
+                value: fr.value,
+              ),
             Text(
               senseWorkingLimitsText(),
               textAlign: TextAlign.center,

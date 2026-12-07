@@ -252,15 +252,15 @@ void main() {
       expect(r.center.dy, closeTo(area.center.dy, 1));
     });
 
-    testWidgets('Sunucu row (#144): name and ms; empty name gives a dash', (tester) async {
+    testWidgets('Sunucu row (#144): only the place (the delay has its box); empty name gives a dash', (tester) async {
       const k = Key('sense-layer-info-server');
       await _pump(
           tester, SenseLinkInfoLayer(view: good, direct: true, serverName: 'Türkiye (İstanbul)', onClose: () {}),
           popupOpen: false);
-      expect(rowValue(tester, k), 'Türkiye (İstanbul) · 18 ms');
+      expect(rowValue(tester, k), 'Türkiye (İstanbul)');
       await _pump(tester, SenseLinkInfoLayer(view: good, direct: false, serverName: 'Almanya', onClose: () {}),
           popupOpen: false);
-      expect(rowValue(tester, k), 'Almanya · 18 ms');
+      expect(rowValue(tester, k), 'Almanya');
       expect(find.text('Aktarma'), findsOneWidget);
       await _pump(tester, SenseLinkInfoLayer(view: good, direct: true, serverName: '', onClose: () {}),
           popupOpen: false);
@@ -278,7 +278,9 @@ void main() {
               frame: const SenseFrameInfo(drawnFps: 60, remoteHz: 60),
               onClose: () {}),
           popupOpen: false);
-      expect(find.text('Kare hızı: 60 fps · karşı ekran 60 Hz'), findsOneWidget);
+      // Sürüm 14 (#186): a row like Yol and Sunucu.
+      expect(rowValue(tester, const Key('sense-layer-info-frames')), '60 fps · karşı ekran 60 Hz');
+      expect(find.text('Kare hızı'), findsOneWidget);
     });
 
     testWidgets('relay, unknown type, not measured and "Dalgalı" wording', (tester) async {
@@ -696,7 +698,7 @@ void main() {
       expect(c.infoOpen, isTrue);
       expect(find.text(SenseLayerStrings.goodTitle), findsOneWidget);
       expect(find.byKey(const Key('sense-layer-info-server')), findsOneWidget);
-      expect(find.text('Kare hızı: 58 fps · karşı ekran 144 Hz'), findsOneWidget, reason: 'moving picture: drawn rate');
+      expect(find.text('58 fps · karşı ekran 144 Hz'), findsOneWidget, reason: 'moving picture: drawn rate');
       SenseFrameCap.remove('p1');
 
       await tester.pumpWidget(const SizedBox());
