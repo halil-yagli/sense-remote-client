@@ -40,7 +40,7 @@ Widget _window(Widget page,
 Widget _list({
   List<SenseProject>? projects,
   SenseListState state = SenseListState.ready,
-  String? location,
+  Map<String, String> locations = const {},
   String? ledOpen,
   bool idOpen = false,
   String query = '',
@@ -52,7 +52,7 @@ Widget _list({
       health: exampleHealth(),
       onConnect: (_) {},
       onRetry: () {},
-      initialLocation: location,
+      initialLocations: locations,
       ledOpenId: ledOpen,
       initialIdOpen: idOpen,
       initialQuery: query,
@@ -93,7 +93,7 @@ void main() {
   }, skip: goldenSkip('list_a06_account'), tags: const ['golden']);
 
   testWidgets('a12: location filter Lobi', (tester) async {
-    await _shot(tester, 'list_a12_location', _window(_list(location: 'Lobi')));
+    await _shot(tester, 'list_a12_location', _window(_list(locations: const {'prj_muze': 'Lobi'})));
   }, skip: goldenSkip('list_a12_location'), tags: const ['golden']);
 
   testWidgets('Host + Controller menu, Kimlikle bağlan open', (tester) async {

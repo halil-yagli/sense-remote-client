@@ -80,17 +80,55 @@ void main() {
       expect(find.byKey(const ValueKey('sense-tile-prj_fuar-482913212')), findsNothing);
     });
 
-    testWidgets('location filter: only that place, groups open; Tümü back', (tester) async {
+    testWidgets('location filter is per project: only that place, Tümü back', (tester) async {
       await _pumpList(tester);
-      await tester.tap(find.byKey(const Key('sense-loc-Lobi')));
+      // The chips live inside the project group (#176); there is no filter above the groups.
+      expect(find.byKey(const Key('sense-list-locations')), findsNothing);
+      expect(find.byKey(const Key('sense-list-locations-prj_muze')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sense-loc-prj_muze-Lobi')));
       await tester.pump();
       expect(_tile('482913207'), findsOneWidget);
       expect(_tile('482913211'), findsOneWidget);
       expect(_tile('482913208'), findsNothing);
-      expect(find.text('1 çevrimiçi · 1 kapalı'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('sense-loc-all')));
+      expect(find.text('4 çevrimiçi · 1 kapalı'), findsOneWidget, reason: 'the group header keeps its own counts');
+      await tester.tap(find.byKey(const Key('sense-loc-all-prj_muze')));
       await tester.pump();
       expect(_tile('482913208'), findsOneWidget);
+    });
+
+    testWidgets('the same place name in two projects does not mix; the choice is handed on', (tester) async {
+      final projects = [
+        SenseProject(id: 'a', name: 'A', computers: [
+          pc('1', 'A1', location: 'Lobi'),
+          pc('2', 'A2', location: 'Hol'),
+        ]),
+        SenseProject(id: 'b', name: 'B', computers: [
+          pc('3', 'B1', location: 'Lobi'),
+          pc('4', 'B2', location: 'Hol'),
+        ]),
+      ];
+      Map<String, String>? saved;
+      setWindow(tester, const Size(1180, 1400));
+      await tester.pumpWidget(app(page(SenseComputersView(
+        projects: projects,
+        now: kNow,
+        onConnect: (_) {},
+        initialLocations: const {'b': 'Hol'},
+        onLocations: (m) => saved = m,
+      ))));
+      await tester.pump();
+      // A is the first group (open); B opens because a place is chosen in it.
+      Finder tile(String g, String id) => find.byKey(ValueKey('sense-tile-$g-$id'));
+      expect(tile('b', '4'), findsOneWidget);
+      expect(tile('b', '3'), findsNothing);
+      await tester.tap(find.byKey(const Key('sense-loc-a-Lobi')));
+      await tester.pump();
+      expect(tile('a', '1'), findsOneWidget);
+      expect(tile('a', '2'), findsNothing);
+      expect(saved, {'b': 'Hol', 'a': 'Lobi'});
+      await tester.tap(find.byKey(const Key('sense-loc-all-a')));
+      await tester.pump();
+      expect(saved, {'b': 'Hol'});
     });
 
     testWidgets('search narrows; no result offers Aramayı temizle', (tester) async {

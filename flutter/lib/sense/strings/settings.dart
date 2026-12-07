@@ -19,6 +19,47 @@ abstract final class SenseSettingsStrings {
   static const String catRole = 'Bu bilgisayarın rolü';
   static const String catConnections = 'Bağlantılar';
   static const String catNew = 'Yeni bağlantılar nasıl başlasın';
+
+  // Sürüm 14 (E5): "macOS izinleri" (prototype `p14MacHTML`).
+  static const String catMac = 'macOS izinleri';
+  static const String catKeys = 'Kısayol tuşları';
+  static String keysSummary(int n) => '$n tuş atanmış · hesabına kaydedilir';
+  static const String keysNotAssigned = 'atanmadı';
+  static const String keysAssign = 'Ata';
+  static const String keysChange = 'Değiştir';
+  static const String keysPress = 'Yeni tuş birleşimine bas… (Esc: vazgeç)';
+  static const String keysPressChip = 'tuşlara bas…';
+  static const String keysNeedModifier = 'En az Ctrl (Mac: Cmd) ya da Alt ile birlikte bas';
+  static const String keysNotAllowed = 'Bu tuş atanamaz';
+  static const String keysSaved = 'Kaydedildi · hesabına yazıldı';
+  static const String keysNotSaved = 'Bu bilgisayara kaydedildi · hesaba yazılamadı';
+  static const String keysReset = 'Varsayılana dön';
+  static const String keysCancel = 'Vazgeç';
+  static const String keysOther = 'başka bir işlem';
+  static String keysConflict(String combo, String action) => '$combo tuşu “$action” için kullanılıyor.';
+  static String keysForce(String action) => 'Yine de ata · “$action” boşalır';
+  static String keysHint(bool mac) =>
+      'Tuş birleşimi en az bir değiştirici (${mac ? 'Cmd' : 'Ctrl'} / ${mac ? 'Option' : 'Alt'}) içermeli. Aynı tuş iki işe atanamaz: çakışmada sorulur. “Sık kullanılanlar” kısayolları oturum listesinden atanır.';
+  static const String keyFullscreen = 'Tam ekran';
+  static const String keyPrevDisplay = 'Önceki ekran';
+  static const String keyToolbar = 'Çubuğu gizle / göster';
+  static const String keyClose = 'Bağlantıyı bitir';
+  static const String keyGhost = 'Hayalet mod';
+  static const String macMissing = 'eksik izin var';
+  static const String macOptionalMissing = 'isteğe bağlı eksik';
+  static const String macAllGranted = 'hepsi verildi';
+  static const String macGranted = 'Verildi';
+  static const String macNeeded = 'Gerekli';
+  static const String macGive = 'İzni ver';
+  static const String macScreen = 'Uzak ekranı görmek / göstermek için zorunlu';
+  static const String macAccessibility = 'Klavye ve fareyi kullanmak için zorunlu';
+  static const String macInput = 'Klavye kısayollarının bağlantıda doğru iletilmesi için (isteğe bağlı)';
+  static const String macCamera = 'Görüntülü görüşme için (isteğe bağlı)';
+  static const String macMicrophone = 'Görüntülü ve sesli görüşme için (isteğe bağlı)';
+  static const String macCameraLabel = 'Kamera';
+  static const String macMicrophoneLabel = 'Mikrofon';
+  static const String macHint =
+      'Eksik izin varsa soldaki Ayarlar satırında turuncu / kırmızı nokta görünür. İzinler Sistem Ayarları > Gizlilik ve Güvenlik içinde verilir.';
   static const String catIncoming = 'Gelen dosyalar ve kayıt';
   static const String catSecurity = 'Güvenlik';
   static const String catPerformance = 'Performans';
@@ -50,6 +91,11 @@ abstract final class SenseSettingsStrings {
   static const String qualityBalanced = 'Dengeli';
   static const String qualityFast = 'Hızlı';
   static const String viewOnly = 'Yalnız izleyerek başla';
+
+  /// Sürüm 14 (#2, 7b): stock RustDesk reads this default only for a computer never connected
+  /// before; the text says so instead of promising every connection.
+  static const String viewOnlyHint =
+      'Daha önce bağlanmadığın bilgisayarlarda uygulanır. Bağlandığın bilgisayarlarda oturum menüsündeki seçim geçerlidir.';
   static const String privacy = 'Hayalet modla başla';
   static const String privacyHint = 'Ziyaretçi saatinde bağlanırken.';
 

@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../../../../common.dart' show connect, gFFI;
 import '../../../../models/platform_model.dart' show bind;
@@ -24,6 +25,8 @@ class SenseComputersPage extends StatefulWidget {
     required this.account,
     required this.grants,
     this.backend = const SensePeersBridge(),
+    this.windowVisible = senseMainWindowVisible,
+    this.revCheck = senseFetchRev,
   });
 
   /// E-mail of the signed-in person (keys the group order on this computer).
@@ -31,15 +34,25 @@ class SenseComputersPage extends StatefulWidget {
   final SenseGrantsWatch grants;
   final SensePeersBackend backend;
 
+  /// Sürüm 14 (#191): false while the main window is hidden or minimized (no polling then).
+  final Future<bool> Function() windowVisible;
+
+  /// Sürüm 14 (#188): `GET /api/devices/rev` (tests give a fake).
+  final Future<SenseRevResult> Function(String? etag) revCheck;
+
   @override
   State<SenseComputersPage> createState() => _SenseComputersPageState();
 }
 
-class _SenseComputersPageState extends State<SenseComputersPage> {
+class _SenseComputersPageState extends State<SenseComputersPage> with WindowListener, WidgetsBindingObserver {
   late final SenseHealthCache _health = SenseHealthCache(widget.backend);
-  Timer? _onlineTimer;
-  Timer? _listTimer;
+  Timer? _tickTimer;
   Timer? _connectTimer;
+  bool _refreshing = false;
+  DateTime? _lastRefreshAt;
+  DateTime? _lastPullAt;
+  String? _etag;
+  Map<String, String> _locations = const {};
   String? _connecting;
 
   /// Tile order the person just set, shown until the panel list has it.
@@ -50,23 +63,67 @@ class _SenseComputersPageState extends State<SenseComputersPage> {
   void initState() {
     super.initState();
     _groupOrder = _readGroupOrder();
+    _locations = senseReadLocations(widget.backend.readLocal(senseLocationFilterKey(widget.account)));
     gFFI.groupModel.pull(force: false);
     _queryOnlines();
-    // Online state of the connection server, like the stock list.
-    _onlineTimer = Timer.periodic(const Duration(seconds: 20), (_) => _queryOnlines());
-    // Panel state (online, "Meşgul · kişi") comes with the list.
-    _listTimer = Timer.periodic(const Duration(seconds: 30), (_) => gFFI.groupModel.pull(force: true, quiet: true));
+    _lastPullAt = DateTime.now();
+    // Sürüm 14 (#188, #191): one beat every 10 s asks the panel only "did the list change?" (ETag /
+    // 304) and the connection server who is online; the full list is pulled when the answer says
+    // it changed (and at least once a minute). Nothing runs while the window is hidden or
+    // minimized; coming back to the front refreshes at once.
+    _tickTimer = Timer.periodic(kSenseListEvery, (_) => unawaited(_refresh()));
+    windowManager.addListener(this);
+    WidgetsBinding.instance.addObserver(this);
     widget.grants.addListener(_changed);
   }
 
   @override
   void dispose() {
-    _onlineTimer?.cancel();
-    _listTimer?.cancel();
+    _tickTimer?.cancel();
     _connectTimer?.cancel();
+    windowManager.removeListener(this);
+    WidgetsBinding.instance.removeObserver(this);
     widget.grants.removeListener(_changed);
     _health.dispose();
     super.dispose();
+  }
+
+  @override
+  void onWindowFocus() => unawaited(_refresh(front: true));
+
+  @override
+  void onWindowRestore() => unawaited(_refresh(front: true));
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_refresh(front: true));
+  }
+
+  /// One look at the panel and the connection server. [front]: the window just came to the front
+  /// (or the computer woke up): the list is pulled now, at most once every 2 s.
+  Future<void> _refresh({bool front = false, bool force = false}) async {
+    if (_refreshing || !mounted) return;
+    final now = DateTime.now();
+    if (front && _lastRefreshAt != null && now.difference(_lastRefreshAt!) < const Duration(seconds: 2)) return;
+    _refreshing = true;
+    _lastRefreshAt = now;
+    try {
+      if (!force && !front && !await widget.windowVisible()) return; // hidden or minimized: no polling
+      if (!mounted) return;
+      _queryOnlines();
+      // A fresh look (front / forced) asks without the known revision, so the answer carries it.
+      final r = await widget.revCheck(front || force ? null : _etag);
+      if (!mounted) return;
+      if (front || force || senseNeedsPull(r, knownEtag: _etag, lastPullAt: _lastPullAt, now: now)) {
+        final before = gFFI.groupModel.senseLastOkAt;
+        await gFFI.groupModel.pull(force: true, quiet: true);
+        _lastPullAt = DateTime.now();
+        // The revision is remembered only after a good pull, so a failed one is tried again.
+        if (gFFI.groupModel.senseLastOkAt != before && r.status == 200 && r.etag != null) _etag = r.etag;
+      }
+    } finally {
+      _refreshing = false;
+    }
   }
 
   void _changed() {
@@ -94,6 +151,16 @@ class _SenseComputersPageState extends State<SenseComputersPage> {
       if (mounted) SenseToast.show(context, SenseControllerStrings.orderSaved);
     } catch (_) {
       if (mounted) SenseToast.show(context, SenseControllerStrings.orderFailed);
+    }
+  }
+
+  /// Sürüm 14 (#176): the place chosen in each project is kept on this computer for the person.
+  Future<void> _saveLocations(Map<String, String> chosen) async {
+    _locations = chosen;
+    try {
+      await widget.backend.writeLocal(senseLocationFilterKey(widget.account), jsonEncode(chosen));
+    } catch (_) {
+      // Not being able to keep the choice is no reason to disturb the list.
     }
   }
 
@@ -191,12 +258,13 @@ class _SenseComputersPageState extends State<SenseComputersPage> {
       final peers = group.peers.toList();
       final loading = group.groupLoading.value || !group.initialized;
       final error = group.groupLoadError.value;
+      final stale = group.senseStale.value;
       return AnimatedBuilder(
         animation: group.peersModel,
         builder: (context, _) {
           final projects = _ordered(senseProjectsFrom(projectNames: names, peers: peers, order: group.senseOrder));
           final g = widget.grants;
-          final state = error.isNotEmpty
+          final state = error.isNotEmpty || (stale && projects.isEmpty)
               ? SenseListState.error
               : (loading && projects.isEmpty ? SenseListState.loading : SenseListState.ready);
           return SenseComputersView(
@@ -208,13 +276,16 @@ class _SenseComputersPageState extends State<SenseComputersPage> {
             // #149: nothing is locked or warned until the answer is settled (3 reads).
             canConnect: !g.settled || g.grants.can(SensePerm.connect),
             grantsMissing: g.settled && !g.grants.ok,
+            stale: stale,
+            initialLocations: _locations,
+            onLocations: _saveLocations,
             onConnect: (id) => _connect(projects, id),
             onConnectRelay: (id) => _connect(projects, id, SenseConnectKind.relay),
             canFileTransfer: g.settled && senseKindAllowed(SenseConnectKind.fileTransfer, g.grants),
             canTerminalTunnel: g.settled && senseKindAllowed(SenseConnectKind.terminal, g.grants),
             canRelay: !g.settled || g.grants.can(SensePerm.connect),
             onConnectKind: (id, kind) => _connect(projects, id, kind),
-            onRetry: () => group.pull(force: true),
+            onRetry: () => unawaited(_refresh(force: true)),
             onTileOrder: _saveTileOrder,
             onGroupOrder: _saveGroupOrder,
           );
@@ -249,3 +320,15 @@ bool senseKindAllowed(SenseConnectKind kind, SenseGrants g) => switch (kind) {
 /// Only that computer's own answer ends it; another computer's late answer does not.
 String? senseConnectingAfter(String? connecting, String finished) =>
     connecting == finished ? null : connecting;
+
+/// Sürüm 14 (#191): false while the main window is hidden (closed to the tray) or minimized.
+/// Anything unreadable counts as visible (the list then simply keeps its beat).
+Future<bool> senseMainWindowVisible() async {
+  try {
+    if (!await windowManager.isVisible()) return false;
+    if (await windowManager.isMinimized()) return false;
+    return true;
+  } catch (_) {
+    return true;
+  }
+}

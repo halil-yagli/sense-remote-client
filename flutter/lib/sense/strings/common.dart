@@ -29,6 +29,9 @@ abstract final class SenseCommonStrings {
   static const String retry = 'Yeniden dene';
   static const String unreadable = 'okunamadı';
 
+  /// Sürüm 14: the panel answered with a page or a server error instead of data (never the raw error).
+  static const String panelUnreachable = 'Panele şu an ulaşılamıyor. Birazdan tekrar deneyin.';
+
   /// Locked switch / option (T7).
   static const String managedByPanel = 'Panelden yönetilir';
 

@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/sense/data/option_keys.dart';
 import 'package:flutter_hbb/sense/screens/controller/sense_home_strings.dart';
+import 'package:flutter_hbb/sense/screens/session/data/account_view_prefs.dart';
 import 'package:flutter_hbb/sense/screens/controller/settings/data/incoming.dart';
 import 'package:flutter_hbb/sense/screens/controller/settings/data/settings_backend.dart';
 import 'package:flutter_hbb/sense/screens/controller/settings/sense_settings_page.dart';
@@ -81,6 +82,26 @@ class _FakeBackend extends SenseSettingsBackend {
 
   @override
   Future<(bool, bool?)> ghostStartAccount() async => (accountSupported, accountGhost);
+
+  // Sürüm 14 (#2, 7b): the account's quality and scaling.
+  SenseAccountView? acctView;
+  final acctQualityWrites = <String>[];
+  final acctScaleWrites = <String>[];
+
+  @override
+  Future<SenseAccountView?> accountView() async => acctView;
+
+  @override
+  Future<bool> setAccountQuality(String mode) async {
+    acctQualityWrites.add(mode);
+    return true;
+  }
+
+  @override
+  Future<bool> setAccountScale(String viewStyle) async {
+    acctScaleWrites.add(viewStyle);
+    return true;
+  }
 
   @override
   Future<bool> setGhostStartAccount(bool value) async {
@@ -242,6 +263,40 @@ void main() {
         await tester.pumpAndSettle(const Duration(seconds: 3));
         expect(b.writes.last.toString(), 'image_quality/userDefault=${e.value}');
       }
+    });
+
+    testWidgets('7b: quality and scaling are written to the account too (the account no longer wins)',
+        (tester) async {
+      final b = _FakeBackend()..acctView = const SenseAccountView(quality: 'low', scale: 'adaptive');
+      await _pump(tester, b, open: SenseSettingsCategory.newConnections);
+      // The account's values are shown and the local defaults follow them.
+      expect(find.text('Sığdır · Hızlı'), findsOneWidget);
+      expect(b.stores[SenseOptionStore.userDefault]!['image_quality'], 'low');
+      expect(b.stores[SenseOptionStore.userDefault]!['view_style'], 'adaptive');
+      await tester.tap(find.text(SenseSettingsStrings.qualityBest).last);
+      await tester.pumpAndSettle(const Duration(seconds: 3));
+      expect(b.writes.last.toString(), 'image_quality/userDefault=best');
+      expect(b.acctQualityWrites, ['best']);
+      await tester.tap(find.text(SenseSettingsStrings.viewOriginal));
+      await tester.pumpAndSettle(const Duration(seconds: 3));
+      expect(b.acctScaleWrites, ['original']);
+      expect(find.text('1:1 · İyi'), findsOneWidget);
+    });
+
+    testWidgets('7b: no account store, quality and scaling stay on this computer as before',
+        (tester) async {
+      final b = _FakeBackend();
+      await _pump(tester, b, open: SenseSettingsCategory.newConnections);
+      await tester.tap(find.text(SenseSettingsStrings.qualityBest).last);
+      await tester.pumpAndSettle(const Duration(seconds: 3));
+      expect(b.acctQualityWrites, isEmpty);
+      expect(b.writes.last.toString(), 'image_quality/userDefault=best');
+    });
+
+    testWidgets('7b: "Yalnız izleyerek başla" says where it applies', (tester) async {
+      final b = _FakeBackend();
+      await _pump(tester, b, open: SenseSettingsCategory.newConnections);
+      expect(find.text(SenseSettingsStrings.viewOnlyHint), findsOneWidget);
     });
 
     testWidgets('Yalnız izleyerek başla, Hayalet modla başla', (tester) async {
@@ -523,6 +578,7 @@ void main() {
         SenseSettingsCategory.role,
         SenseSettingsCategory.connections,
         SenseSettingsCategory.newConnections,
+        SenseSettingsCategory.keys,
         SenseSettingsCategory.incoming,
         SenseSettingsCategory.security,
         SenseSettingsCategory.performance,

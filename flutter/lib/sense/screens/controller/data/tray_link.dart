@@ -5,10 +5,11 @@
 //
 // The link comes in through `handleUriLink` (common.dart). It only signs out
 // when no connection window is open (C1: "Açık bağlantı yok."); with an open
-// connection the window just comes forward and nothing else happens. The
-// link carries nothing else: whoever opens it can at most sign this person
-// out, never in, and never touch a connection.
-import '../shell/account_box.dart' show SenseAccountBackend, SenseAccountBridge;
+// connection the window comes forward and the account box asks (Sürüm 14, 7b:
+// it used to do nothing, silently). The link carries nothing else: whoever
+// opens it can at most sign this person out, never in, and never touch a
+// connection.
+import '../shell/account_box.dart' show SenseAccountBackend, SenseAccountBridge, senseSignOutAsk;
 
 /// Authority of the tray's sign-out link (`tray_menu::SIGN_OUT_AUTHORITY`).
 const String kSenseTraySignOutAuthority = 'sense-signout';
@@ -31,7 +32,10 @@ Future<bool> senseTraySignOut({
   required Future<void> Function() bringToFront,
 }) async {
   await bringToFront();
-  if (await backend.openConnections() > 0) return false;
+  if (await backend.openConnections() > 0) {
+    senseSignOutAsk.value++; // the window is in front; the box asks "Çıkış yapılsın mı?"
+    return false;
+  }
   await backend.signOut();
   return true;
 }
