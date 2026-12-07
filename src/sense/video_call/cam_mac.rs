@@ -91,26 +91,47 @@ pub fn permission() -> Permission {
     }
 }
 
+/// A camera as AVFoundation lists it (Sürüm 14, GÖR-B2: "Kamerayı görüntüle" needs the height).
+pub(super) struct Listed {
+    pub id: String,
+    pub name: String,
+    pub kind: i32,
+    pub max_h: Option<u32>,
+}
+
 extern "C" fn device_cb(ctx: *mut c_void, uid: *const c_char, name: *const c_char, kind: i32, max_h: i32) {
     if ctx.is_null() || uid.is_null() || name.is_null() {
         return;
     }
-    let out = unsafe { &mut *(ctx as *mut Vec<CameraInfo>) };
+    let out = unsafe { &mut *(ctx as *mut Vec<Listed>) };
     let id = unsafe { CStr::from_ptr(uid) }.to_string_lossy().into_owned();
     let name = unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned();
     let max_h = if max_h > 0 { Some(max_h as u32) } else { None };
-    out.push(CameraInfo {
+    out.push(Listed {
         id,
         name,
-        desc: desc_label(kind_label(kind), max_h),
+        kind,
+        max_h,
     });
+}
+
+/// Listing needs no permission and opens no camera.
+pub(super) fn list_raw() -> Vec<Listed> {
+    let mut out: Vec<Listed> = Vec::new();
+    unsafe { SenseCamMacList(device_cb, &mut out as *mut Vec<Listed> as *mut c_void) };
+    out
 }
 
 /// Listing needs no permission.
 pub fn list() -> Result<Vec<CameraInfo>, CamError> {
-    let mut out: Vec<CameraInfo> = Vec::new();
-    unsafe { SenseCamMacList(device_cb, &mut out as *mut Vec<CameraInfo> as *mut c_void) };
-    Ok(out)
+    Ok(list_raw()
+        .into_iter()
+        .map(|c| CameraInfo {
+            desc: desc_label(kind_label(c.kind), c.max_h),
+            id: c.id,
+            name: c.name,
+        })
+        .collect())
 }
 
 /// The latest frame; AVFoundation's queue writes, the capture thread takes.
@@ -173,8 +194,21 @@ impl Drop for MacSource {
 /// Opens the camera (`""` = the system default) on the calling (capture) thread. Asks for the
 /// permission first when it was never asked.
 pub fn open(id: &str, want_w: u32, want_h: u32, fps: u32) -> Result<Box<dyn Source>, CamError> {
+    open_with(id, want_w, want_h, fps, true)
+}
+
+/// Sürüm 14, GÖR-B2: `ask = false` never shows the permission question ("Kamerayı görüntüle"
+/// runs in the `--server` process, with nobody asked at the Host); never asked reads as denied.
+pub(super) fn open_with(
+    id: &str,
+    want_w: u32,
+    want_h: u32,
+    fps: u32,
+    ask: bool,
+) -> Result<Box<dyn Source>, CamError> {
     match unsafe { SenseCamMacAuth() } {
         AUTH_AUTHORIZED => {}
+        AUTH_NOT_DETERMINED if !ask => return Err(CamError::Denied),
         AUTH_NOT_DETERMINED => {
             if !unsafe { SenseCamMacRequestAccess(ASK_TIMEOUT_MS) } {
                 return Err(CamError::Denied);

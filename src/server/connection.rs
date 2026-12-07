@@ -1289,6 +1289,12 @@ impl Connection {
                     // Sense Remote (Sürüm 14, GÖR-B): camera permission, ghost mode, profile;
                     // the camera state of a "Kamerayı görüntüle" connection (O22).
                     conn.sense_cam_tick();
+                    // Sense Remote (Sürüm 14, GÖR-B2; G-E1): the panel turned the camera
+                    // permission off during "Kamerayı görüntüle": the connection ends.
+                    if conn.view_camera && conn.authorized && !conn.sense_cam_allowed() {
+                        conn.on_close("No permission of viewing camera", true).await;
+                        break;
+                    }
                     // Sense Remote (O11): microphone level for the Host card during a call.
                     if conn.voice_calling {
                         if let Some(level) = crate::sense::chat_file::level_for_cm() {
@@ -2167,7 +2173,9 @@ impl Connection {
             platform_additions.insert("has_file_clipboard".into(), json!(has_file_clipboard));
         }
 
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        // Sense Remote (Sürüm 14, GÖR-B2; O22, K-3): a Mac Host shows its cameras too
+        // (`sense::video_call::view_cam`).
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         {
             platform_additions.insert("support_view_camera".into(), json!(true));
         }
@@ -3230,12 +3238,17 @@ impl Connection {
                     self.file_transfer = Some((ft.dir, ft.show_hidden));
                 }
                 Some(login_request::Union::ViewCamera(_vc)) => {
-                    if !Self::permission(keys::OPTION_ENABLE_CAMERA, &self.control_permissions) {
+                    // Sense Remote (Sürüm 14, GÖR-B2; G-E1, PR #182 O-2): the panel's camera
+                    // permission must be an explicit "Y", as for the video call.
+                    if !self.sense_cam_allowed() {
                         self.send_login_error("No permission of viewing camera")
                             .await;
                         sleep(1.).await;
                         return false;
                     }
+                    // Sense Remote (Sürüm 14, GÖR-B2; O22, K-3): the Mac's cameras (once).
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    crate::sense::video_call::view_cam::register();
                     self.view_camera = true;
                 }
                 Some(login_request::Union::Terminal(terminal)) => {

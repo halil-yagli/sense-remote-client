@@ -133,8 +133,7 @@ impl crate::TraitCapturer for Capturer {
                         crate::would_block_if_equal(&mut self.saved_raw_data, frame.inner())?;
                         frame.surface_to_bgra(self.height());
                         Ok(Frame::PixelBuffer(PixelBuffer {
-                            frame,
-                            data: PhantomData,
+                            inner: PixelData::Quartz(frame, PhantomData),
                             width: self.width(),
                             height: self.height(),
                         }))
@@ -152,15 +151,49 @@ impl crate::TraitCapturer for Capturer {
 }
 
 pub struct PixelBuffer<'a> {
-    frame: quartz::Frame,
-    data: PhantomData<&'a [u8]>,
+    inner: PixelData<'a>,
     width: usize,
     height: usize,
 }
 
+// Sense Remote (Sürüm 14, GÖR-B2; O22): a buffer can also be plain bytes (the Mac camera of
+// "Kamerayı görüntüle", `camera/mac.rs`); RustDesk's screen frames stay `Quartz`.
+enum PixelData<'a> {
+    Quartz(quartz::Frame, PhantomData<&'a [u8]>),
+    Bytes {
+        data: &'a [u8],
+        pixfmt: Pixfmt,
+        stride: usize,
+    },
+}
+
+impl<'a> PixelBuffer<'a> {
+    /// Sense Remote (GÖR-B2): `width`×`height` pixels of `pixfmt`, rows `stride` bytes apart.
+    pub fn with_stride(
+        data: &'a [u8],
+        pixfmt: Pixfmt,
+        width: usize,
+        height: usize,
+        stride: usize,
+    ) -> Self {
+        PixelBuffer {
+            inner: PixelData::Bytes {
+                data,
+                pixfmt,
+                stride,
+            },
+            width,
+            height,
+        }
+    }
+}
+
 impl<'a> crate::TraitPixelBuffer for PixelBuffer<'a> {
     fn data(&self) -> &[u8] {
-        &*self.frame
+        match &self.inner {
+            PixelData::Quartz(frame, _) => &**frame,
+            PixelData::Bytes { data, .. } => data,
+        }
     }
 
     fn width(&self) -> usize {
@@ -173,12 +206,18 @@ impl<'a> crate::TraitPixelBuffer for PixelBuffer<'a> {
 
     fn stride(&self) -> Vec<usize> {
         let mut v = Vec::new();
-        v.push(self.frame.stride());
+        match &self.inner {
+            PixelData::Quartz(frame, _) => v.push(frame.stride()),
+            PixelData::Bytes { stride, .. } => v.push(*stride),
+        }
         v
     }
 
     fn pixfmt(&self) -> Pixfmt {
-        Pixfmt::BGRA
+        match &self.inner {
+            PixelData::Quartz(..) => Pixfmt::BGRA,
+            PixelData::Bytes { pixfmt, .. } => *pixfmt,
+        }
     }
 }
 
