@@ -4,6 +4,9 @@
 // copy), so the wizard stops there until the app runs from /Applications.
 // Permissions: Apple lets them be approved only at the computer itself, once. A Host needs
 // Screen Recording, Accessibility and Input Monitoring; a Controller only Input Monitoring.
+// Camera and microphone (Sürüm 14, for the video call) follow as optional rows of both roles:
+// they never hold the step back, "İzin iste" shows the macOS prompt, a refusal is explained in
+// the row and sent to System Settings.
 // The state is read every second; a granted row turns green by itself.
 
 part of 'sense_install_wizard.dart';
@@ -70,15 +73,27 @@ extension _SenseInstallMacSteps on _SenseInstallWizardState {
     if (_permissionPolling) return;
     _permissionPolling = true;
     SenseMacPermissions? now;
+    SenseMacAvPermissions? nowAv;
     try {
       now = await widget.backend.macPermissions();
     } catch (_) {
       now = null;
+    }
+    try {
+      nowAv = await widget.backend.macAvPermissions();
+    } catch (_) {
+      nowAv = null;
     } finally {
       _permissionPolling = false;
     }
     final read = now;
-    if (!mounted || read == null || _step != SenseInstallStep.permissions) return;
+    final readAv = nowAv;
+    if (!mounted || _step != SenseInstallStep.permissions) return;
+    final avBefore = _avPermissions;
+    if (readAv != null && (avBefore == null || !avBefore.sameAs(readAv))) {
+      _update(() => _avPermissions = readAv);
+    }
+    if (read == null) return;
     final before = _permissions;
     if (before != null && before.sameAs(read)) return;
     _update(() => _permissions = read);
@@ -100,6 +115,22 @@ extension _SenseInstallMacSteps on _SenseInstallWizardState {
       await widget.backend.openMacPermission(permission);
     } catch (_) {
       // The row stays "Bekleniyor"; the button can be pressed again.
+    }
+  }
+
+  Future<void> _requestAv(SenseMacAv permission) async {
+    try {
+      await widget.backend.requestMacAv(permission);
+    } catch (_) {
+      // The row stays as it is; the next read shows what macOS answered.
+    }
+  }
+
+  Future<void> _openAvSettings(SenseMacAv permission) async {
+    try {
+      await widget.backend.openMacAvSettings(permission);
+    } catch (_) {
+      // The button can be pressed again.
     }
   }
 
@@ -149,6 +180,14 @@ extension _SenseInstallMacSteps on _SenseInstallWizardState {
           key: const Key('sense-perm-box'),
         ),
         if (!allGranted) _hint(_t('perm-hint')),
+        _hint(_t('perm-av-lead'), key: const Key('sense-perm-av-lead')),
+        _box(
+          Column(children: [
+            for (final p in SenseMacAv.values)
+              _avRow(p, _avPermissions?.state(p), last: p == SenseMacAv.values.last),
+          ]),
+          key: const Key('sense-perm-av-box'),
+        ),
         if (_agentRestartFailed)
           _statusBox(SenseLevel.warn, _t('perm-agent-failed'), const [],
               key: const Key('sense-perm-agent-error')),
@@ -205,6 +244,69 @@ extension _SenseInstallMacSteps on _SenseInstallWizardState {
           const SizedBox(width: _L.gap),
           _button(_t('perm-open'), () => _openPermission(permission),
               primary: current, key: Key('sense-perm-open-$name')),
+        ],
+      ]),
+    );
+    if (last) return row;
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: SenseColors.hover)),
+      ),
+      child: row,
+    );
+  }
+
+  /// Camera / microphone row: `state` null while it is being read.
+  Widget _avRow(SenseMacAv permission, SenseMacAvState? state, {required bool last}) {
+    final kind = permission.kind;
+    final granted = state == SenseMacAvState.granted;
+    final restricted = state == SenseMacAvState.restricted;
+    final prompt = state != null && !granted && !state.blocked;
+    final row = Padding(
+      key: Key('sense-perm-$kind'),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(permission.label,
+                style: SenseTextStyles.of(weight: SenseFontWeight.bold)),
+            Text(_t('perm-$kind-desc'),
+                style: SenseTextStyles.of(size: SenseFontSize.hint, color: SenseColors.textMuted)),
+            if (state != null && state.blocked)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(_t(restricted ? 'perm-av-restricted' : 'perm-av-denied'),
+                    key: Key('sense-perm-note-$kind'),
+                    style: SenseTextStyles.of(size: SenseFontSize.hint, color: SenseColors.warn)),
+              ),
+          ]),
+        ),
+        const SizedBox(width: _L.gap),
+        SenseChip(
+          key: Key('sense-perm-status-$kind'),
+          label: _t(state == null
+              ? 'perm-reading'
+              : granted
+                  ? 'perm-granted'
+                  : state == SenseMacAvState.denied
+                      ? 'perm-denied'
+                      : restricted
+                          ? 'perm-restricted'
+                          : 'perm-missing'),
+          level: granted
+              ? SenseLevel.ok
+              : state != null && state.blocked
+                  ? SenseLevel.warn
+                  : null,
+        ),
+        if (prompt) ...[
+          const SizedBox(width: _L.gap),
+          _button(_t('perm-request'), () => _requestAv(permission),
+              key: Key('sense-perm-request-$kind')),
+        ] else if (state == SenseMacAvState.denied) ...[
+          const SizedBox(width: _L.gap),
+          _button(_t('perm-open'), () => _openAvSettings(permission),
+              key: Key('sense-perm-open-$kind')),
         ],
       ]),
     );

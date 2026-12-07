@@ -171,6 +171,7 @@ class _SenseInstallWizardState extends State<SenseInstallWizard> {
   bool? _inApplications;
   bool _appsRechecked = false;
   SenseMacPermissions? _permissions;
+  SenseMacAvPermissions? _avPermissions;
   Timer? _permissionPoll;
   bool _permissionPolling = false;
   bool _laterWarned = false;
