@@ -352,20 +352,30 @@ impl OidcSession {
         }
         let code_url = match auth_request_res {
             Ok(HbbHttpResponse::<_>::Data(code_url)) => code_url,
+            // Sense Remote (Sürüm 14, UY14): a page or server error from the panel is told as
+            // `panel_unreachable`, never in the parser's words; the panel's short message stays.
             Ok(HbbHttpResponse::<_>::Error(err)) => {
-                Self::set_state_if_current(auth_attempt, REQUESTING_ACCOUNT_AUTH, err);
+                Self::set_state_if_current(
+                    auth_attempt,
+                    REQUESTING_ACCOUNT_AUTH,
+                    crate::sense::panel_error::failed_msg(&err),
+                );
                 return;
             }
             Ok(_) => {
                 Self::set_state_if_current(
                     auth_attempt,
                     REQUESTING_ACCOUNT_AUTH,
-                    "Invalid auth response".to_owned(),
+                    crate::sense::panel_error::PANEL_UNREACHABLE.to_owned(),
                 );
                 return;
             }
             Err(err) => {
-                Self::set_state_if_current(auth_attempt, REQUESTING_ACCOUNT_AUTH, err.to_string());
+                Self::set_state_if_current(
+                    auth_attempt,
+                    REQUESTING_ACCOUNT_AUTH,
+                    crate::sense::panel_error::failed_msg(&err.to_string()),
+                );
                 return;
             }
         };
@@ -428,7 +438,12 @@ impl OidcSession {
                     if err.contains("No authed oidc is found") {
                         // ignore, keep querying
                     } else {
-                        Self::set_state_if_current(auth_attempt, WAITING_ACCOUNT_AUTH, err);
+                        // Sense Remote (Sürüm 14, UY14): as above.
+                        Self::set_state_if_current(
+                            auth_attempt,
+                            WAITING_ACCOUNT_AUTH,
+                            crate::sense::panel_error::failed_msg(&err),
+                        );
                         return;
                     }
                 }

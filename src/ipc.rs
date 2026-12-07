@@ -470,9 +470,10 @@ pub enum Data {
     // Sense Remote (karar #84): a Controller session closed without a picture (or could not be
     // set up); UI process -> `--server`, which sends its logs to the panel. No answer, no path.
     SenseLog(crate::sense::log_upload::SenseLogIpc),
-    // Sense Remote (Sürüm 14, ÇK-0 skeleton; GÖR-B fills it): the video call between a Host
-    // connection in `--server` and its connection manager. Not sent or handled anywhere yet; never
-    // taken on the `_service` channel; a frame is never written to the log (see `Debug`).
+    // Sense Remote (Sürüm 14, GÖR-B): the video call between a Host connection in `--server`
+    // (the gate, `video_call::link::HostLink`) and its connection manager (the Host card's camera,
+    // `video_call::link::cm_*`). Never taken on the `_service` channel; a frame is never written
+    // to the log (see `Debug`).
     SenseCam(SenseCamIpc),
     #[cfg(target_os = "windows")]
     ClipboardFile(ClipboardFile),

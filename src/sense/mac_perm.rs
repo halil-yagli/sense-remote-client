@@ -159,6 +159,148 @@ fn run_fresh_check() -> bool {
     parse_fresh_answer(&out).unwrap_or(false)
 }
 
+// ---------------------------------------------------------------------------------------------
+// Sense Remote (Sürüm 14, GÖR-B; YH K6, G-F2, G-B4): camera and microphone permission for the
+// video call. macOS answers for the calling process (the app: setup wizard, Host card, session);
+// the question is the system's own dialog, asked from a worker thread (never the main thread).
+// ---------------------------------------------------------------------------------------------
+
+/// The two kinds the app asks about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AvKind {
+    Camera,
+    Microphone,
+}
+
+impl AvKind {
+    pub fn parse(kind: &str) -> Option<AvKind> {
+        match kind {
+            "camera" => Some(AvKind::Camera),
+            "microphone" => Some(AvKind::Microphone),
+            _ => None,
+        }
+    }
+
+    /// The media code shared with `cam_mac.mm` (`SenseAvMacAuth`).
+    pub fn media(self) -> i32 {
+        match self {
+            AvKind::Camera => 0,
+            AvKind::Microphone => 1,
+        }
+    }
+}
+
+/// Pure: `SenseAvMacAuth`'s answer as the word of `main_sense_mac_av_permission`. A missing usage
+/// text (-1) reads as `denied`: macOS would end the process on access.
+pub fn av_word(code: i32) -> &'static str {
+    match code {
+        0 => "undetermined",
+        1 => "restricted",
+        3 => "granted",
+        _ => "denied",
+    }
+}
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn SenseAvMacAuth(media: i32) -> i32;
+    fn SenseAvMacRequestAccess(media: i32, timeout_ms: u32) -> bool;
+}
+
+/// How long the system question may stay open.
+#[cfg(target_os = "macos")]
+const AV_ASK_TIMEOUT_MS: u32 = 120_000;
+
+/// `main_sense_mac_av_permission`: `granted` | `denied` | `undetermined` | `restricted`;
+/// `granted` on other systems (Windows tells only when the camera opens: "izin yok" then);
+/// `unknown_kind` for anything but `camera` / `microphone`. Never asks.
+pub fn av_permission(kind: &str) -> String {
+    let Some(kind) = AvKind::parse(kind) else {
+        return "unknown_kind".to_owned();
+    };
+    #[cfg(target_os = "macos")]
+    {
+        av_word(unsafe { SenseAvMacAuth(kind.media()) }).to_owned()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = kind;
+        "granted".to_owned()
+    }
+}
+
+/// `main_sense_mac_av_request`: asks macOS once (the system dialog) on a worker thread and returns
+/// at once; the answer is read with `av_permission`. `""` when asked (or nothing to ask),
+/// `unknown_kind` otherwise.
+pub fn av_request(kind: &str) -> String {
+    let Some(kind) = AvKind::parse(kind) else {
+        return "unknown_kind".to_owned();
+    };
+    #[cfg(target_os = "macos")]
+    {
+        let media = kind.media();
+        let _ = std::thread::Builder::new()
+            .name("sense-av-permission".to_owned())
+            .spawn(move || {
+                let granted = unsafe { SenseAvMacRequestAccess(media, AV_ASK_TIMEOUT_MS) };
+                hbb_common::log::info!("Sense Remote: macOS permission {media}: {granted}");
+            });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = kind;
+    String::new()
+}
+
+/// `main_sense_open_camera_settings` (G-B4 "izin yok"): the system's camera privacy page.
+/// `""` when opened, `failed` / `unsupported` otherwise.
+pub fn open_camera_settings() -> String {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        #[cfg(windows)]
+        let (cmd, arg) = ("explorer.exe", CAMERA_SETTINGS_WINDOWS);
+        #[cfg(target_os = "macos")]
+        let (cmd, arg) = ("open", CAMERA_SETTINGS_MACOS);
+        if std::process::Command::new(cmd).arg(arg).spawn().is_ok() {
+            String::new()
+        } else {
+            "failed".to_owned()
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        "unsupported".to_owned()
+    }
+}
+
+/// Windows: Ayarlar → Gizlilik → Kamera.
+pub const CAMERA_SETTINGS_WINDOWS: &str = "ms-settings:privacy-webcam";
+/// macOS: Sistem Ayarları → Gizlilik ve Güvenlik → Kamera.
+pub const CAMERA_SETTINGS_MACOS: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera";
+
+#[cfg(test)]
+mod av_tests {
+    use super::*;
+
+    #[test]
+    fn av_permission_words() {
+        assert_eq!(av_word(-1), "denied", "no usage text: never touch the device");
+        assert_eq!(av_word(0), "undetermined");
+        assert_eq!(av_word(1), "restricted");
+        assert_eq!(av_word(2), "denied");
+        assert_eq!(av_word(3), "granted");
+        assert_eq!(AvKind::parse("camera"), Some(AvKind::Camera));
+        assert_eq!(AvKind::parse("microphone"), Some(AvKind::Microphone));
+        assert_eq!(AvKind::parse("screen"), None);
+        assert_eq!(AvKind::Camera.media(), 0);
+        assert_eq!(AvKind::Microphone.media(), 1);
+        assert_eq!(av_permission("x"), "unknown_kind");
+        assert_eq!(av_request("x"), "unknown_kind");
+        assert!(CAMERA_SETTINGS_WINDOWS.starts_with("ms-settings:"));
+        assert!(CAMERA_SETTINGS_MACOS.contains("Privacy_Camera"));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

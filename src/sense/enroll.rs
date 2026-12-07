@@ -169,8 +169,11 @@ fn login_status_value(result: &AuthResult, api_server: &str) -> Value {
         });
     }
     if !result.failed_msg.is_empty() {
+        // Sense Remote (Sürüm 14, UY14): `panel_unreachable` reaches the wizard as its own type.
         let error = if result.failed_msg == "timeout" {
             "timeout"
+        } else if result.failed_msg == super::panel_error::PANEL_UNREACHABLE {
+            super::panel_error::PANEL_UNREACHABLE
         } else {
             "failed"
         };
@@ -1199,6 +1202,10 @@ mod tests {
         let value = login_status_value(&failed, API);
         assert_eq!(value["error"], "failed");
         assert_eq!(value["detail"], "Hesap kapalı");
+        // Sürüm 14 UY14: the panel answered with a page.
+        let mut down = result();
+        down.failed_msg = crate::sense::panel_error::failed_msg("expected value at line 1 column 1");
+        assert_eq!(login_status_value(&down, API)["error"], "panel_unreachable");
     }
 
     #[test]
