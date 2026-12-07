@@ -1979,7 +1979,9 @@ async fn get_http_response_async(
     danger_accept_invalid_cert: Option<bool>,
     original_danger_accept_invalid_cert: Option<bool>,
 ) -> ResultType<reqwest::Response> {
-    let http_client = create_http_client_async(
+    // Sense Remote (Sürüm 14, B4): the shared client of this thread when it asked for one (the
+    // grants poller, like the heartbeat); every other thread builds one per request, as upstream.
+    let http_client = sense_http_client(
         tls_type.unwrap_or(TlsType::Rustls),
         danger_accept_invalid_cert.unwrap_or(false),
     );
@@ -2012,7 +2014,13 @@ async fn get_http_response_async(
                 );
                 Ok(resp)
             }
-            Err(e) => Err(anyhow!("{:?}", e)),
+            Err(e) => {
+                sense_forget_http_client(
+                    tls_type.unwrap_or(TlsType::Rustls),
+                    danger_accept_invalid_cert.unwrap_or(false),
+                );
+                Err(anyhow!("{:?}", e))
+            }
         }
     } else {
         if let Some(b) = body.clone() {
@@ -2033,6 +2041,10 @@ async fn get_http_response_async(
                 Ok(resp)
             }
             Err(e) => {
+                sense_forget_http_client(
+                    tls_type.unwrap_or(TlsType::Rustls),
+                    danger_accept_invalid_cert.unwrap_or(false),
+                );
                 if (tls_type.is_none() || danger_accept_invalid_cert.is_none()) && e.is_request() {
                     if danger_accept_invalid_cert.is_none() {
                         log::warn!(
@@ -2119,6 +2131,18 @@ async fn http_request_http(
 /// HTTP request with raw TCP proxy support.
 #[tokio::main(flavor = "current_thread")]
 pub async fn http_request_sync(
+    url: String,
+    method: String,
+    body: Option<String>,
+    header: String,
+) -> ResultType<String> {
+    http_request_async(url, method, body, header).await
+}
+
+/// Sense Remote (Sürüm 14, B4): `http_request_sync` without its own runtime, so a thread with one
+/// long-lived runtime and `sense_share_http_clients_on_this_thread` (the grants poller) keeps its
+/// connection between requests.
+pub async fn http_request_async(
     url: String,
     method: String,
     body: Option<String>,

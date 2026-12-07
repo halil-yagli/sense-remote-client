@@ -2731,6 +2731,12 @@ pub fn main_sense_grants_refresh() {
     crate::sense::grants::ffi_grants_refresh()
 }
 
+// Sürüm 14 (B4): the UI process tells whether the main window is shown (slows the grants poll
+// while it is hidden).
+pub fn main_sense_ui_visible(visible: bool) {
+    crate::sense::grants::set_ui_visible(visible)
+}
+
 // S4 / H2 (D3b): changing this computer's role from the app.
 pub fn main_sense_role_status() -> String {
     crate::sense::role_change::ffi_role_status()

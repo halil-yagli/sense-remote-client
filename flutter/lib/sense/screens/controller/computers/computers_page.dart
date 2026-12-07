@@ -102,13 +102,17 @@ class _SenseComputersPageState extends State<SenseComputersPage> with WindowList
   /// One look at the panel and the connection server. [front]: the window just came to the front
   /// (or the computer woke up): the list is pulled now, at most once every 2 s.
   Future<void> _refresh({bool front = false, bool force = false}) async {
+    if (front) unawaited(bind.mainSenseUiVisible(visible: true)); // wakes the grants poll at once
     if (_refreshing || !mounted) return;
     final now = DateTime.now();
     if (front && _lastRefreshAt != null && now.difference(_lastRefreshAt!) < const Duration(seconds: 2)) return;
     _refreshing = true;
     _lastRefreshAt = now;
     try {
-      if (!force && !front && !await widget.windowVisible()) return; // hidden or minimized: no polling
+      // Sürüm 14 (B4): the Rust grants poll follows the window too (slow while hidden).
+      final visible = force || front || await widget.windowVisible();
+      unawaited(bind.mainSenseUiVisible(visible: visible));
+      if (!visible) return; // hidden or minimized: no polling
       if (!mounted) return;
       _queryOnlines();
       // A fresh look (front / forced) asks without the known revision, so the answer carries it.
