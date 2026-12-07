@@ -7,6 +7,9 @@ abstract final class SenseCameraStrings {
 
   /// Prototype `.cbar small`.
   static const String hint = 'Karşı bilgisayarın kamerası · kamera yetkisi panelden açık';
+
+  /// Y4 (prototype `noauth`): the same line when the permission is off.
+  static const String hintNoAuth = 'Karşı bilgisayarın kamerası · kamera yetkisi panelden kapalı';
   static const String takePicture = 'Görüntü al';
   static const String takePictureTooltip = 'Kamera görüntüsünü İndirilenler klasörüne kaydet';
   static const String backToScreen = 'Ekrana dön';

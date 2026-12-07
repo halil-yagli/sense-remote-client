@@ -86,19 +86,6 @@ class _SenseCallTilesState extends State<SenseCallTiles> {
           final small = b.clamp(_dragSmall ?? b.smallAt(p), senseTileBlock(large: false, mini: p.mini));
           return Stack(key: const Key('sense-call-tiles'), clipBehavior: Clip.none, children: [
             Positioned(
-              left: small.dx,
-              top: small.dy,
-              child: _drag(
-                onMove: (d) => setState(() => _dragSmall = (_dragSmall ?? small) + d),
-                onEnd: () {
-                  final at = _dragSmall;
-                  _dragSmall = null;
-                  if (at != null) hub.moveTo(small: b.clamp(at, senseTileBlock(large: false, mini: p.mini)));
-                },
-                child: _tile(own: true, mini: p.mini),
-              ),
-            ),
-            Positioned(
               left: large.dx,
               top: large.dy,
               child: _drag(
@@ -122,6 +109,20 @@ class _SenseCallTilesState extends State<SenseCallTiles> {
                     ),
                   ],
                 ]),
+              ),
+            ),
+            // "Sen" is painted last: it must never be hidden under the large tile (Y1).
+            Positioned(
+              left: small.dx,
+              top: small.dy,
+              child: _drag(
+                onMove: (d) => setState(() => _dragSmall = (_dragSmall ?? small) + d),
+                onEnd: () {
+                  final at = _dragSmall;
+                  _dragSmall = null;
+                  if (at != null) hub.moveTo(small: b.clamp(at, senseTileBlock(large: false, mini: p.mini)));
+                },
+                child: _tile(own: true, mini: p.mini),
               ),
             ),
           ]);

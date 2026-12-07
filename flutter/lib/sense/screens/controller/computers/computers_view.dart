@@ -538,7 +538,9 @@ class _LocationChip extends StatelessWidget {
                     text: ' $count',
                     style: SenseTextStyles.of(
                         size: SenseFontSize.hintLarge,
-                        color: SenseColors.textMuted)),
+                        // Sürüm 14 (UY14 follow-up, Y3): the prototype colour (#555) on the white selected chip;
+                        // the old muted grey was under 4:1, this is 7.5:1 (WCAG AA wants 4.5:1).
+                        color: selected ? SenseColors.textOnLightDim : SenseColors.textMuted)),
             ])),
           ),
         ),

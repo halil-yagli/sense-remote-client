@@ -108,10 +108,16 @@ class SenseTileBounds {
   Offset firstLarge() => clamp(Offset(SenseCallTileSize.start.dx, top + SenseCallTileSize.start.dy),
       senseTileBlock(large: true, mini: false));
 
+  /// Right of the large tile; when the area is too narrow for that (the Host's call column is
+  /// 256 px) it goes under the large tile and its strip, so it is never hidden behind it (Y1).
   Offset firstSmall(bool mini) {
     final l = firstLarge();
     final w = senseTileSize(large: true, mini: mini).width;
-    return clamp(Offset(l.dx + w + SenseSizes.callTileGap, l.dy), senseTileBlock(large: false, mini: mini));
+    final block = senseTileBlock(large: false, mini: mini);
+    final right = l.dx + w + SenseSizes.callTileGap;
+    if (right + block.width + SenseCallTileSize.edge <= area.width) return clamp(Offset(right, l.dy), block);
+    final under = senseTileBlock(large: true, mini: mini).height + SenseSizes.callTileGap;
+    return clamp(Offset(l.dx, l.dy + under), block);
   }
 
   Offset largeAt(SenseTilePlace p) =>
