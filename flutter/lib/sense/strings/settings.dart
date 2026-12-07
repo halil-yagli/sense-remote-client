@@ -95,7 +95,7 @@ abstract final class SenseSettingsStrings {
   /// Sürüm 14 (#2, 7b): the stock core reads this default only for a computer never connected
   /// before; the text says so instead of promising every connection.
   static const String viewOnlyHint =
-      'Daha önce bağlanmadığın bilgisayarlarda uygulanır. Bağlandığın bilgisayarlarda oturum menüsündeki seçim geçerlidir.';
+      'Yalnız ilk kez bağlandığın bilgisayarlarda uygulanır; sonraki bağlantılarda oturum menüsündeki seçim geçerlidir.';
   static const String privacy = 'Hayalet modla başla';
   static const String privacyHint = 'Ziyaretçi saatinde bağlanırken.';
 
