@@ -1,0 +1,101 @@
+{
+  "source": "sense-remote-panel packages/shared/test-vectors/uyum-matrisi-v1.json is the single source (TS14, Surum 14); the client copy (src/sense/testdata/uyum-matrisi-v1.json) must have the same SHA-256. It pins what a v13 and a v14 client send and what a panel before / after PR #127 does with it, plus the 13 permission rows (P4 order) the Host card must show verbatim (H7). No keys, no ids, no names of computers.",
+  "version": 1,
+  "rule": "A client that sends a field the live panel does not know must not be released before that panel is live (panel PR #127 `call` before client PR #182). `panel_pre127_accepts` is false exactly for the shapes that need panel #127.",
+  "audit_events": [
+    {
+      "name": "v14 call/start with call number",
+      "client": "v14",
+      "event": { "ev": "call/start", "video": false, "call": 1 },
+      "panel_pre127_accepts": false,
+      "panel_accepts": true
+    },
+    {
+      "name": "v14 call/end with call number",
+      "client": "v14",
+      "event": { "ev": "call/end", "call": 1, "secs": 100, "video_secs": 30 },
+      "panel_pre127_accepts": false,
+      "panel_accepts": true
+    },
+    {
+      "name": "v14 second call of the same connection",
+      "client": "v14",
+      "event": { "ev": "call/start", "video": false, "call": 2 },
+      "panel_pre127_accepts": false,
+      "panel_accepts": true
+    },
+    {
+      "name": "call/start without call number (before #127; no shipped client sends it)",
+      "client": "v14-early",
+      "event": { "ev": "call/start", "video": false },
+      "panel_pre127_accepts": true,
+      "panel_accepts": true
+    },
+    {
+      "name": "call/end without call number",
+      "client": "v14-early",
+      "event": { "ev": "call/end", "secs": 60, "video_secs": 0 },
+      "panel_pre127_accepts": true,
+      "panel_accepts": true
+    },
+    {
+      "name": "sec/unconfigured",
+      "client": "v14",
+      "event": { "ev": "sec/unconfigured" },
+      "panel_pre127_accepts": true,
+      "panel_accepts": true
+    },
+    {
+      "name": "sec/conn_refused_policy",
+      "client": "v14",
+      "event": { "ev": "sec/conn_refused_policy", "reason": "no_ticket" },
+      "panel_pre127_accepts": true,
+      "panel_accepts": true
+    },
+    {
+      "name": "device name smuggled into a call event is refused by every panel",
+      "client": "nobody",
+      "event": { "ev": "call/start", "video": false, "call": 1, "camera": "device name" },
+      "panel_pre127_accepts": false,
+      "panel_accepts": false
+    },
+    {
+      "name": "call number 0 is refused",
+      "client": "nobody",
+      "event": { "ev": "call/start", "video": false, "call": 0 },
+      "panel_pre127_accepts": false,
+      "panel_accepts": false
+    }
+  ],
+  "heartbeat": {
+    "v13_caps_max": 16,
+    "v14_caps_max": 32,
+    "panel_word_for_32": "caps_32",
+    "video_call_cap": "video_call",
+    "rule": "A v14 client puts `video_call` in its caps only when the panel's heartbeat answer said `caps_32`; a v13 client always sends at most 16."
+  },
+  "permission_rows": [
+    { "key": "keyboard", "option": "enable-keyboard", "label": "Klavye ve fare" },
+    { "key": "clipboard", "option": "enable-clipboard", "label": "Pano" },
+    { "key": "file_transfer", "option": "enable-file-transfer", "label": "Dosya aktarımı" },
+    { "key": "audio", "option": "enable-audio", "label": "Ses" },
+    { "key": "remote_restart", "option": "enable-remote-restart", "label": "Yeniden başlatma" },
+    { "key": "record_session", "option": "enable-record-session", "label": "Oturum kaydı" },
+    { "key": "block_input", "option": "enable-block-input", "label": "Yerel girişi engelleme" },
+    { "key": "privacy_mode", "option": "enable-privacy-mode", "label": "Hayalet mod" },
+    { "key": "terminal", "option": "enable-terminal", "label": "Terminal" },
+    { "key": "tunnel", "option": "enable-tunnel", "label": "Tünel" },
+    { "key": "camera", "option": "enable-camera", "label": "Kamera" },
+    { "key": "remote_printer", "option": "enable-remote-printer", "label": "Uzak yazıcı" },
+    {
+      "key": "remove_wallpaper",
+      "option": "allow-remove-wallpaper",
+      "label": "Duvar kâğıdını kaldırma"
+    }
+  ],
+  "rollback": {
+    "floor_in_tree": 14,
+    "floor_required_for_v14_release": 14,
+    "rule": "Both repos hold the same ROLLBACK_FLOOR at all times; the v14 tag is cut only after both are 14 (v13 has the #190 hole, v14 must not go back to it)."
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "note": "TS14 B6: POST /api/device/uninstalled. Test anahtari bellekte uretildi; yalniz acik anahtar yazilir.",
+  "prefix": "sense-remote/device-uninstalled/v1\n",
+  "skew_s": 300,
+  "device_pk": "ONDWA5r2YQmsG-6bynoN15R9i-v3ny7zveQE1_bN9BA",
+  "cases": [
+    {
+      "name": "remove_true",
+      "body": {
+        "id": "123456789",
+        "uuid": "dGVzdC11dWlk",
+        "ts": 1800000000,
+        "remove_from_panel": true,
+        "sig": "4viwVActfPg9LdicFmOS7lkA4bWjGdpj8lSjVKYYhwGtnb4a-bvuXI7PJdGkUWcdSEG5rSsbSPvNwGYDjSPPCA"
+      },
+      "signed_text": "sense-remote/device-uninstalled/v1\n{\"id\":\"123456789\",\"remove_from_panel\":true,\"ts\":1800000000,\"uuid\":\"dGVzdC11dWlk\"}",
+      "signature_valid": true
+    },
+    {
+      "name": "remove_false",
+      "body": {
+        "id": "123456789",
+        "uuid": "dGVzdC11dWlk",
+        "ts": 1800000060,
+        "remove_from_panel": false,
+        "sig": "VUHLigP_Iwqm0itzkmCKFZy5X9EvNWrHvINvuW4p8mLikEUn7XAravK40z4UEjbq2EQpVbI9dejnoJgissXLBA"
+      },
+      "signed_text": "sense-remote/device-uninstalled/v1\n{\"id\":\"123456789\",\"remove_from_panel\":false,\"ts\":1800000060,\"uuid\":\"dGVzdC11dWlk\"}",
+      "signature_valid": true
+    },
+    {
+      "name": "signature_for_other_ts",
+      "body": {
+        "id": "123456789",
+        "uuid": "dGVzdC11dWlk",
+        "ts": 1800000120,
+        "remove_from_panel": true,
+        "sig": "4viwVActfPg9LdicFmOS7lkA4bWjGdpj8lSjVKYYhwGtnb4a-bvuXI7PJdGkUWcdSEG5rSsbSPvNwGYDjSPPCA"
+      },
+      "signature_valid": false
+    },
+    {
+      "name": "signature_for_other_flag",
+      "body": {
+        "id": "123456789",
+        "uuid": "dGVzdC11dWlk",
+        "ts": 1800000180,
+        "remove_from_panel": true,
+        "sig": "E95MxTY1vTcmD0p4Ap9Lh_kcFas-BMo-9BMhlQ-wEEVGMWkfPdGLqg_5uJBfqJXxTRqY0gnA-L_TIm8RkUQcAg"
+      },
+      "signature_valid": false
+    }
+  ]
+}

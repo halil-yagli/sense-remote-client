@@ -896,6 +896,9 @@ pub mod identity_set;
 // Sense Remote (Sürüm 14, YŞ): the uninstall notice and the tray sign-out (`/api/device/*`).
 #[allow(dead_code)]
 pub mod lifecycle;
+// Sense Remote (Sürüm 14, TS14 B6): cross-repo vectors for the call audit events and the uninstall notice.
+#[cfg(test)]
+mod ts14_sozlesme_tests;
 #[allow(dead_code)]
 pub mod option_lock;
 #[allow(dead_code)]
