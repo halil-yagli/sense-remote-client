@@ -61,7 +61,9 @@ abstract final class SenseCallStageSize {
   static const double ringBar = 3;
   static const double ringGap = 6;
 
-  /// ⤢: the chat during a video call (`.ks-pane.wide`).
+  /// The chat during a video call (`.ks-pane`, 440 px at every window size) and with ⤢
+  /// (`.ks-pane.wide`).
+  static const double chat = SenseSizes.popupWidth;
   static const double wideChat = 640;
 
   // `.ks-mini`: the call card at the icon.

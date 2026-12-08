@@ -61,7 +61,9 @@ Future<void> settle(WidgetTester tester) async {
 Client halil() => Client(1, true, false, false, 'Halil Y.', '123456789', true, false, false)..file = true;
 
 Widget hostCard(SenseCallHub hub, {SenseCallFlow? flow, ValueChanged<bool>? onAnswer}) => app(
-      SizedBox(
+      Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
         width: SenseSizes.popupWidth,
         height: 680,
         child: Overlay(initialEntries: [
@@ -86,10 +88,14 @@ Widget hostCard(SenseCallHub hub, {SenseCallFlow? flow, ValueChanged<bool>? onAn
           ),
         ]),
       ),
+      ),
       still: true,
     );
 
 void main() {
+  // A failed test must not leave its hub owning the key for the next one.
+  tearDown(SenseCallRegistry.reset);
+
   testWidgets('#196 A: the stage is in the chat — other side large, "Sen" 120×68, one button row', (tester) async {
     setWindow(tester, area);
     final hub = activeHub(FakeCamSource());
@@ -293,7 +299,7 @@ void main() {
     await done(tester, [hub]);
   });
 
-  testWidgets('ringing, chat closed: the top card "görüntülü arıyor"; "sesli" for an older side', (tester) async {
+  testWidgets('incoming video call opens the chat and rings in its stage; an older side: "sesli" card', (tester) async {
     setWindow(tester, area);
     final src = FakeCamSource();
     final c = makeController(call: FakeCall());
@@ -301,13 +307,16 @@ void main() {
     final flow = SenseCallFlow(chat: c);
     await tester.pumpWidget(layer(hub, flow: flow));
     c.setPhase(SenseCallPhase.incoming);
-    await tester.pump();
-    expect(find.text('Sahadaki kişi görüntülü arıyor'), findsWidgets);
-    expect(find.byKey(const Key('sense-call-card-accept')), findsOneWidget);
+    await settle(tester);
+    expect(c.isOpen, isTrue, reason: '#73: an incoming call opens the chat');
+    expect(find.byKey(const Key('sense-call-stage-ring')), findsOneWidget);
+    expect(find.text('Sahadaki kişi görüntülü arıyor'), findsOneWidget);
+    expect(find.byKey(const Key('sense-call-card-incoming')), findsNothing, reason: 'not twice');
     src.peerSupported = false;
     c.setPhase(SenseCallPhase.idle);
     c.setPhase(SenseCallPhase.incoming);
-    await tester.pump();
+    await settle(tester);
+    expect(find.byKey(const Key('sense-call-stage-ring')), findsNothing);
     expect(find.text('Sahadaki kişi sesli arıyor'), findsWidgets);
     await tester.tap(find.byKey(const Key('sense-call-card-reject')));
     await tester.pump();

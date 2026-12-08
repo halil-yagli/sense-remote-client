@@ -384,9 +384,10 @@ class SenseChatLayerState extends State<SenseChatLayer> {
     final h = _area.height;
     final windowWidth = MediaQuery.maybeSizeOf(context)?.width ?? w;
     final hub = widget.callHub;
-    // #196 A: ⤢ makes the chat 640 px during a video call, never wider than the area.
-    final wanted = hub != null && hub.showVideo && hub.wide
-        ? SenseCallStageSize.wideChat
+    // #196 A (prototype `.ks-pane`): during a video call the chat is 440 px at every window
+    // size (1280×720 too) and ⤢ makes it 640 px; never wider than the area.
+    final wanted = hub != null && (hub.showVideo || hub.ringVideo)
+        ? (hub.showVideo && hub.wide ? SenseCallStageSize.wideChat : SenseCallStageSize.chat)
         : SenseLayout.popupWidth(windowWidth);
     final width = math.min(wanted, math.max(0.0, w - 2 * edge));
     final rightHalf = icon.dx + s / 2 > w / 2;
