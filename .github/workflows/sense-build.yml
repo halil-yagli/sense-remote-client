@@ -467,7 +467,7 @@ jobs:
       fail-fast: false
       matrix:
         job:
-          - { target: aarch64-apple-darwin, os: macos-26, arch: aarch64, extra-build-args: "--screencapturekit" }
+          - { target: aarch64-apple-darwin, os: macos-15, arch: aarch64, extra-build-args: "--screencapturekit" }
     steps:
       # Etiket derlemesinde surum numarasi etiketten gelir (uygulamaya ve dosya adina gider).
       - name: Set version from tag
@@ -659,7 +659,7 @@ jobs:
     name: macos-aarch64 sign and package
     needs: [verify-tag, preflight, macos]
     if: ${{ !cancelled() && needs.macos.result == 'success' }}
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     # "imza" ortami yalniz master ve v* etiketine acik. Baska dalda (ya da SENSE_MAC_SIGN=cert
     # degilken) ortam istenmez: is sirsiz calisir, betik ad-hoc imzalar (cert isteniyorsa uyariyla).
