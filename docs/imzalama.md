@@ -58,7 +58,11 @@ komutlar değeri **dosyadan** okur; ekranda yalnız komutun kendisi görünür.
    base64 -i AuthKey_XXXXXXXXXX.p8 | tr -d '\n' > notary-key.p8.b64
    ```
 
-### Yol B: Apple ID + uygulamaya özel parola
+### Yol B: Apple ID + uygulamaya özel parola (yedek yol)
+
+> Dikkat: `notarytool` bu yolda parolayı **komut satırı argümanı** olarak alır; koşucudaki süreç
+> listesinde görünebilir (günlükte maskelenir, ama süreç listesinde değil). Bu yüzden Yol A
+> (API anahtarı) önerilir; Yol B yalnız API anahtarı alınamıyorsa kullanılmalıdır.
 
 1. appleid.apple.com › Sign-In and Security › **App-Specific Passwords** › yeni parola
    (ad: `sense-remote-notary`). Metin dosyasına yazın: `notary-parola.txt`.
@@ -155,6 +159,17 @@ sertifikasının SHA-1 parmak izini (40 hex) yazabilirsiniz (`security find-iden
    xcrun stapler validate SenseRemote-<n>.dmg
    ```
 
+### Önerilen GitHub korumaları (D3)
+
+Sırları tutan `imza` ortamı Apple hesabınız adına imza atar; çalınması ağır sonuç doğurur:
+
+- Settings › Environments › `imza` › **Required reviewers**: Halil'i ekleyin. `master` ve `v*` derlemesi
+  `macos-notarize` işinde sizin onayınızı bekler (sırlar onaydan önce hiçbir işe verilmez).
+- Aynı ortamda **Deployment branches and tags**: yalnız `master` ve `v*`.
+- Settings › Rules › Rulesets: `v*` etiketlerini **koruyun** (yalnız yöneticiler oluşturabilsin; silme
+  ve güncelleme kapalı). Etiket atabilen kişi, onay gelmeden de imzalı sürüm tetikleyebilir.
+- `master` için: PR zorunlu, zorunlu `PR kontrolu` denetimi, doğrudan push kapalı.
+
 ## 6. Bilinmesi gerekenler
 
 - **İzinler bir kez düşer.** Kendinden imzalı sertifikadan Developer ID'ye geçiş Mac'lerde
@@ -171,9 +186,18 @@ sertifikasının SHA-1 parmak izini (40 hex) yazabilirsiniz (`security find-iden
   asla eklenmez.
 - **Notarization dmg'ye uygulanır.** Ticket dmg'ye zımbalanır; dmg'den çıkarılıp kopyalanan
   uygulama çevrimiçi Gatekeeper kontrolüne dayanır.
-- **Sır güvenliği.** Sırlar yalnız `imza` ortamında, yalnız imza ve notarization adımlarında
-  görünür; bu adımlarda derlenen kod çalıştırılmaz. p12 geçici, rastgele parolalı anahtar zincirine
-  alınır ve imzadan hemen sonra silinir. Günlüklerde değerler maskelenir.
+- **Sır güvenliği ve iş ayrımı.** Derlenmiş kod sırlarla aynı işte ve aynı koşucuda çalışmaz:
+  - `macos` işi: derler, sırsızdır.
+  - `macos-sign` işi: yalnız **uygulama imzası** için p12'yi (yalnız imza adımında) alır; notarization
+    kimliği bu işe verilmez. Sonra dmg'yi üretir ve derlenmiş uygulamayı `--version` ile çalıştırır
+    (sırsız adımlar); dmg'yi imzalamaz ve notarize etmez.
+  - `macos-notarize` işi (yalnız `developer_id`): **yeni, temiz koşucu**. Yalnız bu iş (uygulama imzasından
+    sonra) p12 ve notarization kimliğini birlikte görür. `checkout` kimlik bilgisi bırakmaz, sırsız işin
+    yüklediği dmg'yi indirir, depodaki betik ve sistem araçlarıyla (`codesign`, `security`, `notarytool`,
+    `stapler`) dmg'yi imzalar, notarize eder, zımbalar ve yükler. dmg'yi bağlamaz, uygulamayı çalıştırmaz.
+  - `macos-verify` işi: sırsız; `stapler validate`, `spctl`, `codesign --verify` ve nihai artifact yüklemesi.
+  p12 geçici, rastgele parolalı anahtar zincirine alınır ve imzadan hemen sonra silinir. Günlüklerde
+  değerler maskelenir.
 - **Geri dönüş.** `SENSE_MAC_SIGN` değişkenini `cert` ya da `adhoc` yapmak yeter; sırlara dokunmayın.
   Dikkat: `cert`'e dönerseniz `SENSE_MAC_CERT_P12/PASSWORD/SHA1` eski kendinden imzalı değerlerle
   yeniden yazılmalıdır (Developer ID p12 `cert` yoluna uymaz).

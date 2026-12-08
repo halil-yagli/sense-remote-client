@@ -12,8 +12,9 @@
 # (Mac sertifikasi ve notarization kimligi; master + v* etiketi) ve "deneme" (deneme yapi
 # anahtari; yalniz master).
 # Hicbir sir ucuncu taraf derleme koduyla (build.py, Flutter, vcpkg, cargo) ayni iste durmaz:
-# macOS isi imzasiz .app yukler, imza ayri "macos-sign" isinde yalniz depodaki betik ve sistem
-# araclariyla atilir (notarization da orada, derlenen kod calistirilmadan). Kurulumu:
+# macOS isi imzasiz .app yukler, uygulama imzasi ayri "macos-sign" isinde yalniz depodaki betik ve
+# sistem araclariyla atilir; dmg imzasi + notarization (notarytool kimligi) AYRI "macos-notarize"
+# isinde (derlenmis kod orada yok), dogrulama sirsiz "macos-verify" isinde. Kurulumu:
 # tools/sense-keys/README.md ve docs/imzalama.md.
 # PR'larda CALISMAZ (2026-11-21): PR kontrolu sense-pr.yml'de (Linux, yalniz degisen alan).
 # Tam Windows + macOS derlemesi ve testler master'a gonderimde, etikette ve elle calisir.
@@ -663,16 +664,20 @@ jobs:
           FEATURES=$(./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }} --print-features)
           cargo test --locked --release --lib --features "$FEATURES"
 
-  # Sense Remote: Mac imzasi + dmg. Sirlar ("imza" ortami) yalniz bu iste ve yalniz imza adiminda.
-  # Bu iste derleme araci yok: checkout, imzasiz .app artifact'i, depodaki betikler ve sistem
-  # araclari (codesign, security, hdiutil, ditto). create-dmg yalniz imzadan SONRA, sirsiz adimda
-  # ve commit SHA'siyla sabit. Imza adimindan once derlenen hicbir kod calismaz.
+  # Sense Remote: Mac uygulama imzasi + dmg. Uygulamayi imzalamak icin p12 sirlari ("imza" ortami)
+  # yalniz imza adiminda verilir. Bu iste derleme araci yok: checkout, imzasiz .app artifact'i,
+  # depodaki betikler ve sistem araclari (codesign, security, hdiutil, ditto). create-dmg yalniz
+  # imzadan SONRA, sirsiz adimda ve commit SHA'siyla sabit. Imza adimindan once derlenen hicbir kod
+  # calismaz; imzadan SONRA derlenen uygulama calisir (--version), bu yuzden dmg imzasi ve
+  # notarization (notarytool kimligi, p12) bu iste YAPILMAZ: ayri "macos-notarize" isinde.
   macos-sign:
     name: macos-aarch64 sign and package
     needs: [verify-tag, preflight, macos]
     if: ${{ !cancelled() && needs.macos.result == 'success' }}
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 30
+    outputs:
+      sign_mode: ${{ steps.package.outputs.sign_mode }}
     # "imza" ortami yalniz master ve v* etiketine acik. Baska dalda (ya da SENSE_MAC_SIGN cert /
     # developer_id degilken) ortam istenmez: is sirsiz calisir, betik ad-hoc imzalar (cert ya da
     # developer_id isteniyorsa uyariyla).
@@ -726,13 +731,6 @@ jobs:
           SENSE_MAC_CERT_SHA1: ${{ vars.SENSE_MAC_CERT_SHA1 }}
           SENSE_MAC_CERT_P12: ${{ secrets.SENSE_MAC_CERT_P12 }}
           SENSE_MAC_CERT_PASSWORD: ${{ secrets.SENSE_MAC_CERT_PASSWORD }}
-          # Yalniz developer_id: eksik kimlik daha imza adiminda yuksek sesle duser.
-          SENSE_NOTARY_KEY_P8: ${{ secrets.SENSE_NOTARY_KEY_P8 }}
-          SENSE_NOTARY_KEY_ID: ${{ secrets.SENSE_NOTARY_KEY_ID }}
-          SENSE_NOTARY_ISSUER_ID: ${{ secrets.SENSE_NOTARY_ISSUER_ID }}
-          SENSE_NOTARY_APPLE_ID: ${{ secrets.SENSE_NOTARY_APPLE_ID }}
-          SENSE_NOTARY_PASSWORD: ${{ secrets.SENSE_NOTARY_PASSWORD }}
-          SENSE_NOTARY_TEAM_ID: ${{ secrets.SENSE_NOTARY_TEAM_ID }}
         run: |
           bash .github/scripts/sense-macos-package.sh sign ./app/SenseRemote.app \
             ./flutter/macos/Runner/Release.entitlements "$SENSE_VERSION"
@@ -760,11 +758,53 @@ jobs:
           bash .github/scripts/sense-macos-package.sh package ./app/SenseRemote.app \
             "$SENSE_VERSION" ./out
 
-      # Yalniz developer_id (paket adimi imzadan okur): dmg imzalanir, notarize edilir (--wait),
-      # zimbalanir. Sirlar yalniz bu adimda; derlenen kod calistirilmaz (codesign, notarytool,
-      # stapler yalniz dmg dosyasina uygulanir).
-      - name: Sign, notarize and staple the dmg
+      # developer_id: dmg burada NOTARIZE EDILMEZ (bu iste derlenmis uygulama calisti); ayri
+      # "macos-notarize" isi ara artifact'i alir. Diger yollarda dmg nihai artifact'tir.
+      - name: Upload macOS build
+        if: ${{ steps.package.outputs.sign_mode != 'developer_id' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sense-remote-macos-aarch64
+          path: out/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the dmg for notarization
         if: ${{ steps.package.outputs.sign_mode == 'developer_id' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sense-macos-dmg-unnotarized
+          path: out/*.dmg
+          if-no-files-found: error
+          retention-days: 1
+
+  # Sense Remote: dmg imzasi + notarization + zimba (yalniz developer_id). Sir tutan TEK is bu:
+  # "imza" ortami (p12 + notarization kimligi) yalniz burada ve yalniz notarize adiminda. Yeni,
+  # temiz kosucu; derlenen hicbir kod bu iste YOK ve calismaz: checkout (kimlik bilgisi tutulmaz),
+  # sirsiz isin yukledigi dmg, depodaki betik ve sistem araclari (codesign, security, notarytool,
+  # stapler). dmg BAGLANMAZ, icindeki uygulama CALISTIRILMAZ; dogrulama sirsiz "macos-verify" isinde.
+  macos-notarize:
+    name: macos-aarch64 notarize
+    needs: [macos-sign]
+    if: ${{ !cancelled() && needs.macos-sign.result == 'success' && needs.macos-sign.outputs.sign_mode == 'developer_id' }}
+    runs-on: macos-26
+    timeout-minutes: 75
+    # developer_id imzasi yalniz master ve v* etiketinde atilir (dal derlemesi ad-hoc'a dusup bu
+    # isi atlar); "imza" ortami da yalniz oralara aciktir.
+    environment: imza
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download the dmg
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: sense-macos-dmg-unnotarized
+          path: ./dmg
+
+      - name: Sign, notarize and staple the dmg
         shell: bash
         env:
           SENSE_MAC_SIGN: ${{ vars.SENSE_MAC_SIGN }}
@@ -778,21 +818,52 @@ jobs:
           SENSE_NOTARY_PASSWORD: ${{ secrets.SENSE_NOTARY_PASSWORD }}
           SENSE_NOTARY_TEAM_ID: ${{ secrets.SENSE_NOTARY_TEAM_ID }}
         run: |
-          bash .github/scripts/sense-macos-package.sh notarize "./out/SenseRemote-${SENSE_VERSION}.dmg"
+          shopt -s nullglob
+          dmgs=(./dmg/SenseRemote-*.dmg)
+          [ "${#dmgs[@]}" -eq 1 ] || { echo "::error::Tek dmg beklenir, bulunan: ${#dmgs[@]}"; exit 1; }
+          bash .github/scripts/sense-macos-package.sh notarize "${dmgs[0]}"
 
-      # Sir YOK: zimba (stapler validate), Gatekeeper (spctl -t install) ve dmg icindeki
-      # uygulamanin imzasi (codesign --verify --deep --strict).
+      - name: Upload the notarized dmg
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sense-macos-dmg-notarized
+          path: dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 1
+
+  # Sir YOK: zimba (stapler validate), Gatekeeper (spctl -a -vvv -t install) ve dmg icindeki
+  # uygulamanin imzasi (codesign --verify --deep --strict). Gecerse nihai artifact buradan yuklenir.
+  macos-verify:
+    name: macos-aarch64 verify notarized
+    needs: [macos-notarize]
+    if: ${{ !cancelled() && needs.macos-notarize.result == 'success' }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download the notarized dmg
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: sense-macos-dmg-notarized
+          path: ./dmg
+
       - name: Verify the notarized dmg
-        if: ${{ steps.package.outputs.sign_mode == 'developer_id' }}
         shell: bash
         run: |
-          bash .github/scripts/sense-macos-package.sh verify-notarized "./out/SenseRemote-${SENSE_VERSION}.dmg"
+          shopt -s nullglob
+          dmgs=(./dmg/SenseRemote-*.dmg)
+          [ "${#dmgs[@]}" -eq 1 ] || { echo "::error::Tek dmg beklenir, bulunan: ${#dmgs[@]}"; exit 1; }
+          bash .github/scripts/sense-macos-package.sh verify-notarized "${dmgs[0]}"
 
       - name: Upload macOS build
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: sense-remote-macos-aarch64
-          path: out/*.dmg
+          path: dmg/*.dmg
           if-no-files-found: error
           retention-days: 14
 
@@ -801,8 +872,8 @@ jobs:
   # listesiyle derlenmis istemci bunlari kabul eder; uretim istemcisi reddeder (build_unknown_key).
   trial-sign:
     name: trial build statements
-    needs: [preflight, windows, macos-sign]
-    if: ${{ !cancelled() && needs.preflight.outputs.trial_version != '' && needs.macos-sign.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped') }}
+    needs: [preflight, windows, macos-sign, macos-notarize, macos-verify]
+    if: ${{ !cancelled() && needs.preflight.outputs.trial_version != '' && needs.macos-sign.result == 'success' && (needs.macos-notarize.result == 'success' || needs.macos-notarize.result == 'skipped') && (needs.macos-verify.result == 'success' || needs.macos-verify.result == 'skipped') && (needs.windows.result == 'success' || needs.windows.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: deneme
@@ -853,8 +924,8 @@ jobs:
   # yalniz v* etiketine acik).
   release-draft:
     name: draft release
-    needs: [verify-tag, windows, macos-sign]
-    if: ${{ startsWith(github.ref, 'refs/tags/') }}
+    needs: [verify-tag, windows, macos-sign, macos-notarize, macos-verify]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.verify-tag.result == 'success' && needs.windows.result == 'success' && needs.macos-sign.result == 'success' && (needs.macos-notarize.result == 'success' || needs.macos-notarize.result == 'skipped') && (needs.macos-verify.result == 'success' || needs.macos-verify.result == 'skipped') }}
     runs-on: ubuntu-24.04
     environment: surum
     permissions:

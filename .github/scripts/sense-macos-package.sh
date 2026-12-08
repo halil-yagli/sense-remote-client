@@ -23,9 +23,8 @@
 #                                   zorunlu, developer_id'de istege bagli: verilirse eslesmeli)
 #         SENSE_MAC_CERT_P12        p12, base64 (SIR; GitHub ortami "imza")
 #         SENSE_MAC_CERT_PASSWORD   p12 parolasi (SIR; GitHub ortami "imza")
-#         developer_id icin ayrica notarization kimligi (SIR), ikisinden biri:
-#           SENSE_NOTARY_KEY_P8 (base64) + SENSE_NOTARY_KEY_ID + SENSE_NOTARY_ISSUER_ID
-#           SENSE_NOTARY_APPLE_ID + SENSE_NOTARY_PASSWORD + SENSE_NOTARY_TEAM_ID
+#       Notarization kimligi bu adima VERILMEZ (derlenen kod bu isin sonraki adimlarinda calisir);
+#       "notarize" ayri bir istir (macos-notarize), kimlik orada denetlenir.
 #       cert istenip sirlar yoksa: etiket (yayin) derlemesi DUSER; diger derlemeler uyariyla
 #       adhoc surer (dal derlemeleri "imza" ortamina erisemez).
 #   sense-macos-package.sh package <SenseRemote.app> <sense surumu> <cikti klasoru>
@@ -33,10 +32,14 @@
 #       DR, SENSE_MAC_CERT_SHA1 (acik bilgi) ile denetlenir. Ortam: SENSE_MAC_SIGN,
 #       SENSE_MAC_CERT_SHA1, EXPECTED_BASE_VERSION. Bu adima SIR VERILMEZ. GITHUB_OUTPUT'a
 #       sign_mode=<adhoc|cert|developer_id> yazar.
-#   sense-macos-package.sh notarize <dmg>            (yalniz developer_id; SIRLAR bu adimda)
+#   sense-macos-package.sh notarize <dmg>            (yalniz developer_id; AYRI is: macos-notarize)
+#       Sirlar yalniz bu istedir: SENSE_MAC_CERT_P12 / SENSE_MAC_CERT_PASSWORD ve notarization
+#       kimligi, ikisinden biri:
+#         SENSE_NOTARY_KEY_P8 (base64) + SENSE_NOTARY_KEY_ID + SENSE_NOTARY_ISSUER_ID   (onerilen)
+#         SENSE_NOTARY_APPLE_ID + SENSE_NOTARY_PASSWORD + SENSE_NOTARY_TEAM_ID
 #       p12'yi gecici zincire alir, dmg'yi imzalar, zinciri siler, notarytool ile gonderir
-#       (--wait), kabul edilirse stapler ile zimbalar. Derlenen kod calistirilmaz.
-#   sense-macos-package.sh verify-notarized <dmg>    (SIRSIZ)
+#       (--wait), kabul edilirse stapler ile zimbalar. dmg'yi BAGLAMAZ, uygulamayi CALISTIRMAZ.
+#   sense-macos-package.sh verify-notarized <dmg>    (SIRSIZ; ayri is: macos-verify)
 #       stapler validate, spctl -a -vvv -t install, dmg icinde codesign --verify --deep --strict.
 #
 # Uretir: <cikti>/SenseRemote-<n>.dmg (icinde uygulama + Applications kisayolu), sonra dmg'yi
@@ -107,9 +110,6 @@ resolve_sign_mode() {
   fi
   [[ -n "${SENSE_MAC_CERT_P12:-}" ]] || missing+=" SENSE_MAC_CERT_P12"
   [[ -n "${SENSE_MAC_CERT_PASSWORD:-}" ]] || missing+=" SENSE_MAC_CERT_PASSWORD"
-  if [[ "$requested" == "developer_id" ]]; then
-    missing+=$(notary_missing)
-  fi
   if [[ -z "$missing" ]]; then
     sign_mode="$requested"
     return 0

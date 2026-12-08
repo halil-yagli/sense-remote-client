@@ -599,11 +599,15 @@ check "Apple ID'de takım kimliği eksik" test "$(missing_probe SENSE_NOTARY_APP
 check "developer_id + tüm sırlar (API) → developer_id" test "$(mode_probe "${dev_full[@]}" "${api_full[@]}" GITHUB_REF_TYPE=tag)" = developer_id
 check "developer_id + tüm sırlar (Apple ID) → developer_id" test "$(mode_probe "${dev_full[@]}" "${apple_full[@]}" GITHUB_REF=refs/heads/master)" = developer_id
 check "developer_id + sır yok (başka dal) → adhoc" test "$(mode_probe SENSE_MAC_SIGN=developer_id GITHUB_REF=refs/heads/ci/deneme GITHUB_REF_TYPE=branch)" = adhoc
-check "developer_id + notarization yok (başka dal) → adhoc" test "$(mode_probe "${dev_full[@]}" GITHUB_REF_TYPE=branch)" = adhoc
+check "developer_id + p12 var: notarization kimliği imza adımında istenmez" test "$(mode_probe "${dev_full[@]}" GITHUB_REF_TYPE=tag)" = developer_id
 refuse "developer_id + sır yok (master) → düşer" pkg_env SENSE_MAC_SIGN=developer_id GITHUB_REF=refs/heads/master GITHUB_REF_TYPE=branch bash -c "source '$package_script'; resolve_sign_mode"
-refuse "developer_id + notarization yok (etiket) → düşer" pkg_env "${dev_full[@]}" GITHUB_REF_TYPE=tag bash -c "source '$package_script'; resolve_sign_mode"
-refuse "developer_id + p12 parolası yok (etiket) → düşer" pkg_env SENSE_MAC_SIGN=developer_id SENSE_MAC_CERT_P12=x "${api_full[@]}" GITHUB_REF_TYPE=tag bash -c "source '$package_script'; resolve_sign_mode"
-refuse "developer_id + bozuk parmak izi (etiket) → düşer" pkg_env "${dev_full[@]}" "${api_full[@]}" SENSE_MAC_CERT_SHA1=abc GITHUB_REF_TYPE=tag bash -c "source '$package_script'; resolve_sign_mode"
+refuse "developer_id + p12 parolası yok (etiket) → düşer" pkg_env SENSE_MAC_SIGN=developer_id SENSE_MAC_CERT_P12=x GITHUB_REF_TYPE=tag bash -c "source '$package_script'; resolve_sign_mode"
+refuse "developer_id + bozuk parmak izi (etiket) → düşer" pkg_env "${dev_full[@]}" SENSE_MAC_CERT_SHA1=abc GITHUB_REF_TYPE=tag bash -c "source '$package_script'; resolve_sign_mode"
+# notarize işi: kimlik eksikse zincire hiç dokunmadan düşer (macOS araçları gerekmez).
+touch "$root/deneme.dmg"
+refuse "notarize: notarization kimliği yok → düşer" pkg_env "${dev_full[@]}" bash -c "source '$package_script'; cmd_notarize '$root/deneme.dmg'"
+refuse "notarize: kimlik yarım (issuer yok) → düşer" pkg_env "${dev_full[@]}" SENSE_NOTARY_KEY_P8=x SENSE_NOTARY_KEY_ID=x bash -c "source '$package_script'; cmd_notarize '$root/deneme.dmg'"
+refuse "notarize: mod developer_id değil → düşer" pkg_env SENSE_MAC_SIGN=cert bash -c "source '$package_script'; cmd_notarize '$root/deneme.dmg'"
 check "cert modu master'da eskisi gibi: sır yok → adhoc" test "$(mode_probe SENSE_MAC_SIGN=cert SENSE_MAC_CERT_SHA1=0000000000000000000000000000000000000000 GITHUB_REF=refs/heads/master GITHUB_REF_TYPE=branch)" = adhoc
 check "ad-hoc (boş mod) → adhoc" test "$(mode_probe SENSE_MAC_SIGN=)" = adhoc
 
