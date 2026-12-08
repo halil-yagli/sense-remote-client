@@ -899,6 +899,9 @@ pub mod lifecycle;
 // Sense Remote (Sürüm 14, TS14 B6): cross-repo vectors for the call audit events and the uninstall notice.
 #[cfg(test)]
 mod ts14_sozlesme_tests;
+// Sense Remote (Sürüm 15, S15-3): the update migration contract (no envelope -> refuse, one envelope -> open).
+#[cfg(test)]
+mod s15_zarfsiz_gecis_tests;
 #[allow(dead_code)]
 pub mod option_lock;
 #[allow(dead_code)]
