@@ -1,21 +1,17 @@
 // Sense Remote (Sürüm 14, GÖR-AR): the video call's rules without a screen — the core's
-// answer, what each tile and button shows (G-B4), the tiles' place (O11 Düzen), the hub
+// answer, what each view and button shows (G-B4), the hub (⤢ of the chat, #196 A)
 // (camera on with the call, off with its end: #193, G-A3, R1), ringing (G-A2, V3) and
 // "Kamerayı görüntüle" during a call (G-C2).
 
 import 'dart:io';
 
-import 'package:flutter/painting.dart';
 import 'package:flutter_hbb/sense/screens/session/lists/rules.dart';
 import 'package:flutter_hbb/sense/screens/shared/call/call_flow.dart';
 import 'package:flutter_hbb/sense/screens/shared/call/call_hub.dart';
 import 'package:flutter_hbb/sense/screens/shared/call/data/cam_state.dart';
-import 'package:flutter_hbb/sense/screens/shared/call/data/tile_place.dart';
 import 'package:flutter_hbb/sense/screens/shared/chat/chat_controller.dart';
 import 'package:flutter_hbb/sense/screens/shared/chat/chat_entry.dart';
 import 'package:flutter_hbb/sense/strings/call.dart';
-import 'package:flutter_hbb/sense/tokens/sense_tokens.dart';
-import 'package:flutter_hbb/sense/screens/host_live/sense_cm_geometry.dart' show kSenseCmCallColumn;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
@@ -124,57 +120,6 @@ void main() {
       expect(old.shown, isFalse);
       expect(old.status, SenseCallStrings.stVoiceOnly);
     });
-
-    test('G-B5: × only while this side\'s camera is off', () {
-      expect(senseTilesHideable(st('on', 'on')), isFalse);
-      expect(senseTilesHideable(st('off', 'on')), isTrue);
-      expect(senseTilesHideable(st('none', 'on')), isTrue);
-    });
-  });
-
-  group('tile place', () {
-    const area = Size(1280, 720);
-    const b = SenseTileBounds(area: area, top: SenseSizes.sessionToolbarHeight, island: true);
-
-    test('first place is the top left, under the bar; "Sen" beside the large one', () {
-      final l = b.firstLarge();
-      expect(l, Offset(SenseCallTileSize.start.dx, SenseSizes.sessionToolbarHeight + SenseCallTileSize.start.dy));
-      final s = b.firstSmall(false);
-      expect(s.dx, l.dx + SenseSizes.callTileLargeWidth + SenseSizes.callTileGap);
-      expect(s.dy, l.dy);
-    });
-
-    test('Y1: in the Host call column (256 px) "Sen" goes under the large tile and its strip', () {
-      const narrow = SenseTileBounds(area: Size(kSenseCmCallColumn, 600));
-      final l = narrow.firstLarge();
-      final s = narrow.firstSmall(false);
-      final block = senseTileBlock(large: true, mini: false);
-      expect(s.dx, l.dx);
-      expect(s.dy, greaterThanOrEqualTo(l.dy + block.height), reason: 'not hidden behind the large tile');
-      expect(s.dx + SenseCallTileSize.small.width, lessThanOrEqualTo(kSenseCmCallColumn));
-    });
-
-    test('never outside the area, never under the bar or the island', () {
-      final block = senseTileBlock(large: true, mini: false);
-      expect(b.clamp(const Offset(-500, -500), block),
-          const Offset(SenseCallTileSize.edge, SenseSizes.sessionToolbarHeight + SenseCallTileSize.edge));
-      final far = b.clamp(const Offset(5000, 5000), block);
-      expect(far.dx + block.width, area.width - SenseCallTileSize.edge);
-      expect(far.dy + block.height, area.height - SenseCallTileSize.edge);
-      final centre = b.clamp(Offset(area.width / 2 - block.width / 2, 0), block);
-      expect(centre.dy,
-          SenseSizes.sessionToolbarHeight + SenseSizes.islandHeightHover + SenseCallTileSize.edge);
-    });
-
-    test('remembered as JSON; broken text = first place', () {
-      const p = SenseTilePlace(large: Offset(40, 90), small: Offset(300, 90), mini: true);
-      final back = SenseTilePlace.decode(p.encode());
-      expect(back.large, const Offset(40, 90));
-      expect(back.small, const Offset(300, 90));
-      expect(back.mini, isTrue);
-      expect(SenseTilePlace.decode('{').large, isNull);
-      expect(senseTileSize(large: true, mini: true), SenseCallTileSize.small);
-    });
   });
 
   group('hub', () {
@@ -185,7 +130,7 @@ void main() {
       await settle();
       expect(src.starts, ['cam1']);
       expect(hub.state.me, SenseCamStatus.on);
-      expect(hub.showTiles, isTrue);
+      expect(hub.showVideo, isTrue);
       expect(SenseCallRegistry.videoOn('s1'), isTrue);
       hub.dispose();
     });
@@ -194,7 +139,7 @@ void main() {
       final src = FakeCamSource(available: false);
       final hub = activeHub(src);
       await settle();
-      expect(hub.showTiles, isFalse);
+      expect(hub.showVideo, isFalse);
       expect(src.starts, isEmpty);
       expect(SenseCallRegistry.videoOn('s1'), isFalse);
       hub.dispose();
@@ -224,7 +169,7 @@ void main() {
       await hub.chat.endCall();
       expect(src.stops, 1);
       expect(hub.running, isFalse);
-      expect(hub.showTiles, isFalse);
+      expect(hub.showVideo, isFalse);
       hub.dispose();
     });
 
@@ -237,19 +182,34 @@ void main() {
       expect(src.stops, 1);
     });
 
-    test('× hides only while the camera is off; "Kutuları göster" brings them back', () async {
+    test('#196 A: "Sen" stays while the camera is on or off; ⤢ is for this call only', () async {
       final src = FakeCamSource();
       final hub = activeHub(src);
       await settle();
       await settle();
-      hub.hide();
-      expect(hub.hidden, isFalse, reason: 'camera on: cannot hide');
+      expect(hub.showVideo, isTrue);
       await hub.stopCamera();
-      hub.hide();
-      expect(hub.hidden, isTrue);
-      expect(hub.showTiles, isFalse);
-      hub.show();
-      expect(hub.showTiles, isTrue);
+      expect(hub.showVideo, isTrue, reason: 'the stage stays; there is no hide any more');
+      expect(hub.wide, isFalse);
+      hub.toggleWide();
+      expect(hub.wide, isTrue);
+      await hub.chat.endCall();
+      expect(hub.wide, isFalse, reason: 'the next call starts at 440 px');
+      hub.dispose();
+    });
+
+    test('#196 A: a video call rings in the stage; an older side or no GÖR-B body does not', () async {
+      final src = FakeCamSource();
+      final c = makeController(call: FakeCall());
+      final hub = SenseCallHub(key: 'r', source: src, chat: c, pictures: false);
+      expect(hub.ringVideo, isFalse);
+      c.setPhase(SenseCallPhase.incoming);
+      expect(hub.ringVideo, isTrue);
+      expect(src.starts, isEmpty, reason: 'G8: no camera before Kabul et');
+      c.setPhase(SenseCallPhase.idle);
+      src.peerSupported = false;
+      c.setPhase(SenseCallPhase.calling);
+      expect(hub.ringVideo, isFalse);
       hub.dispose();
     });
 
@@ -286,21 +246,12 @@ void main() {
       await settle();
       expect(a.owner, isTrue);
       expect(b.owner, isFalse);
-      expect(b.showTiles, isFalse);
+      expect(b.showVideo, isFalse);
       expect(src.starts, ['cam1']);
       b.dispose();
       a.dispose();
     });
 
-    test('place is saved on this computer', () async {
-      final src = FakeCamSource();
-      final hub = activeHub(src);
-      hub.moveTo(large: const Offset(100, 200));
-      expect(SenseTilePlace.decode(src.place).large, const Offset(100, 200));
-      hub.toggleMini();
-      expect(SenseTilePlace.decode(src.place).mini, isTrue);
-      hub.dispose();
-    });
   });
 
   group('ringing (G-A2, V3)', () {

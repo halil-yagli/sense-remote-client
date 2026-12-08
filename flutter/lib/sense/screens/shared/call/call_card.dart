@@ -35,6 +35,7 @@ class SenseCallCard extends StatelessWidget {
     required this.flow,
     required this.peerName,
     required this.video,
+    this.ringInChat = false,
   });
 
   final SenseCallFlow flow;
@@ -44,6 +45,10 @@ class SenseCallCard extends StatelessWidget {
 
   /// The call carries video (both sides v14 and the core ready, G-A1).
   final bool video;
+
+  /// Sürüm 15 (#196 A): the open chat shows this ringing in its stage; the card then only
+  /// shows what follows ("Cevap yok", "Arama reddedildi").
+  final bool ringInChat;
 
   @override
   Widget build(BuildContext context) {
@@ -169,6 +174,7 @@ class SenseCallCard extends StatelessWidget {
       case SenseRingOutcome.none:
         break;
     }
+    if (ringInChat) return null;
     switch (flow.phase) {
       case SenseCallPhase.calling:
         return _CardContent(

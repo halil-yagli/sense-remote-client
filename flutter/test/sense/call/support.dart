@@ -36,7 +36,6 @@ class FakeCamSource implements SenseCamSource {
     this.peerGhost = false,
     this.cams = const ['Logitech C920', 'Dahili kamera'],
     this.startResult = '',
-    this.place = '',
   });
 
   bool available;
@@ -47,7 +46,6 @@ class FakeCamSource implements SenseCamSource {
   bool peerGhost;
   List<String> cams;
   String startResult;
-  String place;
 
   final List<String> starts = [];
   int stops = 0;
@@ -98,12 +96,6 @@ class FakeCamSource implements SenseCamSource {
     settings++;
     return '';
   }
-
-  @override
-  String readPlace() => place;
-
-  @override
-  void writePlace(String value) => place = value;
 }
 
 /// A hub in an accepted call. Timers are long: tests call [SenseCallHub.refresh].

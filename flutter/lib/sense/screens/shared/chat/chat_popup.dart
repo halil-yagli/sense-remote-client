@@ -8,11 +8,19 @@
 // Used by the Controller window (session/chat_icon) and by the Host card (C5,
 // with [SenseChatLabels.host]). A call from the Host shows the green
 // "Sahadaki kişi sesli arıyor · Reddet / Kabul et" box above the call row (#73).
+//
+// Sürüm 15 (#196 A): a video call lives inside the chat — the stage under the header (the
+// ringing in it), one button row, then the messages; the header carries the call's state
+// and ⤢ (440 ↔ 640 px). A voice-only call keeps the call row and the Mikrofon button.
 
 import 'package:flutter/material.dart';
 
 import '../../../sense.dart';
+import '../../../strings/call.dart';
 import '../../../strings/chat.dart';
+import '../call/call_flow.dart';
+import '../call/call_hub.dart';
+import '../call/call_stage.dart';
 import 'chat_bubbles.dart';
 import 'chat_call.dart';
 import 'chat_composer.dart';
@@ -36,7 +44,10 @@ class SenseChatPopup extends StatefulWidget {
     this.animateIn = true,
     this.canCall = true,
     this.videoCall = false,
-    this.callExtra,
+    this.callHub,
+    this.callFlow,
+    this.callPicture,
+    this.canWiden = false,
   });
 
   final SenseChatController controller;
@@ -57,9 +68,17 @@ class SenseChatPopup extends StatefulWidget {
   /// Sürüm 14 (G-A1): the other side can do video — "… görüntülü arıyor".
   final bool videoCall;
 
-  /// Sürüm 14 (O11): line under the call row while the tiles are up ("Kamera kutuları
-  /// uzak ekranın üstünde · Kutuları göster").
-  final Widget? callExtra;
+  /// Sürüm 15 (#196 A): the connection's video call, drawn in the chat. Null = voice only.
+  final SenseCallHub? callHub;
+
+  /// The ringing's 30 sn for the stage.
+  final SenseCallFlow? callFlow;
+
+  /// Goldens: a still picture for the stage.
+  final SenseCallPicture? callPicture;
+
+  /// ⤢ in the header during a video call (Controller window).
+  final bool canWiden;
 
   static const EdgeInsets headPadding = EdgeInsets.fromLTRB(12, 10, 12, 0);
   static const EdgeInsets messagesPadding = EdgeInsets.fromLTRB(12, 8, 12, 10);
@@ -90,7 +109,7 @@ class _SenseChatPopupState extends State<SenseChatPopup> {
   @override
   Widget build(BuildContext context) {
     final frame = ListenableBuilder(
-      listenable: c,
+      listenable: Listenable.merge([c, if (widget.callHub != null) widget.callHub!]),
       builder: (context, _) => _frame(context),
     );
     Widget child = frame;
@@ -111,6 +130,8 @@ class _SenseChatPopupState extends State<SenseChatPopup> {
 
   Widget _frame(BuildContext context) {
     final inCall = c.phase == SenseCallPhase.calling || c.phase == SenseCallPhase.active;
+    final hub = widget.callHub;
+    final video = senseCallInChat(hub);
     return Container(
       key: const Key('sense-chat-popup'),
       decoration: BoxDecoration(
@@ -125,9 +146,24 @@ class _SenseChatPopupState extends State<SenseChatPopup> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _Header(subtitle: widget.labels.subtitle, onMinimize: widget.onMinimize),
+            _Header(
+              subtitle: widget.labels.subtitle,
+              onMinimize: widget.onMinimize,
+              live: video ? SenseCallLive(chat: c) : null,
+              wide: video && widget.canWiden && hub!.showVideo ? hub!.wide : null,
+              onWide: hub?.toggleWide,
+            ),
             Container(height: 1, color: SenseColors.line),
-            Padding(
+            if (video)
+              SenseChatVideo(
+                hub: hub!,
+                flow: widget.callFlow,
+                peerName: widget.labels.peer,
+                picture: widget.callPicture,
+                onAnswer: (accept) => accept ? c.startCall() : c.endCall(),
+              )
+            else
+              Padding(
               padding: SenseChatPopup.headPadding,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -155,7 +191,6 @@ class _SenseChatPopupState extends State<SenseChatPopup> {
                     const SizedBox(height: 8),
                     SenseMicButton(call: c.call),
                   ],
-                  if (widget.callExtra != null) widget.callExtra!,
                 ],
               ),
             ),
@@ -220,10 +255,17 @@ class _SenseChatPopupState extends State<SenseChatPopup> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.subtitle, required this.onMinimize});
+  const _Header({required this.subtitle, required this.onMinimize, this.live, this.wide, this.onWide});
 
   final String subtitle;
   final VoidCallback? onMinimize;
+
+  /// Sürüm 15: "● Görüşmede · 01:35" during a video call.
+  final Widget? live;
+
+  /// ⤢ shown (its state); null = no ⤢.
+  final bool? wide;
+  final VoidCallback? onWide;
 
   @override
   Widget build(BuildContext context) {
@@ -253,6 +295,20 @@ class _Header extends StatelessWidget {
             ),
           ),
         ),
+        if (live != null) ...[
+          const SizedBox(width: 8),
+          live!,
+        ],
+        if (wide != null && onWide != null) ...[
+          const SizedBox(width: 4),
+          SensePopupIconButton(
+            key: const Key('sense-chat-wide'),
+            glyph: '',
+            icon: wide! ? SenseGlyphKind.shrink : SenseGlyphKind.expand,
+            tooltip: wide! ? SenseCallStrings.narrow : SenseCallStrings.widen,
+            onPressed: onWide!,
+          ),
+        ],
         if (onMinimize != null)
           SensePopupIconButton(
             key: const Key('sense-chat-minimize'),
