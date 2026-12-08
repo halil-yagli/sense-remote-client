@@ -1,6 +1,8 @@
-// Sense Remote: the strip under the large call tile (prototype P14 `.strip`): Mikrofon
-// and Kamera (only two buttons, each with ▾ for its list), a short status, the call's
-// time and red "Bitir". No screen sharing button (#195).
+// Sense Remote: the one button row of a video call (prototype `#kamera-sohbet` A
+// `.ks-ctl`, Sürüm 15 #196): Mikrofon and Kamera (each with ▾ for its list), a short
+// status, the call's time and red "Aramayı bitir" ("Bitir" on the call card). It sits under
+// the stage inside the chat; the buttons are no longer in two places. No screen sharing
+// button (#195).
 
 import 'dart:ui' show FontFeature;
 
@@ -12,14 +14,13 @@ import '../../../strings/call.dart';
 import '../chat/chat_call.dart';
 import 'call_hub.dart';
 import 'data/cam_state.dart';
-import 'data/tile_place.dart';
 
 abstract final class SenseCallStripSize {
-  static const double button = 30;
-  static const double caret = 16;
-  static const double height = 28;
-  static const double pad = 4;
-  static const double gap = 4;
+  /// `.ks-cb` 34×30, `.ks-dd` 18×30.
+  static const double button = 34;
+  static const double caret = 18;
+  static const double height = 30;
+  static const double gap = 6;
   static const double icon = 15;
   static const double radius = 7;
 
@@ -37,29 +38,24 @@ class SenseCallStrip extends StatelessWidget {
     required this.hub,
     required this.elapsed,
     required this.onEnd,
+    this.endLabel = SenseCallStrings.endCall,
   });
 
   final SenseCallHub hub;
   final Duration elapsed;
   final VoidCallback onEnd;
 
+  /// "Aramayı bitir" in the chat, "Bitir" on the narrow call card.
+  final String endLabel;
+
   @override
   Widget build(BuildContext context) {
     final s = hub.state;
     final cam = senseCamButtonLook(s);
     final status = cam.status;
-    return Container(
+    return SizedBox(
       key: const Key('sense-call-strip'),
-      width: SenseCallTileSize.large.width,
-      padding: const EdgeInsets.all(SenseCallStripSize.pad),
-      decoration: BoxDecoration(
-        color: SenseColors.surface,
-        border: Border.all(color: SenseColors.lineStrong),
-        borderRadius: BorderRadius.circular(SenseRadii.categoryLarge),
-        boxShadow: [
-          BoxShadow(color: SenseColors.bg.withOpacity(0.55), offset: const Offset(0, 8), blurRadius: 22),
-        ],
-      ),
+      height: SenseCallStripSize.height,
       child: Row(children: [
         SenseMicButton(
           call: hub.chat.call,
@@ -83,8 +79,7 @@ class SenseCallStrip extends StatelessWidget {
         ],
         if (status != null) ...[
           const SizedBox(width: SenseCallStripSize.gap),
-          // Two pairs + time + Bitir leave little room in 240 px: the status shortens.
-          Expanded(
+          Flexible(
             child: Text(
               status,
               key: const Key('sense-call-strip-status'),
@@ -97,9 +92,7 @@ class SenseCallStrip extends StatelessWidget {
             ),
           ),
         ],
-        if (status == null) const Spacer(),
-        // With a status the time gives way (it is also in the chat's "Görüşmede" row).
-        if (status == null) ...[
+        const Spacer(),
         Text(
           senseCallMmss(elapsed),
           key: const Key('sense-call-strip-time'),
@@ -108,11 +101,10 @@ class SenseCallStrip extends StatelessWidget {
             color: SenseColors.textSecondary,
           ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
         ),
-        ],
         const SizedBox(width: SenseCallStripSize.gap),
         SenseButton(
           key: const Key('sense-call-strip-end'),
-          label: SenseCallStrings.end,
+          label: endLabel,
           kind: SenseButtonKind.danger,
           size: SenseButtonSize.small,
           onPressed: onEnd,

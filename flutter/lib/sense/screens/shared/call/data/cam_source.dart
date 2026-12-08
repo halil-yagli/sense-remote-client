@@ -28,15 +28,7 @@ abstract class SenseCamSource {
 
   /// Windows `ms-settings:privacy-webcam`, macOS Gizlilik → Kamera.
   Future<String> openSettings();
-
-  /// Where the tiles were left on this computer (local option, JSON).
-  String readPlace();
-  void writePlace(String value);
 }
-
-/// Local options: the Controller and the Host remember their tiles separately.
-const String kSenseCallPlaceController = 'sense-call-tiles';
-const String kSenseCallPlaceHost = 'sense-call-tiles-host';
 
 class SenseSessionCamSource implements SenseCamSource {
   SenseSessionCamSource({required this.sessionId});
@@ -61,13 +53,6 @@ class SenseSessionCamSource implements SenseCamSource {
 
   @override
   Future<String> openSettings() => bind.mainSenseOpenCameraSettings();
-
-  @override
-  String readPlace() => bind.mainGetLocalOption(key: kSenseCallPlaceController);
-
-  @override
-  void writePlace(String value) =>
-      bind.mainSetLocalOption(key: kSenseCallPlaceController, value: value);
 }
 
 class SenseHostCamSource implements SenseCamSource {
@@ -93,10 +78,4 @@ class SenseHostCamSource implements SenseCamSource {
 
   @override
   Future<String> openSettings() => bind.mainSenseOpenCameraSettings();
-
-  @override
-  String readPlace() => bind.mainGetLocalOption(key: kSenseCallPlaceHost);
-
-  @override
-  void writePlace(String value) => bind.mainSetLocalOption(key: kSenseCallPlaceHost, value: value);
 }

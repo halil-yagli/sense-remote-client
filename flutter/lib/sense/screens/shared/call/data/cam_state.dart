@@ -194,10 +194,6 @@ SenseCamButtonLook senseCamButtonLook(SenseCamState s) {
   );
 }
 
-/// G-B5 (onay 2026-12-07): while this side's camera is on, the tiles cannot be hidden
-/// (the other side sees you); the × is faded. With the camera off they can.
-bool senseTilesHideable(SenseCamState s) => s.me != SenseCamStatus.on;
-
 /// A camera of this computer (`main_sense_cameras`). The name stays on this computer.
 class SenseCamDevice {
   const SenseCamDevice({required this.id, required this.name, this.desc = ''});
