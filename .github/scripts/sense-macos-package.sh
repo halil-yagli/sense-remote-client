@@ -412,6 +412,12 @@ done
 bundle_id=$(plist_get "$app_path" CFBundleIdentifier)
 resolve_sign_mode
 echo "== imza yolu: $sign_mode"
+# Imza yolu BURADA, derlenen kod calismadan once belirlenir ve is ciktisi olur (workflow
+# "macos-notarize" kararini ve yayin kosullarini buna baglar). Paket adimi ayrica imzadan okur;
+# ikisi uyusmazsa is duser.
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  echo "sign_mode=$sign_mode" >> "$GITHUB_OUTPUT"
+fi
 if [[ "$sign_mode" == "cert" || "$sign_mode" == "developer_id" ]]; then
   trap remove_signing_keychain EXIT
   import_signing_cert

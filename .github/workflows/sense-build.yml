@@ -677,7 +677,8 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     outputs:
-      sign_mode: ${{ steps.package.outputs.sign_mode }}
+      # Imza adiminda (derlenen kod calismadan once) belirlenir; sonraki adimlar degistiremez.
+      sign_mode: ${{ steps.sign.outputs.sign_mode }}
     # "imza" ortami yalniz master ve v* etiketine acik. Baska dalda (ya da SENSE_MAC_SIGN cert /
     # developer_id degilken) ortam istenmez: is sirsiz calisir, betik ad-hoc imzalar (cert ya da
     # developer_id isteniyorsa uyariyla).
@@ -725,6 +726,7 @@ jobs:
       # Sirlar YALNIZ bu adimda. Betik p12'yi gecici anahtar zincirine alir, imzalar, zinciri
       # siler; derlenen uygulamayi calistirmaz.
       - name: Sign the app
+        id: sign
         shell: bash
         env:
           SENSE_MAC_SIGN: ${{ vars.SENSE_MAC_SIGN }}
@@ -758,10 +760,30 @@ jobs:
           bash .github/scripts/sense-macos-package.sh package ./app/SenseRemote.app \
             "$SENSE_VERSION" ./out
 
+      # Karar tutarliligi: imza adimi (derlenen kod oncesi) ile paket adimi (imzadan okur) ayni yolu
+      # bildirmeli; developer_id istenen master / v* derlemesi baska yolla bitemez. Aksi halde is
+      # duser ve ne artifact yuklenir ne de yayin yapilir.
+      - name: Check the signing mode is consistent
+        shell: bash
+        env:
+          VARS_MODE: ${{ vars.SENSE_MAC_SIGN }}
+          SIGN_MODE: ${{ steps.sign.outputs.sign_mode }}
+          PACKAGE_MODE: ${{ steps.package.outputs.sign_mode }}
+        run: |
+          echo "imza adimi: ${SIGN_MODE:-yok}; paket adimi: ${PACKAGE_MODE:-yok}; SENSE_MAC_SIGN: ${VARS_MODE:-bos}"
+          if [ -z "$SIGN_MODE" ] || [ "$SIGN_MODE" != "$PACKAGE_MODE" ]; then
+            echo "::error title=Imza yolu uyusmuyor::imza adimi '$SIGN_MODE', paket adimi '$PACKAGE_MODE'."
+            exit 1
+          fi
+          if [ "$VARS_MODE" = developer_id ] && { [ "$GITHUB_REF" = refs/heads/master ] || [[ "$GITHUB_REF" == refs/tags/v* ]]; } && [ "$SIGN_MODE" != developer_id ]; then
+            echo "::error title=developer_id uygulanmadi::SENSE_MAC_SIGN=developer_id ama bu derleme '$SIGN_MODE' ile imzalandi."
+            exit 1
+          fi
+
       # developer_id: dmg burada NOTARIZE EDILMEZ (bu iste derlenmis uygulama calisti); ayri
       # "macos-notarize" isi ara artifact'i alir. Diger yollarda dmg nihai artifact'tir.
       - name: Upload macOS build
-        if: ${{ steps.package.outputs.sign_mode != 'developer_id' }}
+        if: ${{ steps.sign.outputs.sign_mode != 'developer_id' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: sense-remote-macos-aarch64
@@ -770,7 +792,7 @@ jobs:
           retention-days: 14
 
       - name: Upload the dmg for notarization
-        if: ${{ steps.package.outputs.sign_mode == 'developer_id' }}
+        if: ${{ steps.sign.outputs.sign_mode == 'developer_id' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: sense-macos-dmg-unnotarized
@@ -873,7 +895,7 @@ jobs:
   trial-sign:
     name: trial build statements
     needs: [preflight, windows, macos-sign, macos-notarize, macos-verify]
-    if: ${{ !cancelled() && needs.preflight.outputs.trial_version != '' && needs.macos-sign.result == 'success' && (needs.macos-notarize.result == 'success' || needs.macos-notarize.result == 'skipped') && (needs.macos-verify.result == 'success' || needs.macos-verify.result == 'skipped') && (needs.windows.result == 'success' || needs.windows.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.preflight.outputs.trial_version != '' && needs.macos-sign.result == 'success' && (needs.macos-notarize.result == 'success' || (needs.macos-notarize.result == 'skipped' && vars.SENSE_MAC_SIGN != 'developer_id')) && (needs.macos-verify.result == 'success' || (needs.macos-verify.result == 'skipped' && vars.SENSE_MAC_SIGN != 'developer_id')) && (needs.windows.result == 'success' || needs.windows.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: deneme
@@ -925,7 +947,7 @@ jobs:
   release-draft:
     name: draft release
     needs: [verify-tag, windows, macos-sign, macos-notarize, macos-verify]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.verify-tag.result == 'success' && needs.windows.result == 'success' && needs.macos-sign.result == 'success' && (needs.macos-notarize.result == 'success' || needs.macos-notarize.result == 'skipped') && (needs.macos-verify.result == 'success' || needs.macos-verify.result == 'skipped') }}
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.verify-tag.result == 'success' && needs.windows.result == 'success' && needs.macos-sign.result == 'success' && (needs.macos-notarize.result == 'success' || (needs.macos-notarize.result == 'skipped' && vars.SENSE_MAC_SIGN != 'developer_id')) && (needs.macos-verify.result == 'success' || (needs.macos-verify.result == 'skipped' && vars.SENSE_MAC_SIGN != 'developer_id')) }}
     runs-on: ubuntu-24.04
     environment: surum
     permissions:
