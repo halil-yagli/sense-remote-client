@@ -1,15 +1,20 @@
 # Sense Remote: Windows (x64) + macOS (yalniz Apple Silicon) derlemesi.
 # RustDesk'in flutter-build.yml dosyasindaki Windows ve macOS adimlarindan sadelestirildi:
-# Apple/Microsoft sertifikasi, notarization, MSI, Linux/Android/iOS ve Windows arm64 yok.
-# Windows ciktisi imzasiz. macOS ciktisi ad-hoc imzali ya da (SENSE_MAC_SIGN=cert) kalici,
-# kendinden imzali sertifikayla imzali (Apple Developer ID yok, ucretsiz kural).
+# Windows sertifikasi, MSI, Linux/Android/iOS ve Windows arm64 yok. Windows ciktisi imzasiz.
+# macOS ciktisi uc yoldan biriyle imzalanir (SENSE_MAC_SIGN):
+#   adhoc (varsayilan) | cert (kalici, kendinden imzali sertifika; notarization yok) |
+#   developer_id (Apple Developer ID Application + hardened runtime + zaman damgasi; dmg imzalanir,
+#   notarize edilir ve zimbalanir). developer_id sirlari yoksa davranis eskisi gibi kalir; mod
+#   acik ama sirlar eksikse master / v* etiketi derlemesi DUSER. Kurulum: docs/imzalama.md.
 # Etiket derlemesi her kurulum dosyasi icin YAPI BEYANI uretir ve yapi anahtariyla imzalar
 # (.github/scripts/sense-sign-build.sh); istemci guncellemeyi bu imza olmadan kurmaz.
 # Sirlar yalniz GitHub ortamlarinda: "surum" (yapi anahtari; yalniz v* etiketi), "imza"
-# (Mac sertifikasi; master + v* etiketi) ve "deneme" (deneme yapi anahtari; yalniz master).
+# (Mac sertifikasi ve notarization kimligi; master + v* etiketi) ve "deneme" (deneme yapi
+# anahtari; yalniz master).
 # Hicbir sir ucuncu taraf derleme koduyla (build.py, Flutter, vcpkg, cargo) ayni iste durmaz:
 # macOS isi imzasiz .app yukler, imza ayri "macos-sign" isinde yalniz depodaki betik ve sistem
-# araclariyla atilir. Kurulumu: tools/sense-keys/README.md.
+# araclariyla atilir (notarization da orada, derlenen kod calistirilmadan). Kurulumu:
+# tools/sense-keys/README.md ve docs/imzalama.md.
 # PR'larda CALISMAZ (2026-11-21): PR kontrolu sense-pr.yml'de (Linux, yalniz degisen alan).
 # Tam Windows + macOS derlemesi ve testler master'a gonderimde, etikette ve elle calisir.
 name: Sense Remote build
@@ -169,6 +174,13 @@ jobs:
             ""|adhoc)
               echo "::warning title=Mac imzasi ad-hoc::Bu surumde macOS paketi ad-hoc imzalanir; guncellemede Mac izinleri (Ekran Kaydi, Erisilebilirlik) duser."
               ;;
+            developer_id)
+              if [[ -n "$MAC_CERT_SHA1" ]] && ! [[ "$MAC_CERT_SHA1" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+                echo "::error title=SENSE_MAC_CERT_SHA1 gecersiz::SENSE_MAC_SIGN=developer_id iken SENSE_MAC_CERT_SHA1 bos ya da 40 hex olmali."
+                exit 1
+              fi
+              echo "Mac imzasi: Apple Developer ID + notarization (sirlar macOS isinde denetlenir; eksikse yayin derlemesi duser)"
+              ;;
             cert)
               if ! [[ "$MAC_CERT_SHA1" =~ ^[0-9A-Fa-f]{40}$ ]]; then
                 echo "::error title=SENSE_MAC_CERT_SHA1 eksik::SENSE_MAC_SIGN=cert iken SENSE_MAC_CERT_SHA1 40 hex olmali (tools/sense-keys/mac-sertifika-uret.sh yazar)."
@@ -177,7 +189,7 @@ jobs:
               echo "Mac imzasi: sertifika (sha1 $MAC_CERT_SHA1)"
               ;;
             *)
-              echo "::error title=SENSE_MAC_SIGN gecersiz::'$MAC_SIGN' kabul edilmez; cert ya da adhoc olmali."
+              echo "::error title=SENSE_MAC_SIGN gecersiz::'$MAC_SIGN' kabul edilmez; developer_id, cert ya da adhoc olmali."
               exit 1
               ;;
           esac
@@ -660,10 +672,11 @@ jobs:
     needs: [verify-tag, preflight, macos]
     if: ${{ !cancelled() && needs.macos.result == 'success' }}
     runs-on: macos-26
-    timeout-minutes: 30
-    # "imza" ortami yalniz master ve v* etiketine acik. Baska dalda (ya da SENSE_MAC_SIGN=cert
-    # degilken) ortam istenmez: is sirsiz calisir, betik ad-hoc imzalar (cert isteniyorsa uyariyla).
-    environment: ${{ (vars.SENSE_MAC_SIGN == 'cert' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))) && 'imza' || '' }}
+    timeout-minutes: 75
+    # "imza" ortami yalniz master ve v* etiketine acik. Baska dalda (ya da SENSE_MAC_SIGN cert /
+    # developer_id degilken) ortam istenmez: is sirsiz calisir, betik ad-hoc imzalar (cert ya da
+    # developer_id isteniyorsa uyariyla).
+    environment: ${{ ((vars.SENSE_MAC_SIGN == 'cert' || vars.SENSE_MAC_SIGN == 'developer_id') && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))) && 'imza' || '' }}
     env:
       # create-dmg 1.3.0 (github.com/create-dmg/create-dmg, etiket v1.3.0'in commit'i).
       CREATE_DMG_COMMIT: "a2b71d0fda6d0df2a86dc7f67082d4d73e84c59f"
@@ -713,6 +726,13 @@ jobs:
           SENSE_MAC_CERT_SHA1: ${{ vars.SENSE_MAC_CERT_SHA1 }}
           SENSE_MAC_CERT_P12: ${{ secrets.SENSE_MAC_CERT_P12 }}
           SENSE_MAC_CERT_PASSWORD: ${{ secrets.SENSE_MAC_CERT_PASSWORD }}
+          # Yalniz developer_id: eksik kimlik daha imza adiminda yuksek sesle duser.
+          SENSE_NOTARY_KEY_P8: ${{ secrets.SENSE_NOTARY_KEY_P8 }}
+          SENSE_NOTARY_KEY_ID: ${{ secrets.SENSE_NOTARY_KEY_ID }}
+          SENSE_NOTARY_ISSUER_ID: ${{ secrets.SENSE_NOTARY_ISSUER_ID }}
+          SENSE_NOTARY_APPLE_ID: ${{ secrets.SENSE_NOTARY_APPLE_ID }}
+          SENSE_NOTARY_PASSWORD: ${{ secrets.SENSE_NOTARY_PASSWORD }}
+          SENSE_NOTARY_TEAM_ID: ${{ secrets.SENSE_NOTARY_TEAM_ID }}
         run: |
           bash .github/scripts/sense-macos-package.sh sign ./app/SenseRemote.app \
             ./flutter/macos/Runner/Release.entitlements "$SENSE_VERSION"
@@ -730,6 +750,7 @@ jobs:
       # Sir YOK: dmg, dmg iceriginin dogrulanmasi (codesign, DR, spctl, ad, --version, boyut,
       # SHA-256). Imza yolu uygulamanin imzasindan okunur.
       - name: Package (dmg) and verify
+        id: package
         shell: bash
         env:
           EXPECTED_BASE_VERSION: ${{ env.VERSION }}
@@ -738,6 +759,34 @@ jobs:
         run: |
           bash .github/scripts/sense-macos-package.sh package ./app/SenseRemote.app \
             "$SENSE_VERSION" ./out
+
+      # Yalniz developer_id (paket adimi imzadan okur): dmg imzalanir, notarize edilir (--wait),
+      # zimbalanir. Sirlar yalniz bu adimda; derlenen kod calistirilmaz (codesign, notarytool,
+      # stapler yalniz dmg dosyasina uygulanir).
+      - name: Sign, notarize and staple the dmg
+        if: ${{ steps.package.outputs.sign_mode == 'developer_id' }}
+        shell: bash
+        env:
+          SENSE_MAC_SIGN: ${{ vars.SENSE_MAC_SIGN }}
+          SENSE_MAC_CERT_SHA1: ${{ vars.SENSE_MAC_CERT_SHA1 }}
+          SENSE_MAC_CERT_P12: ${{ secrets.SENSE_MAC_CERT_P12 }}
+          SENSE_MAC_CERT_PASSWORD: ${{ secrets.SENSE_MAC_CERT_PASSWORD }}
+          SENSE_NOTARY_KEY_P8: ${{ secrets.SENSE_NOTARY_KEY_P8 }}
+          SENSE_NOTARY_KEY_ID: ${{ secrets.SENSE_NOTARY_KEY_ID }}
+          SENSE_NOTARY_ISSUER_ID: ${{ secrets.SENSE_NOTARY_ISSUER_ID }}
+          SENSE_NOTARY_APPLE_ID: ${{ secrets.SENSE_NOTARY_APPLE_ID }}
+          SENSE_NOTARY_PASSWORD: ${{ secrets.SENSE_NOTARY_PASSWORD }}
+          SENSE_NOTARY_TEAM_ID: ${{ secrets.SENSE_NOTARY_TEAM_ID }}
+        run: |
+          bash .github/scripts/sense-macos-package.sh notarize "./out/SenseRemote-${SENSE_VERSION}.dmg"
+
+      # Sir YOK: zimba (stapler validate), Gatekeeper (spctl -t install) ve dmg icindeki
+      # uygulamanin imzasi (codesign --verify --deep --strict).
+      - name: Verify the notarized dmg
+        if: ${{ steps.package.outputs.sign_mode == 'developer_id' }}
+        shell: bash
+        run: |
+          bash .github/scripts/sense-macos-package.sh verify-notarized "./out/SenseRemote-${SENSE_VERSION}.dmg"
 
       - name: Upload macOS build
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -881,11 +930,11 @@ jobs:
         run: |
           FILE="SenseRemote-Kurulum-${VERSION}.exe"
           DMG="SenseRemote-${VERSION}.dmg"
-          if [ "$MAC_SIGN" = "cert" ]; then
-            MAC_NOTE="kalici, kendinden imzali sertifikayla imzali"
-          else
-            MAC_NOTE="ad-hoc imzali"
-          fi
+          case "$MAC_SIGN" in
+            developer_id) MAC_NOTE="Apple Developer ID ile imzali, notarize edilmis ve zimbalanmis macOS Apple Silicon paketi" ;;
+            cert) MAC_NOTE="kalici, kendinden imzali sertifikayla imzali macOS Apple Silicon paketi (notarization yok)" ;;
+            *) MAC_NOTE="ad-hoc imzali macOS Apple Silicon paketi (notarization yok)" ;;
+          esac
           # --draft: herkese acik degil; yayinlamayi ekip elle yapar.
           # Ayni etiketle yeniden calistirma (B7): taslak zaten varsa dosyalar yerine konur
           # (--clobber); baslik ve not ellenmez. Yoksa taslak olusturulur.
@@ -897,4 +946,4 @@ jobs:
           gh release create "$TAG" "$FILE" "$DMG" "$FILE.yapi.json" "$DMG.yapi.json" SHA256SUMS.txt \
             --repo "$REPO" --draft --verify-tag \
             --title "Sense Remote ${VERSION}" \
-            --notes "Taslak. Imzasiz Windows kurulum dosyasi ve ${MAC_NOTE} (notarization yok) macOS Apple Silicon paketi; dogrulama icin SHA256SUMS.txt ve yapi beyanlari (*.yapi.json, yapi anahtariyla imzali). Surum notlari yayindan once eklenir."
+            --notes "Taslak. Imzasiz Windows kurulum dosyasi ve ${MAC_NOTE}; dogrulama icin SHA256SUMS.txt ve yapi beyanlari (*.yapi.json, yapi anahtariyla imzali). Surum notlari yayindan once eklenir."
