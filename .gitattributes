@@ -1,1 +1,2 @@
-* text=auto
+# Test vectors are pinned by SHA-256 against the panel repository; keep them byte-identical (LF) on every OS.
+src/sense/testdata/** -text
