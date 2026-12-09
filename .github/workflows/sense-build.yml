@@ -721,13 +721,13 @@ jobs:
           name: sense-macos-app-unsigned-aarch64
           path: ./unsigned
 
-      # macOS 15 (Intel yedegi) varsayilan openssl'i LibreSSL: Ed25519 "pkeyutl -rawin" yok.
+      # macOS 15 (Intel yedegi) varsayilan openssl'i OpenSSL 1.1.1: Ed25519 "pkeyutl -rawin" yok.
       # Imza betikleri OpenSSL 3 ister; Homebrew openssl@3 yola eklenir (macos-26'da zaten OpenSSL).
-      - name: Use OpenSSL 3 when default is LibreSSL
+      - name: Use OpenSSL 3 when default is 1.x
         shell: bash
         run: |
           openssl version
-          if openssl version | grep -qi libressl; then
+          if openssl version | grep -q '^OpenSSL 1\.'; then
             prefix="$(brew --prefix openssl@3 2>/dev/null || true)"
             if [ -z "$prefix" ] || [ ! -x "$prefix/bin/openssl" ]; then
               brew install openssl@3
