@@ -809,7 +809,7 @@ jobs:
     name: macos-aarch64 notarize
     needs: [macos-sign]
     if: ${{ !cancelled() && needs.macos-sign.result == 'success' && needs.macos-sign.outputs.sign_mode == 'developer_id' }}
-    runs-on: macos-26
+    runs-on: ${{ vars.SENSE_MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 75
     # developer_id imzasi yalniz master ve v* etiketinde atilir (dal derlemesi ad-hoc'a dusup bu
     # isi atlar); "imza" ortami da yalniz oralara aciktir.
@@ -859,7 +859,7 @@ jobs:
     name: macos-aarch64 verify notarized
     needs: [macos-notarize]
     if: ${{ !cancelled() && needs.macos-notarize.result == 'success' }}
-    runs-on: macos-26
+    runs-on: ${{ vars.SENSE_MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 20
     steps:
       - name: Checkout source code
