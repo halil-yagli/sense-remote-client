@@ -104,6 +104,10 @@ Bilinmesi gerekenler:
 | `SENSE_MAC_SIGN` boş / `adhoc` | ad-hoc imza | ad-hoc imza (uyarı) |
 | `SENSE_MAC_SIGN=cert`, sırlar yok | uyarı, ad-hoc imza | **düşer** |
 | `SENSE_MAC_SIGN=cert`, sırlar var | sertifika imzası (yalnız `master`; başka dal `imza` ortamına erişemez → uyarı, ad-hoc) | sertifika imzası + DR denetimi |
+| `SENSE_MAC_SIGN=developer_id`, sırlar yok | başka dal: uyarı, ad-hoc imza; **`master`: düşer** | **düşer** |
+| `SENSE_MAC_SIGN=developer_id`, sırlar var | yalnız `master`: Developer ID imzası + notarization + zimba (başka dal uyarı, ad-hoc) | aynı |
+
+`developer_id` (Apple Developer ID + notarization) kurulumu: [`docs/imzalama.md`](../../docs/imzalama.md).
 
 Derleme ayrıca şunlarda durur (etikette her zaman; anahtar listelerinden biri tanımlıysa her
 derlemede): yapı anahtarı ile panel anahtarı (`SENSE_ENVELOPE_KEYS`) aynıysa — iki imza kuralı

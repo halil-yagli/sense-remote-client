@@ -581,6 +581,36 @@ mkdir -p "$backup2"
 refuse "sertifika zaten varken durur" bash "$mac" --yedek "$backup2" --repo "$TEST_REPO"
 check "ikinci yedek yazılmadı" test -z "$(ls -A "$backup2")"
 
+# === 3b. macOS developer_id modu: sır denetimi (platformdan bağımsız, sahte değerler) =========
+# Gerçek Developer ID sertifikası ve Apple hesabı olmadan yalnız karar mantığı sınanır:
+# hangi sır eksik, dal / master / etiket derlemesi, geçersiz değer.
+pkg_env() { env -i PATH="$PATH" "$@"; }
+mode_probe() { pkg_env "$@" bash -c "source '$package_script'; resolve_sign_mode >/dev/null; echo \"\$sign_mode\""; }
+missing_probe() { pkg_env "$@" bash -c "source '$package_script'; notary_missing"; }
+dev_full=(SENSE_MAC_SIGN=developer_id SENSE_MAC_CERT_P12=x SENSE_MAC_CERT_PASSWORD=x)
+api_full=(SENSE_NOTARY_KEY_P8=x SENSE_NOTARY_KEY_ID=x SENSE_NOTARY_ISSUER_ID=x)
+apple_full=(SENSE_NOTARY_APPLE_ID=x SENSE_NOTARY_PASSWORD=x SENSE_NOTARY_TEAM_ID=x)
+echo "== developer_id: sır denetimi"
+check "notarization kimliği yok → eksik bildirilir" grep -q 'notarization-kimligi' <<<"$(missing_probe)"
+check "API anahtarı tam → eksik yok" test -z "$(missing_probe "${api_full[@]}")"
+check "Apple ID tam → eksik yok" test -z "$(missing_probe "${apple_full[@]}")"
+check "API anahtarında issuer eksik" test "$(missing_probe SENSE_NOTARY_KEY_P8=x SENSE_NOTARY_KEY_ID=x)" = " SENSE_NOTARY_ISSUER_ID"
+check "Apple ID'de takım kimliği eksik" test "$(missing_probe SENSE_NOTARY_APPLE_ID=x SENSE_NOTARY_PASSWORD=x)" = " SENSE_NOTARY_TEAM_ID"
+check "developer_id + tüm sırlar (API) → developer_id" test "$(mode_probe "${dev_full[@]}" "${api_full[@]}" GITHUB_REF_TYPE=tag)" = developer_id
+check "developer_id + tüm sırlar (Apple ID) → developer_id" test "$(mode_probe "${dev_full[@]}" "${apple_full[@]}" GITHUB_REF=refs/heads/master)" = developer_id
+check "developer_id + sır yok (başka dal) → adhoc" test "$(mode_probe SENSE_MAC_SIGN=developer_id GITHUB_REF=refs/heads/ci/deneme GITHUB_REF_TYPE=branch)" = adhoc
+check "developer_id + p12 var: notarization kimliği imza adımında istenmez" test "$(mode_probe "${dev_full[@]}" GITHUB_REF_TYPE=tag)" = developer_id
+refuse "developer_id + sır yok (master) → düşer" pkg_env SENSE_MAC_SIGN=developer_id GITHUB_REF=refs/heads/master GITHUB_REF_TYPE=branch bash -c "source '$package_script'; resolve_sign_mode"
+refuse "developer_id + p12 parolası yok (etiket) → düşer" pkg_env SENSE_MAC_SIGN=developer_id SENSE_MAC_CERT_P12=x GITHUB_REF_TYPE=tag bash -c "source '$package_script'; resolve_sign_mode"
+refuse "developer_id + bozuk parmak izi (etiket) → düşer" pkg_env "${dev_full[@]}" SENSE_MAC_CERT_SHA1=abc GITHUB_REF_TYPE=tag bash -c "source '$package_script'; resolve_sign_mode"
+# notarize işi: kimlik eksikse zincire hiç dokunmadan düşer (macOS araçları gerekmez).
+touch "$root/deneme.dmg"
+refuse "notarize: notarization kimliği yok → düşer" pkg_env "${dev_full[@]}" bash -c "source '$package_script'; cmd_notarize '$root/deneme.dmg'"
+refuse "notarize: kimlik yarım (issuer yok) → düşer" pkg_env "${dev_full[@]}" SENSE_NOTARY_KEY_P8=x SENSE_NOTARY_KEY_ID=x bash -c "source '$package_script'; cmd_notarize '$root/deneme.dmg'"
+refuse "notarize: mod developer_id değil → düşer" pkg_env SENSE_MAC_SIGN=cert bash -c "source '$package_script'; cmd_notarize '$root/deneme.dmg'"
+check "cert modu master'da eskisi gibi: sır yok → adhoc" test "$(mode_probe SENSE_MAC_SIGN=cert SENSE_MAC_CERT_SHA1=0000000000000000000000000000000000000000 GITHUB_REF=refs/heads/master GITHUB_REF_TYPE=branch)" = adhoc
+check "ad-hoc (boş mod) → adhoc" test "$(mode_probe SENSE_MAC_SIGN=)" = adhoc
+
 # === 4. macOS: sertifika imza yolu (deneme paketi) ============================================
 # shellcheck disable=SC2154  # sign_mode ve sign_keychain kaynak alınan paket betiğinden gelir
 if [[ "$(uname -s)" == "Darwin" ]]; then

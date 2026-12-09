@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Sense Remote: macOS (Apple Silicon) kurulum paketi. Ucretsiz kural: Apple Developer ID ve
-# notarization yok; dmg imzalanmaz. Uygulama iki yoldan biriyle imzalanir (hardened runtime
-# ikisinde de acik):
+# Sense Remote: macOS (Apple Silicon) kurulum paketi. Uygulama uc yoldan biriyle imzalanir
+# (hardened runtime hepsinde acik):
 #   adhoc (varsayilan): kimlik "-", sir kullanmaz. Belirlenmis gereksinim (DR) her surumde
 #     degisir; macOS gizlilik izinleri (Ekran Kaydi, Erisilebilirlik) guncellemede duser.
 #   cert (SENSE_MAC_SIGN=cert): kalici, kendinden imzali kod imzalama sertifikasi. DR = paket
-#     kimligi + sertifika ozeti, surumden surume ayni kalir (Apple TN3127, TN2206).
+#     kimligi + sertifika ozeti, surumden surume ayni kalir (Apple TN3127, TN2206). Notarization
+#     yok; dmg imzalanmaz.
+#   developer_id (SENSE_MAC_SIGN=developer_id): Apple "Developer ID Application" sertifikasi,
+#     Apple zaman damgasi, icten disa imza; dmg ayrica imzalanir, "notarize" ile Apple'a
+#     gonderilir ve zimbalanir (stapler). Gatekeeper uyarisiz acar. Kurulum: docs/imzalama.md.
+#     Dal derlemeleri (master ve v* disinda) "imza" ortamina erisemez; orada ad-hoc'a duser
+#     (uyariyla). master ve etiket derlemesinde sirlar eksikse DUSER.
 #
 # Iki adim, iki ayri cagri: sirlar YALNIZ imza adiminin ortamindadir. Paket adimi derlenen
 # uygulamayi calistirir (--version) ve create-dmg'yi kullanir; o adimda sir yoktur, gecici anahtar
@@ -13,16 +18,29 @@
 #
 #   sense-macos-package.sh sign <SenseRemote.app> <entitlements.plist> <sense surumu>
 #       marka denetimi, Info.plist (ad, SenseRemoteVersion), imza. Ortam:
-#         SENSE_MAC_SIGN            cert | adhoc (yoksa adhoc)
-#         SENSE_MAC_CERT_SHA1       sertifikanin SHA-1 parmak izi, 40 hex (acik bilgi)
+#         SENSE_MAC_SIGN            developer_id | cert | adhoc (yoksa adhoc)
+#         SENSE_MAC_CERT_SHA1       sertifikanin SHA-1 parmak izi, 40 hex (acik bilgi; cert'te
+#                                   zorunlu, developer_id'de istege bagli: verilirse eslesmeli)
 #         SENSE_MAC_CERT_P12        p12, base64 (SIR; GitHub ortami "imza")
 #         SENSE_MAC_CERT_PASSWORD   p12 parolasi (SIR; GitHub ortami "imza")
+#       Notarization kimligi bu adima VERILMEZ (derlenen kod bu isin sonraki adimlarinda calisir);
+#       "notarize" ayri bir istir (macos-notarize), kimlik orada denetlenir.
 #       cert istenip sirlar yoksa: etiket (yayin) derlemesi DUSER; diger derlemeler uyariyla
 #       adhoc surer (dal derlemeleri "imza" ortamina erisemez).
 #   sense-macos-package.sh package <SenseRemote.app> <sense surumu> <cikti klasoru>
 #       dmg + dmg iceriginin dogrulanmasi. Imza yolu uygulamanin imzasindan okunur; sertifikaliysa
 #       DR, SENSE_MAC_CERT_SHA1 (acik bilgi) ile denetlenir. Ortam: SENSE_MAC_SIGN,
-#       SENSE_MAC_CERT_SHA1, EXPECTED_BASE_VERSION. Bu adima SIR VERILMEZ.
+#       SENSE_MAC_CERT_SHA1, EXPECTED_BASE_VERSION. Bu adima SIR VERILMEZ. GITHUB_OUTPUT'a
+#       sign_mode=<adhoc|cert|developer_id> yazar.
+#   sense-macos-package.sh notarize <dmg>            (yalniz developer_id; AYRI is: macos-notarize)
+#       Sirlar yalniz bu istedir: SENSE_MAC_CERT_P12 / SENSE_MAC_CERT_PASSWORD ve notarization
+#       kimligi, ikisinden biri:
+#         SENSE_NOTARY_KEY_P8 (base64) + SENSE_NOTARY_KEY_ID + SENSE_NOTARY_ISSUER_ID   (onerilen)
+#         SENSE_NOTARY_APPLE_ID + SENSE_NOTARY_PASSWORD + SENSE_NOTARY_TEAM_ID
+#       p12'yi gecici zincire alir, dmg'yi imzalar, zinciri siler, notarytool ile gonderir
+#       (--wait), kabul edilirse stapler ile zimbalar. dmg'yi BAGLAMAZ, uygulamayi CALISTIRMAZ.
+#   sense-macos-package.sh verify-notarized <dmg>    (SIRSIZ; ayri is: macos-verify)
+#       stapler validate, spctl -a -vvv -t install, dmg icinde codesign --verify --deep --strict.
 #
 # Uretir: <cikti>/SenseRemote-<n>.dmg (icinde uygulama + Applications kisayolu), sonra dmg'yi
 # baglayip icerigi dogrular. Uygulama klasoru SenseRemote.app kalir: kurulum, servis ve
@@ -43,6 +61,8 @@ sign_mode="adhoc"
 sign_keychain=""
 sign_identity="-"
 original_keychains=()
+notary_args=()
+notary_key_file=""
 
 fail() {
   echo "::error title=macOS paketi::$*" >&2
@@ -63,33 +83,110 @@ resolve_sign_mode() {
   if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
     is_tag=true
   fi
+  # developer_id: master da yayin sayilir (master ve etiket "imza" ortamina erisir); sir
+  # eksikse duser. cert yolu eskisi gibi yalniz etikette duser.
+  if [[ "$requested" == "developer_id" && "${GITHUB_REF:-}" == "refs/heads/master" ]]; then
+    is_tag=true
+  fi
   case "$requested" in
     adhoc)
       sign_mode="adhoc"
       return 0
       ;;
-    cert) ;;
+    cert | developer_id) ;;
     *)
       if $is_tag; then
-        fail "SENSE_MAC_SIGN '$requested' gecersiz (cert ya da adhoc olmali)"
+        fail "SENSE_MAC_SIGN '$requested' gecersiz (developer_id, cert ya da adhoc olmali)"
       fi
       echo "::warning title=SENSE_MAC_SIGN gecersiz::'$requested' taninmiyor; bu derleme ad-hoc imzalanir."
       sign_mode="adhoc"
       return 0
       ;;
   esac
-  [[ "${SENSE_MAC_CERT_SHA1:-}" =~ ^[0-9A-Fa-f]{40}$ ]] || missing+=" SENSE_MAC_CERT_SHA1(40 hex)"
+  if [[ "$requested" == "cert" ]]; then
+    [[ "${SENSE_MAC_CERT_SHA1:-}" =~ ^[0-9A-Fa-f]{40}$ ]] || missing+=" SENSE_MAC_CERT_SHA1(40 hex)"
+  elif [[ -n "${SENSE_MAC_CERT_SHA1:-}" ]]; then
+    [[ "${SENSE_MAC_CERT_SHA1}" =~ ^[0-9A-Fa-f]{40}$ ]] || missing+=" SENSE_MAC_CERT_SHA1(40 hex olmali ya da bos)"
+  fi
   [[ -n "${SENSE_MAC_CERT_P12:-}" ]] || missing+=" SENSE_MAC_CERT_P12"
   [[ -n "${SENSE_MAC_CERT_PASSWORD:-}" ]] || missing+=" SENSE_MAC_CERT_PASSWORD"
   if [[ -z "$missing" ]]; then
-    sign_mode="cert"
+    sign_mode="$requested"
     return 0
   fi
   if $is_tag; then
-    fail "SENSE_MAC_SIGN=cert ama eksik:$missing. Yayin (etiket) derlemesi sertifikasiz cikmaz."
+    fail "SENSE_MAC_SIGN=$requested ama eksik:$missing. Yayin derlemesi imzasiz cikmaz."
   fi
-  echo "::warning title=Mac sertifikasi yok::SENSE_MAC_SIGN=cert ama eksik:$missing (dal derlemesi 'imza' ortamina erisemez). Bu derleme ad-hoc imzalanir; izinler guncellemede korunmaz."
+  echo "::warning title=Mac sertifikasi yok::SENSE_MAC_SIGN=$requested ama eksik:$missing (dal derlemesi 'imza' ortamina erisemez). Bu derleme ad-hoc imzalanir; izinler guncellemede korunmaz."
   sign_mode="adhoc"
+}
+
+# Notarization kimligi: API anahtari (p8 + anahtar kimligi + yayinci kimligi) ya da Apple ID
+# (+ uygulamaya ozel parola + takim kimligi). notary_missing eksikleri " AD" bicimiyle yazar
+# (bos cikti = tamam). Bir yoldan herhangi bir parca verilmisse o yolun eksikleri raporlanir.
+notary_kind() {
+  if [[ -n "${SENSE_NOTARY_KEY_P8:-}${SENSE_NOTARY_KEY_ID:-}${SENSE_NOTARY_ISSUER_ID:-}" ]]; then
+    echo api
+  elif [[ -n "${SENSE_NOTARY_APPLE_ID:-}${SENSE_NOTARY_PASSWORD:-}${SENSE_NOTARY_TEAM_ID:-}" ]]; then
+    echo appleid
+  else
+    echo none
+  fi
+}
+
+notary_missing() {
+  case "$(notary_kind)" in
+    api)
+      [[ -n "${SENSE_NOTARY_KEY_P8:-}" ]] || printf ' SENSE_NOTARY_KEY_P8'
+      [[ -n "${SENSE_NOTARY_KEY_ID:-}" ]] || printf ' SENSE_NOTARY_KEY_ID'
+      [[ -n "${SENSE_NOTARY_ISSUER_ID:-}" ]] || printf ' SENSE_NOTARY_ISSUER_ID'
+      ;;
+    appleid)
+      [[ -n "${SENSE_NOTARY_APPLE_ID:-}" ]] || printf ' SENSE_NOTARY_APPLE_ID'
+      [[ -n "${SENSE_NOTARY_PASSWORD:-}" ]] || printf ' SENSE_NOTARY_PASSWORD'
+      [[ -n "${SENSE_NOTARY_TEAM_ID:-}" ]] || printf ' SENSE_NOTARY_TEAM_ID'
+      ;;
+    *)
+      printf ' notarization-kimligi(SENSE_NOTARY_KEY_P8+SENSE_NOTARY_KEY_ID+SENSE_NOTARY_ISSUER_ID ya da SENSE_NOTARY_APPLE_ID+SENSE_NOTARY_PASSWORD+SENSE_NOTARY_TEAM_ID)'
+      ;;
+  esac
+}
+
+# GitHub sirlari gunlukte zaten maskelenir; turetilmis ve kimlik degerleri icin ayrica ::add-mask::.
+mask_value() {
+  if [[ -n "${1:-}" ]]; then
+    printf '::add-mask::%s\n' "$1"
+  fi
+  return 0
+}
+
+# notarytool kimlik argumanlarini notary_args'a yazar (p8 gecici dosyaya, 600 izniyle).
+prepare_notary_args() {
+  local missing
+  missing=$(notary_missing)
+  [[ -z "$missing" ]] || fail "Notarization kimligi eksik:$missing"
+  mask_value "${SENSE_NOTARY_KEY_P8:-}"
+  mask_value "${SENSE_NOTARY_KEY_ID:-}"
+  mask_value "${SENSE_NOTARY_ISSUER_ID:-}"
+  mask_value "${SENSE_NOTARY_APPLE_ID:-}"
+  mask_value "${SENSE_NOTARY_PASSWORD:-}"
+  mask_value "${SENSE_NOTARY_TEAM_ID:-}"
+  if [[ "$(notary_kind)" == "api" ]]; then
+    notary_key_file=$(umask 077 && mktemp -t sense-notary)
+    if ! printf '%s' "$SENSE_NOTARY_KEY_P8" | base64 -D > "$notary_key_file" 2>/dev/null; then
+      remove_notary_key
+      fail "SENSE_NOTARY_KEY_P8 base64 olarak cozulemedi"
+    fi
+    notary_args=(--key "$notary_key_file" --key-id "$SENSE_NOTARY_KEY_ID" --issuer "$SENSE_NOTARY_ISSUER_ID")
+  else
+    notary_args=(--apple-id "$SENSE_NOTARY_APPLE_ID" --password "$SENSE_NOTARY_PASSWORD" --team-id "$SENSE_NOTARY_TEAM_ID")
+  fi
+}
+
+remove_notary_key() {
+  [[ -n "$notary_key_file" ]] || return 0
+  rm -f "$notary_key_file"
+  notary_key_file=""
 }
 
 remove_signing_keychain() {
@@ -107,7 +204,7 @@ remove_signing_keychain() {
 # remove_signing_keychain ile silinir. Sir degerleri yazdirilmaz.
 import_signing_cert() {
   local expected_sha1 keychain_password p12_file imported line
-  expected_sha1=$(lower "$SENSE_MAC_CERT_SHA1")
+  expected_sha1=$(lower "${SENSE_MAC_CERT_SHA1:-}")
   sign_keychain="$(mktemp -u "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/sense-sign.XXXXXXXX").keychain-db"
   keychain_password=$(openssl rand -hex 24)
 
@@ -144,6 +241,22 @@ import_signing_cert() {
     security list-keychains -d user -s "$sign_keychain" >/dev/null
   fi
 
+  if [[ "$sign_mode" == "developer_id" ]]; then
+    # p12'deki gecerli "Developer ID Application" kimligi tam bir tane olmali (ara sertifikalar
+    # kimlik sayilmaz). Parmak izi degiskeni verilmisse o kimlikle eslesmeli.
+    local ids count
+    ids=$(security find-identity -v -p codesigning "$sign_keychain" | awk '/"Developer ID Application:/ {print $2}')
+    count=$(printf '%s' "$ids" | grep -c . || true)
+    [[ "$count" == "1" ]] \
+      || fail "p12'de tam bir gecerli 'Developer ID Application' kimligi olmali (bulunan: $count); kendinden imzali ya da baska turde sertifika olabilir (docs/imzalama.md)"
+    if [[ -n "$expected_sha1" && "$(lower "$ids")" != "$expected_sha1" ]]; then
+      fail "Zincirdeki Developer ID kimligi SENSE_MAC_CERT_SHA1 ile ayni degil (gelen: $(lower "$ids"))"
+    fi
+    sign_identity=$(tr 'a-f' 'A-F' <<<"$ids")
+    echo "Developer ID sertifikasi gecici anahtar zincirine alindi (sha1 $(lower "$ids"))"
+    return 0
+  fi
+
   # Sir (p12) ile degisken (parmak izi) ayni sertifikayi gostermeli.
   imported=$(security find-certificate -a -Z "$sign_keychain" | awk '/^SHA-1 hash:/ {print $3}')
   [[ "$(lower "$imported")" == "$expected_sha1" ]] \
@@ -175,7 +288,11 @@ sign_bundle() {
   local sign_args=(--force --options runtime --sign "$sign_identity")
   local app_args=()
   local frameworks_path="$app/Contents/Frameworks" code framework helper
-  if [[ "$sign_mode" == "cert" ]]; then
+  if [[ "$sign_mode" == "developer_id" ]]; then
+    # Apple zaman damgasi (notarization icin zorunlu); DR, codesign'in Developer ID icin urettigi
+    # standart gereksinim (anchor apple generic + paket kimligi + takim kimligi) kalir.
+    sign_args+=(--timestamp --keychain "$sign_keychain")
+  elif [[ "$sign_mode" == "cert" ]]; then
     # Zaman damgasi yok: Apple'in sunucusu yalniz Apple sertifikalarina hizmet verir.
     sign_args+=(--timestamp=none --keychain "$sign_keychain")
     # DR acikca yazilir: codesign'in kendi sectigi bicime (leaf / root) bagli kalmasin.
@@ -191,6 +308,20 @@ sign_bundle() {
     while IFS= read -r -d '' framework; do
       codesign "${sign_args[@]}" "$framework"
     done < <(find "$frameworks_path" -depth -type d -name '*.framework' -print0)
+  fi
+
+  # Developer ID: notarization her Mach-O'nun imzali olmasini ister; Frameworks disinda da
+  # (Resources, PlugIns, XPCServices, Library) ikili varsa onlar da, uygulamadan once imzalanir.
+  if [[ "$sign_mode" == "developer_id" ]]; then
+    local extra_dir
+    for extra_dir in Resources PlugIns XPCServices Library; do
+      [[ -d "$app/Contents/$extra_dir" ]] || continue
+      while IFS= read -r -d '' code; do
+        if file -b "$code" | grep -q 'Mach-O'; then
+          codesign "${sign_args[@]}" "$code"
+        fi
+      done < <(find "$app/Contents/$extra_dir" -type f -print0)
+    done
   fi
 
   while IFS= read -r -d '' helper; do
@@ -231,6 +362,8 @@ detect_sign_mode() {
     if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${SENSE_MAC_SIGN:-adhoc}" != "adhoc" ]]; then
       fail "SENSE_MAC_SIGN=${SENSE_MAC_SIGN:-} ama uygulama ad-hoc imzali; yayin (etiket) derlemesi sertifikasiz cikmaz"
     fi
+  elif grep -q '^Authority=Developer ID Application:' <<<"$signature"; then
+    sign_mode="developer_id"
   else
     sign_mode="cert"
     [[ "${SENSE_MAC_CERT_SHA1:-}" =~ ^[0-9A-Fa-f]{40}$ ]] \
@@ -279,7 +412,13 @@ done
 bundle_id=$(plist_get "$app_path" CFBundleIdentifier)
 resolve_sign_mode
 echo "== imza yolu: $sign_mode"
-if [[ "$sign_mode" == "cert" ]]; then
+# Imza yolu BURADA, derlenen kod calismadan once belirlenir ve is ciktisi olur (workflow
+# "macos-notarize" kararini ve yayin kosullarini buna baglar). Paket adimi ayrica imzadan okur;
+# ikisi uyusmazsa is duser.
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  echo "sign_mode=$sign_mode" >> "$GITHUB_OUTPUT"
+fi
+if [[ "$sign_mode" == "cert" || "$sign_mode" == "developer_id" ]]; then
   trap remove_signing_keychain EXIT
   import_signing_cert
 fi
@@ -372,7 +511,15 @@ echo "== codesign"
 verify_code "$mounted_app"
 signature=$(codesign -dv --verbose=4 "$mounted_app" 2>&1)
 echo "$signature"
-if [[ "$sign_mode" == "cert" ]]; then
+if [[ "$sign_mode" == "developer_id" ]]; then
+  grep -q '^Authority=Developer ID Application:' <<<"$signature" \
+    || fail "Imza 'Developer ID Application' sertifikasiyla atilmamis"
+  grep -q '^Authority=Developer ID Certification Authority$' <<<"$signature" \
+    || fail "Sertifika zinciri 'Developer ID Certification Authority' ile bitmiyor"
+  grep -Eq '^TeamIdentifier=[A-Z0-9]{10}$' <<<"$signature" || fail "TeamIdentifier okunamadi (Developer ID imzasi bekleniyordu)"
+  grep -q '^Timestamp=' <<<"$signature" || fail "Imzada guvenli zaman damgasi yok (--timestamp)"
+  check_developer_id_requirement "$mounted_app" "$bundle_id"
+elif [[ "$sign_mode" == "cert" ]]; then
   if grep -q '^Signature=adhoc$' <<<"$signature"; then
     fail "Imza ad-hoc; sertifika imzasi bekleniyordu"
   fi
@@ -382,7 +529,9 @@ if [[ "$sign_mode" == "cert" ]]; then
 else
   grep -q '^Signature=adhoc$' <<<"$signature" || fail "Imza ad-hoc degil"
 fi
-grep -q '^TeamIdentifier=not set$' <<<"$signature" || fail "TeamIdentifier olmamali (Apple Developer ID yok)"
+if [[ "$sign_mode" != "developer_id" ]]; then
+  grep -q '^TeamIdentifier=not set$' <<<"$signature" || fail "TeamIdentifier olmamali (Apple Developer ID yok)"
+fi
 # G4-3: hardened runtime bayragi, or. "flags=0x10002(adhoc,runtime)".
 grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\([a-z,-]*runtime[a-z,-]*\)' <<<"$signature"   || fail "Hardened runtime bayragi yok (codesign flags)"
 # Yardimci ikili ve Rust kitapligi da runtime ile imzali olmali.
@@ -413,11 +562,16 @@ spctl_status=0
 spctl_output=$(spctl --assess --type execute -vv "$mounted_app" 2>&1) || spctl_status=$?
 echo "$spctl_output"
 echo "spctl cikis kodu: $spctl_status"
-if grep -Eqi 'Developer ID|Notarized' <<<"$spctl_output"; then
-  fail "spctl Developer ID / notarization bildirdi; bu derlemede Apple sertifikasi olmamali"
-fi
-if [[ "$spctl_status" -eq 0 ]]; then
-  echo "::warning title=spctl::Notarization'siz uygulama kabul edildi (beklenen: rejected)"
+if [[ "$sign_mode" == "developer_id" ]]; then
+  # Notarization bu adimdan SONRA (notarize); simdilik yalniz bilgi. Kesin denetim verify-notarized'da.
+  echo "(developer_id: Gatekeeper kesin denetimi notarization'dan sonra)"
+else
+  if grep -Eqi 'Developer ID|Notarized' <<<"$spctl_output"; then
+    fail "spctl Developer ID / notarization bildirdi; bu derlemede Apple sertifikasi olmamali"
+  fi
+  if [[ "$spctl_status" -eq 0 ]]; then
+    echo "::warning title=spctl::Notarization'siz uygulama kabul edildi (beklenen: rejected)"
+  fi
 fi
 
 # Ikili gercekten calisiyor mu (cerceveler bu imza + hardened runtime ile yukleniyor mu):
@@ -450,13 +604,17 @@ dmg_sha256=$(shasum -a 256 "$dmg_path" | cut -d' ' -f1)
 echo "dosya: $(basename "$dmg_path")"
 echo "boyut: $dmg_size bayt"
 echo "sha256: $dmg_sha256"
-if [[ "$sign_mode" == "cert" ]]; then
-  sign_label="kalici sertifika (kendinden imzali, sha1 $(lower "$SENSE_MAC_CERT_SHA1"))"
-else
-  sign_label="ad-hoc"
-fi
+case "$sign_mode" in
+  developer_id) sign_label="Apple Developer ID" ;;
+  cert) sign_label="kalici sertifika (kendinden imzali, sha1 $(lower "$SENSE_MAC_CERT_SHA1"))" ;;
+  *) sign_label="ad-hoc" ;;
+esac
 echo "imza: $sign_label"
-if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  echo "sign_mode=$sign_mode" >> "$GITHUB_OUTPUT"
+fi
+# developer_id: ozet notarization'dan sonra (verify-notarized) yazilir; dmg henuz son hali degil.
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" && "$sign_mode" != "developer_id" ]]; then
   {
     echo "### macOS paketi ($sign_label; notarization yok)"
     echo "- Dosya: \`$(basename "$dmg_path")\`"
@@ -465,6 +623,108 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     echo "- Imza: $sign_label + hardened runtime; Gatekeeper ilk acilista uyarir (Sistem Ayarlari > Gizlilik ve Guvenlik > Yine de Ac)"
   } >> "$GITHUB_STEP_SUMMARY"
 fi
+}
+
+# Developer ID imzasinin gereksinimi: Apple kok sertifikasina bagli, paket kimligi ve takim
+# kimligiyle. (Kendinden imzali yoldaki sha1 DR'sinin karsiligi.)
+check_developer_id_requirement() {
+  local app=$1 bundle_id=$2 requirement
+  requirement=$(codesign -d -r- "$app" 2>&1 | grep -E '^(# )?designated => ' || true)
+  echo "DR: ${requirement:-okunamadi}"
+  grep -Fq "identifier \"$bundle_id\"" <<<"$requirement" \
+    || fail "DR paket kimligini icermiyor: identifier \"$bundle_id\""
+  grep -Fq 'anchor apple generic' <<<"$requirement" \
+    || fail "DR 'anchor apple generic' icermiyor (Developer ID imzasi degil)"
+  grep -Fq 'certificate leaf[subject.OU]' <<<"$requirement" \
+    || fail "DR takim kimligini (subject.OU) icermiyor"
+}
+
+# Yalniz developer_id. Sirlar BU adimda: p12 (dmg imzasi) ve notarization kimligi. Derlenen kod
+# calistirilmaz; yalnizca codesign, notarytool ve stapler dmg dosyasina uygulanir.
+cmd_notarize() {
+  local dmg=${1:?dmg yolu}
+  local result status submission_id
+  [[ "${SENSE_MAC_SIGN:-}" == "developer_id" ]] || fail "notarize yalniz SENSE_MAC_SIGN=developer_id iken calisir"
+  [[ -f "$dmg" ]] || fail "dmg bulunamadi: $dmg"
+  [[ -n "${SENSE_MAC_CERT_P12:-}" && -n "${SENSE_MAC_CERT_PASSWORD:-}" ]] \
+    || fail "SENSE_MAC_CERT_P12 / SENSE_MAC_CERT_PASSWORD eksik"
+  sign_mode="developer_id"
+  trap 'remove_signing_keychain; remove_notary_key' EXIT
+  prepare_notary_args
+
+  # dmg'nin kendisi de Developer ID ile imzalanir (Gatekeeper "install" denetimi icin).
+  import_signing_cert
+  codesign --force --sign "$sign_identity" --keychain "$sign_keychain" --timestamp "$dmg"
+  codesign --verify --verbose=2 "$dmg"
+  # Ozel anahtar bu noktadan sonra kosucuda durmaz.
+  remove_signing_keychain
+
+  echo "== notarytool submit (--wait; Apple'in yanitina gore dakikalar surebilir)"
+  status=0
+  result=$(xcrun notarytool submit "$dmg" "${notary_args[@]}" --wait --timeout 50m --output-format json) || status=$?
+  submission_id=$(plutil -extract id raw -o - - <<<"$result" 2>/dev/null || true)
+  echo "notarytool cikis kodu: $status; gonderi: ${submission_id:-okunamadi}"
+  if [[ "$(plutil -extract status raw -o - - <<<"$result" 2>/dev/null || true)" != "Accepted" ]]; then
+    if [[ -n "$submission_id" ]]; then
+      echo "== notarytool log"
+      xcrun notarytool log "$submission_id" "${notary_args[@]}" || true
+    fi
+    fail "Notarization kabul edilmedi (durum: $(plutil -extract status raw -o - - <<<"$result" 2>/dev/null || echo bilinmiyor))"
+  fi
+  xcrun stapler staple "$dmg"
+  remove_notary_key
+  trap - EXIT
+  echo "Notarization tamam ve dmg zimbalandi. Dogrulama ayri, sirsiz adimda (verify-notarized)."
+}
+
+# Sirsiz. Notarization'dan sonra son dmg: zimba, Gatekeeper (install), dmg icindeki uygulamanin imzasi.
+cmd_verify_notarized() {
+  local dmg=${1:?dmg yolu}
+  local mount_point app spctl_output spctl_status=0 dmg_size dmg_sha256
+  [[ -f "$dmg" ]] || fail "dmg bulunamadi: $dmg"
+  echo "== stapler validate"
+  xcrun stapler validate "$dmg" || fail "stapler validate dustu (dmg zimbali degil)"
+  echo "== spctl -a -vvv -t install"
+  spctl_output=$(spctl -a -vvv -t install "$dmg" 2>&1) || spctl_status=$?
+  echo "$spctl_output"
+  [[ "$spctl_status" -eq 0 ]] || fail "spctl -t install dmg'yi reddetti (cikis $spctl_status)"
+  grep -q 'source=Notarized Developer ID' <<<"$spctl_output" \
+    || fail "spctl kaynagi 'Notarized Developer ID' degil"
+
+  mount_point=$(mktemp -d)
+  hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount_point" >/dev/null
+  # shellcheck disable=SC2317  # trap ile cagrilir
+  detach_verify() { hdiutil detach "$mount_point" -force >/dev/null 2>&1 || true; }
+  trap detach_verify EXIT
+  app="$mount_point/$BUNDLE_NAME.app"
+  [[ -d "$app" ]] || fail "dmg icinde $BUNDLE_NAME.app yok"
+  echo "== codesign --verify --deep --strict"
+  codesign --verify --deep --strict --verbose=2 "$app" || fail "codesign --verify dustu"
+  echo "== spctl -a -vvv -t execute (uygulama)"
+  spctl_status=0
+  spctl_output=$(spctl -a -vvv -t execute "$app" 2>&1) || spctl_status=$?
+  echo "$spctl_output"
+  if [[ "$spctl_status" -ne 0 ]]; then
+    echo "::warning title=spctl uygulama::dmg icindeki uygulama icin Gatekeeper kabul etmedi (cikis $spctl_status); dmg zimbali ve kabul edildi."
+  fi
+  detach_verify
+  trap - EXIT
+
+  dmg_size=$(stat -f %z "$dmg")
+  dmg_sha256=$(shasum -a 256 "$dmg" | cut -d' ' -f1)
+  echo "== paket (notarize edilmis, son hal)"
+  echo "dosya: $(basename "$dmg")"
+  echo "boyut: $dmg_size bayt"
+  echo "sha256: $dmg_sha256"
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    {
+      echo "### macOS paketi (Apple Developer ID, notarize edilmis ve zimbalanmis)"
+      echo "- Dosya: \`$(basename "$dmg")\`"
+      echo "- Boyut: $dmg_size bayt"
+      echo "- SHA-256: \`$dmg_sha256\`"
+      echo "- Imza: Developer ID Application + hardened runtime + zaman damgasi; stapler ve spctl (install) gecti"
+    } >> "$GITHUB_STEP_SUMMARY"
+  fi
 }
 
 # Dogrudan calistirilinca alt komutu calistirir; kaynak olarak alininca (tools/sense-keys/test.sh)
@@ -479,8 +739,16 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
       shift
       cmd_package "$@"
       ;;
+    notarize)
+      shift
+      cmd_notarize "$@"
+      ;;
+    verify-notarized)
+      shift
+      cmd_verify_notarized "$@"
+      ;;
     *)
-      echo "Kullanim: $0 sign <app> <entitlements> <surum> | package <app> <surum> <cikti>" >&2
+      echo "Kullanim: $0 sign <app> <entitlements> <surum> | package <app> <surum> <cikti> | notarize <dmg> | verify-notarized <dmg>" >&2
       exit 2
       ;;
   esac
