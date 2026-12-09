@@ -1,7 +1,7 @@
 // Sense Remote (C5): golden images of the Host-side Sense icon and card, to
 // compare with Calisma/dokuman/img/h01.png (icon), h02.png (card: recording,
-// who, incoming call, chat), h04.png (edge tab) and h05.png (card in a call;
-// voice only, no video area — #67). The desktop is drawn as the glow scene.
+// who, incoming call, chat), h04.png (edge tab) and h05.png (card in a video call:
+// the stage inside the card, Sürüm 15 #196 A; the window does not grow). The desktop is drawn as the glow scene.
 // Images are made on CI (sense-golden.yml); until one exists its test is
 // skipped, not failed.
 
@@ -14,10 +14,12 @@ import 'package:flutter_hbb/sense/screens/host_live/data/end_summary.dart';
 import 'package:flutter_hbb/sense/screens/host_live/data/overlay.dart';
 import 'package:flutter_hbb/sense/screens/host_live/sense_cm_geometry.dart';
 import 'package:flutter_hbb/sense/screens/host_live/sense_cm_page.dart';
+import 'package:flutter_hbb/sense/screens/shared/call/call_hub.dart';
 import 'package:flutter_hbb/sense/screens/shared/chat/chat_controller.dart';
 import 'package:flutter_hbb/sense/screens/shared/chat/chat_entry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../call/support.dart' show FakeCamSource, stillPicture;
 import '../chat/support.dart' show FakeCall, app, c08Controller, job, setWindow;
 
 const String kGoldenDir = 'test/goldens/host_live';
@@ -64,7 +66,8 @@ Widget card(Client c, SenseChatController chat,
         SenseHostEndInfo? endedInfo,
         int? endedClosingIn,
         bool chatVisible = false,
-        String? adminLine}) =>
+        String? adminLine,
+        SenseCallHub? callHub}) =>
     Positioned(
       right: kSenseCmMargin,
       bottom: kSenseCmMargin,
@@ -79,6 +82,8 @@ Widget card(Client c, SenseChatController chat,
         endedClosingIn: endedClosingIn,
         chatVisible: chatVisible,
         adminLine: adminLine,
+        callHub: callHub,
+        callPicture: stillPicture,
         recording: recording,
         pickFiles: attach ? _noFiles : null,
         animateIn: false,
@@ -138,20 +143,26 @@ void main() {
     await expectLater(find.byKey(const Key('golden')), matchesGoldenFile(goldenFile('h04_edge')));
   }, skip: goldenSkip('h04_edge'), tags: const ['golden']);
 
-  testWidgets('h05: card in a voice call, Mikrofon list open, a file going out', (tester) async {
+  testWidgets('h05: card in a video call (#196 A), Mikrofon list open, a file going out', (tester) async {
     setWindow(tester, stage);
-    final chat = c08Controller(call: FakeCall(levelValue: 0.46));
+    final chat = c08Controller(call: FakeCall(levelValue: 0.46, canMute: true));
     chat.applyJobs([
       job('u1', 'takilma_ekran2.mp4', SenseFileDir.out, done: 90500000, total: 184000000),
     ]);
+    final hub = SenseCallHub(
+        key: 'cm-h05', source: FakeCamSource(), chat: chat, pictures: false, stateEvery: const Duration(hours: 1));
     chat.setPhase(SenseCallPhase.active);
-    await tester.pumpWidget(desk([card(halil(), chat)]));
+    await tester.pumpWidget(desk([card(halil(), chat, callHub: hub)]));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     // Mikrofon list open (golden report: devices, level, output, Mikrofonu kapat).
-    await tester.tap(find.byKey(const Key('sense-mic-button')));
+    await tester.tap(find.byKey(const Key('sense-call-mic-menu')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await expectLater(find.byKey(const Key('golden')), matchesGoldenFile(goldenFile('h05_call')));
+    await tester.pumpWidget(const SizedBox());
+    hub.dispose();
+    SenseCallRegistry.reset();
   }, skip: goldenSkip('h05_call'), tags: const ['golden']);
 
   testWidgets('h06: same Controller on the screen and a terminal (O6)', (tester) async {

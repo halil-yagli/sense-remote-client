@@ -215,11 +215,16 @@ class SenseSettingRow extends StatelessWidget {
     this.locked = false,
     this.savedTrigger = 0,
     this.last = false,
+    this.below,
   });
 
   final String label;
   final String? description;
   final Widget? control;
+
+  /// Full-width content under the label and the control, inside the row (prototype
+  /// `.srow{flex-wrap:wrap}` with a `flex:1 0 100%` child; Sürüm 15 #197).
+  final Widget? below;
   final bool locked;
   final int savedTrigger;
 
@@ -230,7 +235,7 @@ class SenseSettingRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: SenseUi.rowPadV),
-      child: Row(
+      child: _withBelow(Row(
         children: [
           Expanded(
             child: Column(
@@ -254,11 +259,19 @@ class SenseSettingRow extends StatelessWidget {
             control!,
           ],
         ],
-      ),
+      )),
     );
     if (last) return row;
     return CustomPaint(painter: _DashedBottom(), child: row);
   }
+
+  Widget _withBelow(Widget line) => below == null
+      ? line
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [line, below!],
+        );
 }
 
 class _DashedBottom extends CustomPainter {

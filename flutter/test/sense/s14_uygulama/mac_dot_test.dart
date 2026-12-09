@@ -161,7 +161,8 @@ void main() {
       final av = _FakeAv(const SenseMacAv(camera: 'undetermined', microphone: 'granted'));
       await pump(tester, mac: true, system: system, av: av);
       expect(find.text(SenseSettingsStrings.macMissing), findsOneWidget);
-      await tester.tap(find.byKey(const Key('sense-set-mac-screen-give')));
+      // Sürüm 15 (#197): a system permission offers "Düzelt" (opens the same pane) instead of "İzni ver".
+      await tester.tap(find.byKey(const Key('sense-set-mac-screen-fix')));
       await tester.pump();
       expect(system.opened, [SenseMacPermission.screenRecording]);
       await tester.tap(find.byKey(const Key('sense-set-mac-camera-give')));

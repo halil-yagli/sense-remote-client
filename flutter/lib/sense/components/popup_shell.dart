@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 
 import '../strings/common.dart';
 import '../tokens/sense_tokens.dart';
+import 'glyph.dart';
 import 'sense_dismiss.dart' show SenseFlyToLogo;
 import 'popup_host.dart' show sensePopupFromOf;
 
@@ -334,9 +335,13 @@ class SensePopupIconButton extends StatefulWidget {
     required this.glyph,
     required this.tooltip,
     required this.onPressed,
+    this.icon,
   });
 
   final String glyph;
+
+  /// Sürüm 15 (#196): a drawn glyph in place of [glyph] (⤢ of the call).
+  final SenseGlyphKind? icon;
   final String tooltip;
   final VoidCallback onPressed;
 
@@ -380,15 +385,19 @@ class _SensePopupIconButtonState extends State<SensePopupIconButton> {
               borderRadius: BorderRadius.circular(SensePopupShell.headerIconRadius),
             ),
             child: ExcludeSemantics(
-              child: Text(
-                widget.glyph,
-                style: TextStyle(
-                  fontFamily: SenseFont.family,
-                  fontSize: SensePopupShell.headerIconGlyph,
-                  height: 1,
-                  color: lit ? SenseColors.text : SenseColors.textMuted,
-                ),
-              ),
+              child: widget.icon != null
+                  ? SenseGlyph(widget.icon!,
+                      size: SensePopupShell.headerIconGlyph,
+                      color: lit ? SenseColors.text : SenseColors.textMuted)
+                  : Text(
+                      widget.glyph,
+                      style: TextStyle(
+                        fontFamily: SenseFont.family,
+                        fontSize: SensePopupShell.headerIconGlyph,
+                        height: 1,
+                        color: lit ? SenseColors.text : SenseColors.textMuted,
+                      ),
+                    ),
             ),
           ),
         ),

@@ -35,6 +35,12 @@ abstract final class SenseUi {
   /// Setting row (`.srow`): vertical padding and the gap before the control.
   static const double rowPadV = 9.0;
   static const double rowGap = 12.0;
+
+  /// Step card of the Mac permission row (prototype `.meguide`, Sürüm 15 #197): number circle,
+  /// key cap corner, and how far the card slides in.
+  static const double stepNumber = 18.0;
+  static const double keyCapRadius = 5.0;
+  static const double stepCardOffset = 4.0;
 }
 
 /// Text styles of the library (YH T2). Screens use these or `SenseTextStyles.of(...)`;
