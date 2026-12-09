@@ -82,9 +82,9 @@ Aşağıda `tr -d '\r\n'` yalnız satır sonu karakterlerini siler; değer dosya
 ```bash
 REPO=halil-yagli/sense-remote-client
 
-# Developer ID p12 ve parolası (mevcut SENSE_MAC_CERT_* sırlarının üzerine yazılır)
-gh secret set SENSE_MAC_CERT_P12      --env imza --repo $REPO < sense-developer-id.p12.b64
-tr -d '\r\n' < p12-parola.txt | gh secret set SENSE_MAC_CERT_PASSWORD --env imza --repo $REPO
+# Developer ID p12 ve parolası (ayrı adlar; eski SENSE_MAC_CERT_* sırlarına dokunulmaz)
+gh secret set SENSE_MAC_DEVID_P12     --env imza --repo $REPO < sense-developer-id.p12.b64
+tr -d '\r\n' < p12-parola.txt | gh secret set SENSE_MAC_DEVID_PASSWORD --env imza --repo $REPO
 
 # Yol A: API anahtarı
 gh secret set SENSE_NOTARY_KEY_P8     --env imza --repo $REPO < notary-key.p8.b64
@@ -104,23 +104,24 @@ Windows PowerShell'de `tr` yoktur; Git Bash kullanın ya da PowerShell'de
 ### Depo değişkenleri (gizli değil; elle yazılabilir)
 
 ```bash
-# Eski kendinden imzalı parmak izi bu sertifikayla eşleşmez; silin (developer_id'de isteğe bağlı).
-gh variable delete SENSE_MAC_CERT_SHA1 --repo $REPO
+# SENSE_MAC_CERT_SHA1 (eski kendinden imzalı) silinmez; developer_id modunda hiç okunmaz.
 
 # EN SON: modu açar. Sırlar yerindeyken yapın (aşağıdaki "Sıra" bölümüne bakın).
 gh variable set SENSE_MAC_SIGN --body developer_id --repo $REPO
 ```
 
-İsterseniz parmak izini sabitlemek için `SENSE_MAC_CERT_SHA1` değişkenine Developer ID
+İsterseniz parmak izini sabitlemek için `SENSE_MAC_DEVID_SHA1` değişkenine Developer ID
 sertifikasının SHA-1 parmak izini (40 hex) yazabilirsiniz (`security find-identity -v -p codesigning`
-çıktısındaki 40 karakter). Yazarsanız sırdaki sertifikayla eşleşmezse derleme düşer.
+çıktısındaki 40 karakter). Yazarsanız sırdaki sertifikayla eşleşmezse derleme düşer; boşsa yalnız Team ID ve Developer ID
+kontrolü yapılır.
 
 ### Sırların listesi
 
 | Ad | Tür | Nerede | Ne |
 | --- | --- | --- | --- |
-| `SENSE_MAC_CERT_P12` | sır | ortam `imza` | Developer ID p12, base64 (mevcut ad yeniden kullanılır) |
-| `SENSE_MAC_CERT_PASSWORD` | sır | ortam `imza` | p12 parolası (mevcut ad) |
+| `SENSE_MAC_DEVID_P12` | sır | ortam `imza` | Developer ID p12, base64 (`developer_id` modunda kullanılır) |
+| `SENSE_MAC_DEVID_PASSWORD` | sır | ortam `imza` | Developer ID p12 parolası |
+| `SENSE_MAC_CERT_P12` / `SENSE_MAC_CERT_PASSWORD` | sır | ortam `imza` | eski kendinden imzalı sertifika (`cert` modu); değişmez |
 | `SENSE_NOTARY_KEY_P8` | sır | ortam `imza` | Yol A: API anahtarı `.p8`, base64 |
 | `SENSE_NOTARY_KEY_ID` | sır | ortam `imza` | Yol A: Key ID |
 | `SENSE_NOTARY_ISSUER_ID` | sır | ortam `imza` | Yol A: Issuer ID |
@@ -128,11 +129,13 @@ sertifikasının SHA-1 parmak izini (40 hex) yazabilirsiniz (`security find-iden
 | `SENSE_NOTARY_PASSWORD` | sır | ortam `imza` | Yol B: uygulamaya özel parola |
 | `SENSE_NOTARY_TEAM_ID` | sır | ortam `imza` | Yol B: Team ID |
 | `SENSE_MAC_SIGN` | değişken | depo | `developer_id` (geri dönmek için `cert` ya da `adhoc`) |
-| `SENSE_MAC_CERT_SHA1` | değişken | depo | isteğe bağlı: Developer ID parmak izi (40 hex) |
+| `SENSE_MAC_DEVID_SHA1` | değişken | depo | isteğe bağlı: Developer ID parmak izi (40 hex) |
+| `SENSE_MAC_CERT_SHA1` | değişken | depo | eski kendinden imzalı parmak izi (`cert` modu); değişmez |
 
 ## 5. Sıra ve ilk deneme
 
-1. Sırları yazın (bölüm 4), **sonra** `SENSE_MAC_SIGN=developer_id` değişkenini ayarlayın.
+1. Geçiş sırası: sırları yazın (bölüm 4) → PR birleşir → `SENSE_MAC_SIGN=developer_id` değişkenini ayarlayın.
+   Geri alma: `SENSE_MAC_SIGN=cert`.
    Mod açık ama sırlar eksikse `master` ve `v*` derlemesi bilerek **düşer** (sessizce imzasız çıkmaz);
    dal derlemeleri `imza` ortamına erişemez ve uyarıyla ad-hoc imzaya düşer.
 2. Yerel dosyaları silin; yedekler şifre yöneticisinde kalır:
@@ -199,8 +202,7 @@ Sırları tutan `imza` ortamı Apple hesabınız adına imza atar; çalınması 
   p12 geçici, rastgele parolalı anahtar zincirine alınır ve imzadan hemen sonra silinir. Günlüklerde
   değerler maskelenir.
 - **Geri dönüş.** `SENSE_MAC_SIGN` değişkenini `cert` ya da `adhoc` yapmak yeter; sırlara dokunmayın.
-  Dikkat: `cert`'e dönerseniz `SENSE_MAC_CERT_P12/PASSWORD/SHA1` eski kendinden imzalı değerlerle
-  yeniden yazılmalıdır (Developer ID p12 `cert` yoluna uymaz).
+  Eski kendinden imzalı sırlar (`SENSE_MAC_CERT_*`) ayrı adlarda durduğu için yeniden yazmak gerekmez.
 - **Sertifika süresi.** Developer ID sertifikası 5 yıl geçerlidir; süre dolmadan yenileyip p12
   sırlarını yeniden yazın. Zaten imzalanmış sürümler zaman damgası sayesinde geçerli kalır.
 

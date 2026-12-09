@@ -175,7 +175,7 @@ jobs:
         shell: bash
         env:
           MAC_SIGN: ${{ vars.SENSE_MAC_SIGN }}
-          MAC_CERT_SHA1: ${{ vars.SENSE_MAC_CERT_SHA1 }}
+          MAC_CERT_SHA1: ${{ vars.SENSE_MAC_SIGN == 'developer_id' && vars.SENSE_MAC_DEVID_SHA1 || vars.SENSE_MAC_CERT_SHA1 }}
         run: |
           case "$MAC_SIGN" in
             ""|adhoc)
@@ -183,7 +183,7 @@ jobs:
               ;;
             developer_id)
               if [[ -n "$MAC_CERT_SHA1" ]] && ! [[ "$MAC_CERT_SHA1" =~ ^[0-9A-Fa-f]{40}$ ]]; then
-                echo "::error title=SENSE_MAC_CERT_SHA1 gecersiz::SENSE_MAC_SIGN=developer_id iken SENSE_MAC_CERT_SHA1 bos ya da 40 hex olmali."
+                echo "::error title=SENSE_MAC_DEVID_SHA1 gecersiz::SENSE_MAC_SIGN=developer_id iken SENSE_MAC_DEVID_SHA1 bos ya da 40 hex olmali."
                 exit 1
               fi
               echo "Mac imzasi: Apple Developer ID + notarization (sirlar macOS isinde denetlenir; eksikse yayin derlemesi duser)"
@@ -776,9 +776,9 @@ jobs:
         shell: bash
         env:
           SENSE_MAC_SIGN: ${{ vars.SENSE_MAC_SIGN }}
-          SENSE_MAC_CERT_SHA1: ${{ vars.SENSE_MAC_CERT_SHA1 }}
-          SENSE_MAC_CERT_P12: ${{ secrets.SENSE_MAC_CERT_P12 }}
-          SENSE_MAC_CERT_PASSWORD: ${{ secrets.SENSE_MAC_CERT_PASSWORD }}
+          SENSE_MAC_CERT_SHA1: ${{ vars.SENSE_MAC_SIGN == 'developer_id' && vars.SENSE_MAC_DEVID_SHA1 || vars.SENSE_MAC_CERT_SHA1 }}
+          SENSE_MAC_CERT_P12: ${{ vars.SENSE_MAC_SIGN == 'developer_id' && secrets.SENSE_MAC_DEVID_P12 || secrets.SENSE_MAC_CERT_P12 }}
+          SENSE_MAC_CERT_PASSWORD: ${{ vars.SENSE_MAC_SIGN == 'developer_id' && secrets.SENSE_MAC_DEVID_PASSWORD || secrets.SENSE_MAC_CERT_PASSWORD }}
         run: |
           bash .github/scripts/sense-macos-package.sh sign ./app/SenseRemote.app \
             ./flutter/macos/Runner/Release.entitlements "$SENSE_VERSION"
@@ -801,7 +801,7 @@ jobs:
         env:
           EXPECTED_BASE_VERSION: ${{ env.VERSION }}
           SENSE_MAC_SIGN: ${{ vars.SENSE_MAC_SIGN }}
-          SENSE_MAC_CERT_SHA1: ${{ vars.SENSE_MAC_CERT_SHA1 }}
+          SENSE_MAC_CERT_SHA1: ${{ vars.SENSE_MAC_SIGN == 'developer_id' && vars.SENSE_MAC_DEVID_SHA1 || vars.SENSE_MAC_CERT_SHA1 }}
         run: |
           bash .github/scripts/sense-macos-package.sh package ./app/SenseRemote.app \
             "$SENSE_VERSION" ./out
@@ -876,9 +876,9 @@ jobs:
         shell: bash
         env:
           SENSE_MAC_SIGN: ${{ vars.SENSE_MAC_SIGN }}
-          SENSE_MAC_CERT_SHA1: ${{ vars.SENSE_MAC_CERT_SHA1 }}
-          SENSE_MAC_CERT_P12: ${{ secrets.SENSE_MAC_CERT_P12 }}
-          SENSE_MAC_CERT_PASSWORD: ${{ secrets.SENSE_MAC_CERT_PASSWORD }}
+          SENSE_MAC_CERT_SHA1: ${{ vars.SENSE_MAC_SIGN == 'developer_id' && vars.SENSE_MAC_DEVID_SHA1 || vars.SENSE_MAC_CERT_SHA1 }}
+          SENSE_MAC_CERT_P12: ${{ vars.SENSE_MAC_SIGN == 'developer_id' && secrets.SENSE_MAC_DEVID_P12 || secrets.SENSE_MAC_CERT_P12 }}
+          SENSE_MAC_CERT_PASSWORD: ${{ vars.SENSE_MAC_SIGN == 'developer_id' && secrets.SENSE_MAC_DEVID_PASSWORD || secrets.SENSE_MAC_CERT_PASSWORD }}
           SENSE_NOTARY_KEY_P8: ${{ secrets.SENSE_NOTARY_KEY_P8 }}
           SENSE_NOTARY_KEY_ID: ${{ secrets.SENSE_NOTARY_KEY_ID }}
           SENSE_NOTARY_ISSUER_ID: ${{ secrets.SENSE_NOTARY_ISSUER_ID }}
