@@ -26,6 +26,12 @@ on:
         description: "Kontrol edilecek PR numarasi (degisen dosyalar buradan okunur)"
         required: true
         type: string
+      # macOS koşucu etiketini bu çalıştırma için değiştirir (ör. macos-15-intel). Boşsa repo
+      # değişkeni SENSE_MACOS_RUNNER, o da yoksa macos-26.
+      mac_runner:
+        description: "macOS kosucu etiketi (bos = repo degiskeni SENSE_MACOS_RUNNER ya da macos-26)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -273,7 +279,7 @@ jobs:
     name: rust check (macos)
     needs: [changes, generate-bridge]
     if: ${{ needs.changes.outputs.rust == 'true' }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac_runner || vars.SENSE_MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 60
     steps:
       - name: Export GitHub Actions cache environment variables
@@ -288,6 +294,20 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+
+      # Intel koşucu (macos-15-intel) yedeği: paket yine Apple Silicon (aarch64) hedeflenir, çapraz
+      # derlenir. vcpkg: hedef arm64-osx, konak x64-osx (vcpkg.json "host" bağımlılıkları).
+      - name: Select cross-build settings (Intel runner)
+        shell: bash
+        run: |
+          echo "uname -m: $(uname -m)"
+          if [ "$(uname -m)" = "x86_64" ]; then
+            {
+              echo "VCPKG_DEFAULT_TRIPLET=arm64-osx"
+              echo "VCPKG_DEFAULT_HOST_TRIPLET=x64-osx"
+              echo "CARGO_BUILD_TARGET=aarch64-apple-darwin"
+            } >> "$GITHUB_ENV"
+          fi
 
       - name: Apply hbb_common patches
         shell: bash
@@ -313,7 +333,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
-          prefix-key: sense-pr-macos-26
+          prefix-key: sense-pr-${{ inputs.mac_runner || vars.SENSE_MACOS_RUNNER || 'macos-26' }}
 
       - name: Restore bridge files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
