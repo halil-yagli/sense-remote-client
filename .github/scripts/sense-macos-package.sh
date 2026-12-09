@@ -423,11 +423,22 @@ fi
 # Ikili gercekten calisiyor mu (cerceveler bu imza + hardened runtime ile yukleniyor mu):
 # dyld cerceveleri acilista yukler, yuklenemezse bu adim duser. Cikti RustDesk taban surumu.
 echo "== --version"
-reported_version=$(perl -e 'alarm 120; exec @ARGV' "$mounted_app/Contents/MacOS/$executable" --version)
-echo "--version: $reported_version"
-[[ "$reported_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || fail "--version beklenmeyen cikti: '$reported_version'"
-if [[ -n "${EXPECTED_BASE_VERSION:-}" && "$reported_version" != "$EXPECTED_BASE_VERSION" ]]; then
-  fail "--version '$reported_version', beklenen '$EXPECTED_BASE_VERSION'"
+if [[ "$(uname -m)" == "arm64" ]]; then
+  reported_version=$(perl -e 'alarm 120; exec @ARGV' "$mounted_app/Contents/MacOS/$executable" --version)
+  echo "--version: $reported_version"
+  [[ "$reported_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || fail "--version beklenmeyen cikti: '$reported_version'"
+  if [[ -n "${EXPECTED_BASE_VERSION:-}" && "$reported_version" != "$EXPECTED_BASE_VERSION" ]]; then
+    fail "--version '$reported_version', beklenen '$EXPECTED_BASE_VERSION'"
+  fi
+else
+  # Intel kosucuda arm64 ikilisi calistirilamaz: dosya denetimi ile yetinilir (lipo/Info.plist yukarida).
+  echo "Kosucu $(uname -m): uygulama calistirilmaz"
+  [[ -x "$mounted_app/Contents/MacOS/$executable" ]] || fail "Ikili yok ya da calistirilabilir degil"
+  file "$mounted_app/Contents/MacOS/$executable"
+  lipo -info "$mounted_app/Contents/MacOS/$executable"
+  plist_version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$mounted_app/Contents/Info.plist")
+  echo "Info.plist surumu: $plist_version"
+  [[ "$plist_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || fail "Info.plist surumu beklenmeyen: '$plist_version'"
 fi
 
 detach
