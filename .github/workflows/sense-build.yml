@@ -721,6 +721,22 @@ jobs:
           name: sense-macos-app-unsigned-aarch64
           path: ./unsigned
 
+      # macOS 15 (Intel yedegi) varsayilan openssl'i LibreSSL: Ed25519 "pkeyutl -rawin" yok.
+      # Imza betikleri OpenSSL 3 ister; Homebrew openssl@3 yola eklenir (macos-26'da zaten OpenSSL).
+      - name: Use OpenSSL 3 when default is LibreSSL
+        shell: bash
+        run: |
+          openssl version
+          if openssl version | grep -qi libressl; then
+            prefix="$(brew --prefix openssl@3 2>/dev/null || true)"
+            if [ -z "$prefix" ] || [ ! -x "$prefix/bin/openssl" ]; then
+              brew install openssl@3
+              prefix="$(brew --prefix openssl@3)"
+            fi
+            echo "$prefix/bin" >> "$GITHUB_PATH"
+            "$prefix/bin/openssl" version
+          fi
+
       # Sertifika imza yolu kucuk bir deneme paketiyle sinanir (kosuda uretilen GECICI sertifika;
       # gercek sir kullanmaz).
       - name: Test the signing scripts (trial certificate)
