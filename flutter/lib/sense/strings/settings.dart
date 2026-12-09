@@ -58,6 +58,32 @@ abstract final class SenseSettingsStrings {
   static const String macMicrophone = 'Görüntülü ve sesli görüşme için (isteğe bağlı)';
   static const String macCameraLabel = 'Kamera';
   static const String macMicrophoneLabel = 'Mikrofon';
+  // Sürüm 15 (S15-2, #197; prototype `#mac-eski-izin`): a permission that System Settings shows on
+  // but the app reads as missing (macOS kept it for the code before the update). The app cannot
+  // tell that from "never given", so every line is true for both.
+  static const String macFix = 'Düzelt';
+  static const String macRecheck = 'Yeniden denetle';
+  static const String macStill = 'Hâlâ eksik';
+  static const String macStaleWhy = 'Ayarlarda açık görünüyor olabilir — güncellemeden sonra macOS izni yeniler.';
+  static const String macStillWhy =
+      'İzin hâlâ geçerli görünmüyor. Ayarlarda açık görünse de macOS yeni sürüme izin vermemiş olabilir.';
+  static const String macFixed = 'Düzeldi · izin şimdi geçerli.';
+  static const String macGuideTitle = '3 adımda yenile';
+  static const String macGuideTitleAgain = 'Adımları sırayla yap';
+  static const String macGuideOpen = '· Sistem Ayarları açık';
+  static const String macGuideLabel = 'İzni yenileme adımları';
+
+  /// The three steps; `**…**` is bold, `[…]` a key cap.
+  static const String macStep1 = "Listede **Sense Remote**'u seç, listenin altındaki [−] ile kaldır.";
+  static const String macStep2 = "[+] ile Uygulamalar'dan **Sense Remote**'u yeniden ekle; anahtar açık olsun.";
+  static String macStep3(bool screen) =>
+      "Sense Remote'u **kapatıp yeniden aç**. ${screen ? 'macOS Ekran kaydını yeni açılışta okur.' : 'Yeniden açılınca izin tekrar okunur.'}";
+  static const String macReopen = "Sistem Ayarları'nı yeniden aç";
+  static const String macGuideClose = 'Kapat';
+  static const String macGuideTip =
+      'Anahtarı yalnız kapatıp açmak da işe yarayabilir; en güvenilir yol kaldırıp yeniden eklemektir.';
+  static const String macGuideTipAgain =
+      "Adımlar tamamsa Sense Remote'u kapatıp açtıktan sonra bir kez daha denetle.";
   static const String macHint =
       'Eksik izin varsa soldaki Ayarlar satırında turuncu / kırmızı nokta görünür. İzinler Sistem Ayarları > Gizlilik ve Güvenlik içinde verilir.';
   static const String catIncoming = 'Gelen dosyalar ve kayıt';
