@@ -511,11 +511,15 @@ pub fn on_service_ipc(
             Some(SenseUpdateIpc::CancelAnswer(code.to_owned()))
         }
         Call::Status => {
-            let warning =
-                permission_warning(crate::sense::installed_role(), sign_mac::sign_kind());
             let status = daemon
                 .state
                 .gui_status(current_version(), daemon.checked_at);
+            // Sense Remote (Sürüm 15, A2): the warning depends on the offered package's signature.
+            let warning = permission_warning(
+                crate::sense::installed_role(),
+                sign_mac::sign_kind(),
+                status.target,
+            );
             let json = serde_json::to_string(&with_warning(status, warning)).ok();
             daemon.last_status = json.clone();
             json.map(SenseUpdateIpc::DaemonStatus)

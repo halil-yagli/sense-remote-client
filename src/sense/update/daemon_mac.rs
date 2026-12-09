@@ -349,11 +349,20 @@ pub fn call_kind(message: &SenseUpdateIpc) -> &'static str {
     }
 }
 
-/// §7: a Mac Host (or Host + Controller) whose signature is not the team certificate loses its
-/// privacy permissions with an update.
-pub fn permission_warning(role: Option<crate::sense::SenseRole>, sign: super::SignKind) -> bool {
+/// §7: a Mac Host (or Host + Controller) loses its privacy permissions with an update unless
+/// the new package keeps its signing identity. Sense Remote (Sürüm 15, A2): `cert` keeps them only
+/// for a `cert` package (before `MAC_DEVID_FROM_VERSION`); `devid` → `devid` keeps them; the
+/// `cert` → `devid` move asks once (as the panel's `mac_sign_change_ack_required`). `target` is the
+/// offered version; when none is known yet, the next package is taken to be `devid`.
+pub fn permission_warning(
+    role: Option<crate::sense::SenseRole>,
+    sign: super::SignKind,
+    target: Option<u32>,
+) -> bool {
     use crate::sense::SenseRole;
-    matches!(role, Some(SenseRole::Host | SenseRole::Both)) && sign != super::SignKind::Cert
+    let release = target.map_or(super::SignKind::DevId, super::sign_mac::release_sign);
+    matches!(role, Some(SenseRole::Host | SenseRole::Both))
+        && !(matches!(sign, super::SignKind::Cert | super::SignKind::DevId) && sign == release)
 }
 
 /// The engine's GuiStatus with the macOS permission warning.
