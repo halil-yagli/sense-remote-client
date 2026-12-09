@@ -513,7 +513,9 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
         ? const <SenseMacRow>[]
         : senseMacRows(role, macPerms, _macAv,
             onSystem: (m) => unawaited(widget.macSystem.open(m).catchError((_) {})),
-            onAv: (kind, state) => unawaited(widget.macAv.open(kind, state).catchError((_) {})));
+            onAv: (kind, state) => unawaited(widget.macAv.open(kind, state).catchError((_) {})),
+            // Sürüm 15 (#197): "Yeniden denetle" reads the permissions again at once.
+            onRecheck: (_) => _readMac());
 
     // Gelen dosyalar ve kayıt.
     final recordOn = _bool(SenseOptionKeys.autoRecordOutgoing);
