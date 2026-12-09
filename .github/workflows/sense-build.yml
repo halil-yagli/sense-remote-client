@@ -674,7 +674,12 @@ jobs:
         shell: bash
         run: |
           FEATURES=$(./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }} --print-features)
-          cargo test --locked --release --lib --features "$FEATURES"
+          # Intel kosucuda (CARGO_BUILD_TARGET=aarch64-apple-darwin) test ikilisi calismaz: derlenir, kosmaz.
+          if [ "$(uname -m)" = "x86_64" ]; then
+            cargo test --locked --release --lib --no-run --features "$FEATURES"
+          else
+            cargo test --locked --release --lib --features "$FEATURES"
+          fi
 
   # Sense Remote: Mac imzasi + dmg. Sirlar ("imza" ortami) yalniz bu iste ve yalniz imza adiminda.
   # Bu iste derleme araci yok: checkout, imzasiz .app artifact'i, depodaki betikler ve sistem
