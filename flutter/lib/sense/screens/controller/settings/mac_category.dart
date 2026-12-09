@@ -116,16 +116,20 @@ SenseMacFixView senseMacFixView(bool granted, SenseMacFixStep? step) {
 }
 
 class SenseMacCategoryBody extends StatefulWidget {
-  const SenseMacCategoryBody({super.key, required this.rows});
+  const SenseMacCategoryBody({super.key, required this.rows, required this.steps});
 
   final List<SenseMacRow> rows;
+
+  /// Row id → what the user did. Kept by the page: the category box is rebuilt from scratch when
+  /// its level changes (red stripe on / off), and "Düzeldi" must survive that.
+  final Map<String, SenseMacFixStep> steps;
 
   @override
   State<SenseMacCategoryBody> createState() => _SenseMacCategoryBodyState();
 }
 
 class _SenseMacCategoryBodyState extends State<SenseMacCategoryBody> {
-  final Map<String, SenseMacFixStep> _steps = {};
+  Map<String, SenseMacFixStep> get _steps => widget.steps;
 
   void _fix(SenseMacRow row) {
     row.onGive();

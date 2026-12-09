@@ -129,6 +129,9 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
   SenseMacPermissions? _macPerms;
   SenseMacAv _macAv = SenseMacAv.unknown;
   Timer? _macTimer;
+
+  /// Sürüm 15 (#197): what the user did on each macOS permission row (Düzelt / Yeniden denetle).
+  final Map<String, SenseMacFixStep> _macSteps = {};
   bool get _isMac => widget.mac ?? isMacOS;
   late final SenseRoleController _role = SenseRoleController(widget.roleBackend,
       onRestart: () {
@@ -666,7 +669,7 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
             title: SenseSettingsStrings.catMac,
             summary: senseMacSummary(macLevel),
             level: macLevel ?? SenseLevel.ok,
-            builder: (_) => SenseMacCategoryBody(rows: macRows)),
+            builder: (_) => SenseMacCategoryBody(rows: macRows, steps: _macSteps)),
       SenseAccordionItem(
           id: SenseSettingsCategory.incoming,
           title: SenseSettingsStrings.catIncoming,
