@@ -308,6 +308,29 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
+      # Koşucu görüntüsü 20261207'de Git Bash'ten unzip'i çıkardı; flutter-action zip açamayıp
+      # sessizce Flutter'sız kalıyordu. 7-Zip'e giden küçük bir unzip kabuğu eklenir.
+      - name: Provide unzip for flutter-action
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/unzip-shim"
+          cat > "$RUNNER_TEMP/unzip-shim/unzip" <<'SHIM'
+          #!/usr/bin/env bash
+          # yalniz flutter-action'in kullandigi bicim: unzip -q -o <zip> -d <hedef>
+          zip=""; dest="."
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -d) dest="$2"; shift 2 ;;
+              -*) shift ;;
+              *) zip="$1"; shift ;;
+            esac
+          done
+          mkdir -p "$dest"
+          "/c/Program Files/7-Zip/7z.exe" x -y -bd "-o$dest" "$zip" > /dev/null
+          SHIM
+          chmod +x "$RUNNER_TEMP/unzip-shim/unzip"
+          echo "$RUNNER_TEMP/unzip-shim" >> "$GITHUB_PATH"
+
       - name: Install flutter
         uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
         with:
