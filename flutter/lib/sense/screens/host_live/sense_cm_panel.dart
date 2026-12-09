@@ -6,6 +6,8 @@
 //   green "Sense Department bağlı" box: kişi · süre · yetkiler + Bağlantıyı bitir
 //   incoming voice call "Sense Department sesli arıyor" · Reddet / Kabul et (#67)
 //   call row "● Sense Department ile sohbet · Ara" and the chat (C3, shared)
+//   Sürüm 15 (#196 A): during a video call the stage (the ringing in it), one button row
+//   and the chat; the window does not grow (440 × 680 stays).
 // Usable while the maintenance curtain is on (#22): the CM window stays above it.
 //
 // Pure widget (data + callbacks), covered by widget tests; `SenseCmRoot`
@@ -17,7 +19,9 @@ import '../../../models/server_model.dart';
 import '../../sense.dart';
 import '../../strings/chat.dart';
 import '../../strings/host_live.dart';
+import '../shared/call/call_flow.dart';
 import '../shared/call/call_hub.dart';
+import '../shared/call/call_stage.dart';
 import '../shared/call/cam_indicator.dart';
 import '../shared/chat/chat_bubbles.dart';
 import '../shared/chat/chat_call.dart';
@@ -101,6 +105,8 @@ class SenseHostCard extends StatefulWidget {
     this.chatVisible = false,
     this.adminLine,
     this.callHub,
+    this.callFlow,
+    this.callPicture,
   });
 
   /// The one connection (#40: one Controller at a time).
@@ -151,6 +157,12 @@ class SenseHostCard extends StatefulWidget {
   /// "Kameran açık" with "Kamerayı kapat" while the camera is on. Null = voice only.
   final SenseCallHub? callHub;
 
+  /// Sürüm 15 (#196): the ringing's 30 sn for the stage.
+  final SenseCallFlow? callFlow;
+
+  /// Goldens: a still picture for the stage.
+  final SenseCallPicture? callPicture;
+
   @override
   State<SenseHostCard> createState() => _SenseHostCardState();
 }
@@ -177,7 +189,9 @@ class _SenseHostCardState extends State<SenseHostCard> {
 
   @override
   Widget build(BuildContext context) {
-    Widget child = ListenableBuilder(listenable: c, builder: (context, _) => _frame());
+    Widget child = ListenableBuilder(
+        listenable: Listenable.merge([c, if (widget.callHub != null) widget.callHub!]),
+        builder: (context, _) => _frame());
     final drop = widget.dropBuilder;
     if (drop != null && widget.pickFiles != null) {
       child = drop(child, (paths) => c.sendFiles(paths), (v) {
@@ -196,6 +210,9 @@ class _SenseHostCardState extends State<SenseHostCard> {
   Widget _frame() {
     final live = client.authorized && !client.disconnected;
     final inCall = c.phase == SenseCallPhase.calling || c.phase == SenseCallPhase.active;
+    final hub = widget.callHub;
+    // #196 A: a video call lives in the card (stage, one button row).
+    final video = live && senseCallInChat(hub);
     return Container(
       key: const Key('sense-host-card'),
       decoration: BoxDecoration(
@@ -210,7 +227,11 @@ class _SenseHostCardState extends State<SenseHostCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _Header(onMinimize: widget.actions.onMinimize, onDragStart: widget.actions.onDragStart),
+              _Header(
+                onMinimize: widget.actions.onMinimize,
+                onDragStart: widget.actions.onDragStart,
+                live: video ? SenseCallLive(chat: c) : null,
+              ),
               Container(height: 1, color: SenseColors.line),
               Padding(
                 padding: SenseHostCardSize.bodyPadding,
@@ -242,9 +263,9 @@ class _SenseHostCardState extends State<SenseHostCard> {
                         onEnd: widget.actions.onEnd,
                       ),
                       if (widget.callHub != null) SenseHostCamRow(hub: widget.callHub!),
-                      if (widget.callHub != null) const SizedBox(height: SenseHostCardSize.boxGap),
+                      if (widget.callHub != null && !video) const SizedBox(height: SenseHostCardSize.boxGap),
                     ],
-                    if (live && c.phase == SenseCallPhase.incoming) ...[
+                    if (live && !video && c.phase == SenseCallPhase.incoming) ...[
                       SenseIncomingCallBox(
                         text: SenseChatLabels.host.incoming(video: widget.callHub?.state.videoCall ?? false),
                         keyPrefix: 'sense-host',
@@ -252,7 +273,7 @@ class _SenseHostCardState extends State<SenseHostCard> {
                       ),
                       const SizedBox(height: SenseHostCardSize.boxGap),
                     ],
-                    if (live) ...[
+                    if (live && !video) ...[
                       SenseCallTicker(
                         controller: c,
                         builder: (context, elapsed) => SenseCallRow(
@@ -271,6 +292,14 @@ class _SenseHostCardState extends State<SenseHostCard> {
                   ],
                 ),
               ),
+              if (video)
+                SenseChatVideo(
+                  hub: hub!,
+                  flow: widget.callFlow,
+                  peerName: SenseChatLabels.host.peer,
+                  picture: widget.callPicture,
+                  onAnswer: widget.actions.onAnswerCall,
+                ),
               Expanded(child: live ? _messages() : const SizedBox.shrink()),
               if (live) ...[
                 Container(height: 1, color: SenseColors.line),
@@ -339,10 +368,13 @@ class _SenseHostCardState extends State<SenseHostCard> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.onMinimize, this.onDragStart});
+  const _Header({required this.onMinimize, this.onDragStart, this.live});
 
   final VoidCallback onMinimize;
   final VoidCallback? onDragStart;
+
+  /// Sürüm 15: "● Görüşmede · 01:35" during a video call.
+  final Widget? live;
 
   @override
   Widget build(BuildContext context) {
@@ -374,6 +406,10 @@ class _Header extends StatelessWidget {
                 ),
               ),
             ),
+            if (live != null) ...[
+              const SizedBox(width: SenseHostCardSize.titleGap),
+              live!,
+            ],
             SensePopupIconButton(
               key: const Key('sense-host-minimize'),
               glyph: '–',

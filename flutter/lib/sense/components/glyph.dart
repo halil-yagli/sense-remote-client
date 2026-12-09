@@ -42,6 +42,12 @@ enum SenseGlyphKind {
 
   /// Sürüm 14 (O11): camera of the call strip.
   camera,
+
+  /// Sürüm 15 (#196): ⤢ the call's picture larger ("Görüntüyü büyüt", "Sohbeti aç").
+  expand,
+
+  /// Sürüm 15 (#196): the call's picture back to its size ("Görüntüyü küçült").
+  shrink,
 }
 
 class SenseGlyph extends StatelessWidget {
@@ -75,6 +81,8 @@ class SenseGlyph extends StatelessWidget {
     SenseGlyphKind.drag: Icons.drag_indicator_rounded,
     SenseGlyphKind.mic: Icons.mic_none_rounded,
     SenseGlyphKind.camera: Icons.videocam_outlined,
+    SenseGlyphKind.expand: Icons.open_in_full_rounded,
+    SenseGlyphKind.shrink: Icons.close_fullscreen_rounded,
   };
 
   /// The Material icon of [kind]; null for [SenseGlyphKind.caretDown] (drawn).

@@ -5,6 +5,11 @@
 // no close. Only one popup at a time (T7): opening the chat closes the open
 // popup, and any popup opening turns the chat back into the icon.
 //
+// Sürüm 15 (#196 A): a video call lives inside the chat (stage, one button row). While
+// the call shows video, "–" — and another popup opening (the one exception to T7: the
+// chat is not closed, it gets small) — turn the chat into the call card at the icon's
+// corner, not the icon; the pictures go on. ⤢ widens the chat to 640 px.
+//
 // Pure layout + behaviour; the connection is wired in session_chat.dart.
 
 import 'dart:async';
@@ -20,7 +25,7 @@ import '../../shared/chat/chat_popup.dart';
 import '../../shared/call/call_card.dart';
 import '../../shared/call/call_flow.dart';
 import '../../shared/call/call_hub.dart';
-import '../../shared/call/call_tiles.dart';
+import '../../shared/call/call_stage.dart';
 import '../../shared/call/data/cam_state.dart';
 import '../popups/status/status_widgets.dart' show SenseChatIconPlacement;
 import 'chat_icon.dart';
@@ -65,17 +70,17 @@ class SenseChatLayer extends StatefulWidget {
 
   final SenseChatController controller;
 
-  /// Sürüm 14 (O11): the video call of this connection — tiles over the remote screen,
-  /// camera ring on the icon. Null = voice only, as before.
+  /// Sürüm 14 (O11): the video call of this connection — the stage in the chat (Sürüm
+  /// 15 #196), the call card at the icon, camera ring on the icon. Null = voice only.
   final SenseCallHub? callHub;
 
   /// Sürüm 14 (O11 G-A1 G-A2): ringing card at the top centre, 30 sn, "Cevap yok".
   final SenseCallFlow? callFlow;
 
-  /// Tiles and the ringing card stay below this (the session bar).
+  /// The ringing card stays below this (the session bar).
   final double callTop;
 
-  /// Goldens: a still picture for the tiles.
+  /// Goldens: a still picture for the stage.
   final SenseCallPicture? callPicture;
 
   /// Sense Remote (C1): where the icon is, for the right popups to end above it.
@@ -198,7 +203,8 @@ class SenseChatLayerState extends State<SenseChatLayer> {
   }
 
   void _onPopups() {
-    // Another popup opened: the chat goes back to the icon.
+    // Another popup opened: the chat goes back to the icon (during a video call: to the
+    // call card, #196).
     if (widget.popups?.isOpen == true && c.isOpen) c.minimize();
   }
 
@@ -293,17 +299,6 @@ class SenseChatLayerState extends State<SenseChatLayer> {
       final hub = widget.callHub;
       final flow = widget.callFlow;
       return Stack(clipBehavior: Clip.none, children: [
-        // Sürüm 14 (O11): a layer, not a popup — under the chat and the icon.
-        if (hub != null)
-          Positioned.fill(
-            child: SenseCallTiles(
-              hub: hub,
-              peerName: widget.labels.peer,
-              top: widget.callTop,
-              island: true,
-              picture: widget.callPicture,
-            ),
-          ),
         if (flow != null)
           Positioned(
             left: 0,
@@ -314,10 +309,13 @@ class SenseChatLayerState extends State<SenseChatLayer> {
                 flow: flow,
                 peerName: widget.labels.peer,
                 video: hub?.state.videoCall ?? false,
+                // #196: with the chat open a video call rings in its stage.
+                ringInChat: c.isOpen && (hub?.ringVideo ?? false),
               ),
             ),
           ),
-        if (!c.isOpen)
+        if (!c.isOpen && (hub?.showVideo ?? false)) _miniCard(icon, hub!),
+        if (!c.isOpen && !(hub?.showVideo ?? false))
           Positioned(
             left: icon.dx,
             top: icon.dy,
@@ -353,13 +351,45 @@ class SenseChatLayerState extends State<SenseChatLayer> {
     });
   }
 
+  /// #196 A: the call card (264 px) in the icon's place, pinned to the icon's corner like
+  /// the chat; not dragged.
+  Widget _miniCard(Offset icon, SenseCallHub hub) {
+    const s = SenseSizes.chatIcon;
+    const edge = SenseChatLayerSize.popupEdge;
+    const width = SenseCallStageSize.miniWidth;
+    final w = _area.width;
+    final h = _area.height;
+    final rightHalf = icon.dx + s / 2 > w / 2;
+    final bottomHalf = icon.dy + s / 2 > h / 2;
+    return Positioned(
+      key: const Key('sense-call-mini-slot'),
+      left: rightHalf ? null : math.min(math.max(edge, icon.dx), math.max(edge, w - width - edge)),
+      right: rightHalf ? math.min(math.max(edge, w - (icon.dx + s)), math.max(edge, w - width - edge)) : null,
+      top: bottomHalf ? null : math.max(edge, icon.dy),
+      bottom: bottomHalf ? math.max(edge, h - (icon.dy + s)) : null,
+      child: SenseCallMiniCard(
+        hub: hub,
+        peerName: widget.labels.peer,
+        unread: c.unread,
+        onOpen: c.open,
+        picture: widget.callPicture,
+      ),
+    );
+  }
+
   Widget _popup(BuildContext context, Offset icon) {
     const s = SenseSizes.chatIcon;
     const edge = SenseChatLayerSize.popupEdge;
     final w = _area.width;
     final h = _area.height;
     final windowWidth = MediaQuery.maybeSizeOf(context)?.width ?? w;
-    final width = math.min(SenseLayout.popupWidth(windowWidth), math.max(0.0, w - 2 * edge));
+    final hub = widget.callHub;
+    // #196 A (prototype `.ks-pane`): during a video call the chat is 440 px at every window
+    // size (1280×720 too) and ⤢ makes it 640 px; never wider than the area.
+    final wanted = hub != null && (hub.showVideo || hub.ringVideo)
+        ? (hub.showVideo && hub.wide ? SenseCallStageSize.wideChat : SenseCallStageSize.chat)
+        : SenseLayout.popupWidth(windowWidth);
+    final width = math.min(wanted, math.max(0.0, w - 2 * edge));
     final rightHalf = icon.dx + s / 2 > w / 2;
     final bottomHalf = icon.dy + s / 2 > h / 2;
     final right = math.max(edge, w - (icon.dx + s));
@@ -385,7 +415,10 @@ class SenseChatLayerState extends State<SenseChatLayer> {
           from: bottomHalf ? SensePopupFrom.bottom : SensePopupFrom.top,
           animateIn: widget.animate,
           videoCall: widget.callHub?.state.videoCall ?? false,
-          callExtra: widget.callHub == null ? null : SenseCallHint(hub: widget.callHub!),
+          callHub: widget.callHub,
+          callFlow: widget.callFlow,
+          callPicture: widget.callPicture,
+          canWiden: true,
         ),
       ),
     );

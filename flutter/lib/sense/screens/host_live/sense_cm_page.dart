@@ -34,7 +34,6 @@ import 'data/files.dart';
 import 'data/overlay.dart';
 import 'data/peer_state.dart';
 import '../shared/call/cam_indicator.dart' show senseHostCamOn;
-import 'sense_cm_call.dart';
 import 'sense_cm_geometry.dart';
 import 'sense_cm_window.dart';
 import 'sense_cm_panel.dart';
@@ -332,6 +331,7 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
             chatVisible: inPicture,
             adminLine: _peerState.adminLine,
             callHub: hub,
+            callFlow: _flows[selected.id],
             endedClosingIn: selected.disconnected && endedAt != null
                 ? SenseCm.endedSecondsLeft(DateTime.now())
                 : null,
@@ -367,14 +367,9 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
               },
             ),
           );
-          // Sürüm 14 (H4 G-D1, V2): during a video call the window is wider and the
-          // tiles sit beside the card, on the side away from the icon's corner; the CM
-          // window is left out of capture (#109), so the Controller does not see them.
-          final wide = hub != null && senseCmCallColumnWanted(hub);
-          SenseCm.wantCallColumn(wide);
-          final Widget body = wide && constraints.maxWidth >= kSenseCmPanelSize.width + kSenseCmCallColumn * 0.6
-              ? SenseCmCallBeside(hub: hub, card: card, columnLeft: SenseCm.anchor.right)
-              : card;
+          // Sürüm 15 (#196 A): a video call lives inside the card; the window does not
+          // grow. The CM window is left out of capture (#109): the Controller does not see it.
+          final Widget body = card;
           // A peer that controls this computer must not use the card unless
           // that is allowed (same rule as the RustDesk window).
           return allowRemoteCMModification()

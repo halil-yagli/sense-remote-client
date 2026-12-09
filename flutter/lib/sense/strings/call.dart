@@ -1,5 +1,5 @@
 // Sense Remote: words of the video call (YH O11, H3, H4, O10 Sürüm 14; prototype P14
-// "Görüntülü görüşme"). Turkish only (T2, #59). No screen sharing anywhere (#195).
+// "Görüntülü görüşme"; Sürüm 15 #196 `#kamera-sohbet` A: the pictures in the chat). Turkish only (T2, #59). No screen sharing anywhere (#195).
 
 abstract final class SenseCallStrings {
   // Ring card (`.p14ring`): who calls whom.
@@ -25,13 +25,23 @@ abstract final class SenseCallStrings {
   static String noteMissed(String clock) => 'Cevapsız arama · $clock';
   static String noteEnded(String mmss) => 'Görüşme bitti · $mmss';
 
-  // Tiles (`.cv`).
+  // The stage in the chat (`.ks-stage`, `.ks-self`).
   static const String me = 'Sen';
   static const String muted = 'sessiz';
-  static const String minimize = 'En küçük boyuta indir';
-  static const String expand = 'Genişlet';
-  static const String hide = 'Gizle · görüşme sürer';
-  static const String hideLocked = 'Kamera açıkken kutular gizlenemez: karşı taraf seni görüyor';
+  static const String selfLocked = 'Kameran açıkken bu görüntü gizlenemez';
+  static const String widen = 'Görüntüyü büyüt';
+  static const String narrow = 'Görüntüyü küçült';
+
+  // Header of the chat during a call (`.ks-live`).
+  static const String ringingIn = 'Gelen arama';
+
+  // Call card at the icon (`.ks-mini`): the chat made small during a video call.
+  static const String miniCard = 'Görüşme kartı';
+  static const String openChat = 'Sohbeti aç';
+
+  // `.ks-warnline`: this side's camera has no permission.
+  static const String deniedWarn = 'Kameran açılamadı: sistem ayarlarında kamera izni kapalı';
+  static const String openSettings = 'Ayarları aç';
 
   // What a tile shows instead of a picture (G-B4).
   static const String camOff = 'Kamera kapalı';
@@ -48,7 +58,7 @@ abstract final class SenseCallStrings {
   static const String old = 'Sesli arama';
   static const String oldLine = 'Karşı taraf eski sürüm';
 
-  // Strip under the large tile (`.strip`).
+  // Button row under the stage (`.ks-ctl`).
   static const String micOn = 'Mikrofonu kapat';
   static const String micOffTip = 'Mikrofonu aç';
   static const String micMenu = 'Mikrofon ve ses çıkışı seç';
@@ -60,13 +70,10 @@ abstract final class SenseCallStrings {
   static const String stBusy = 'kullanımda';
   static const String stVoiceOnly = 'yalnız sesli';
   static const String end = 'Bitir';
+  static const String endCall = 'Aramayı bitir';
   static const String camsHeader = 'Kameralar · bu bilgisayara bağlı';
   static const String camOffItem = 'Kamerayı kapat';
   static const String defaultCam = 'Varsayılan kamera';
-
-  // Chat popup during a video call (`.p14hint`).
-  static const String hint = 'Kamera kutuları uzak ekranın üstünde · sürükleyerek taşı';
-  static const String showTiles = 'Kutuları göster';
 
   // Host (G-D2): gizlenemeyen gösterge.
   static const String camOnHost = 'Kameran açık';

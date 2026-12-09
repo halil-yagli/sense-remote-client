@@ -18,13 +18,8 @@ const Size kSenseCmIconSize = Size(SenseSizes.chatIcon, SenseSizes.chatIcon);
 /// call row and a few messages. Smaller work areas clamp it.
 const Size kSenseCmPanelSize = Size(SenseSizes.popupWidth, 680);
 
-/// Sürüm 14 (H4 G-D1, V2): width of the column beside the open card for the call tiles
-/// (large tile + a gap on each side).
-const double kSenseCmCallColumn = SenseSizes.callTileLargeWidth + 2 * SenseSizes.callTileGap;
-
-/// The open card's window: wider by [kSenseCmCallColumn] during a video call.
-Size senseCmPanelSizeFor({required bool call}) =>
-    call ? Size(kSenseCmPanelSize.width + kSenseCmCallColumn, kSenseCmPanelSize.height) : kSenseCmPanelSize;
+/// Sürüm 15 (#196 A): a video call lives inside the card; the window keeps this size
+/// (no column beside it, no resize at the start or the end of a call).
 
 /// Logical gap between the icon and the edge of the work area (prototype 14).
 const double kSenseCmMargin = 14;

@@ -1,7 +1,7 @@
 // Sense Remote: one connection's video call on the screen side (YH O11, H4 Sürüm 14,
-// S5, G8, R1). Follows the chat's call phase; only while a call is accepted it reads the
-// core's camera state and pictures and keeps the tiles' place. No call = no timer, no
-// picture, no camera (R1 "arama yokken sıfır maliyet").
+// S5, G8, R1; Sürüm 15 #196: the pictures live inside the chat). Follows the chat's call
+// phase; only while a call is accepted it reads the core's camera state and pictures. No
+// call = no timer, no picture, no camera (R1 "arama yokken sıfır maliyet").
 //
 // The camera of this side is turned on by its owner only (G8): accepting / starting a
 // video call is that consent, so the first camera starts then; the Kamera button turns
@@ -12,16 +12,14 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart' show Offset;
 
 import '../chat/chat_controller.dart';
 import 'data/cam_source.dart';
 import 'data/cam_state.dart';
-import 'data/tile_place.dart';
 
 /// Hubs alive now, by connection key (Controller: session id; Host: `cm-<conn id>`).
 /// One hub owns a connection's camera: a second window of the same session does not
-/// draw tiles (G-C1: yalnız ana oturum penceresinde).
+/// draw the pictures (G-C1: yalnız ana oturum penceresinde).
 abstract final class SenseCallRegistry {
   static final Map<String, SenseCallHub> _hubs = {};
 
@@ -58,7 +56,6 @@ class SenseCallHub extends ChangeNotifier {
     this.pictures = true,
   }) {
     owner = SenseCallRegistry._claim(key, this);
-    _place = SenseTilePlace.decode(_safe(source.readPlace, ''));
     chat.addListener(_onChat);
     _onChat();
   }
@@ -76,14 +73,13 @@ class SenseCallHub extends ChangeNotifier {
   /// Reads pictures (tests and goldens turn it off).
   final bool pictures;
 
-  /// This hub draws the tiles (the first one of the connection).
+  /// This hub draws the pictures (the first one of the connection).
   late final bool owner;
 
   SenseCamState _state = SenseCamState.none;
-  SenseTilePlace _place = const SenseTilePlace();
   List<SenseCamDevice> _cams = const [];
   String _camId = '';
-  bool _hidden = false;
+  bool _wide = false;
   bool _micOn = true;
   bool _running = false;
   bool _disposed = false;
@@ -94,19 +90,27 @@ class SenseCallHub extends ChangeNotifier {
   ui.Image? _meImage;
 
   SenseCamState get state => _state;
-  SenseTilePlace get place => _place;
   List<SenseCamDevice> get cameras => _cams;
   String get cameraId => _camId;
 
-  /// "×" hid the tiles (the call goes on). Never while this side's camera is on.
-  bool get hidden => _hidden && senseTilesHideable(_state);
+  /// Sürüm 15 (#196 A): ⤢ widened the chat (440 → 640 px) for a larger picture. In
+  /// memory, for this call only.
+  bool get wide => _wide;
   bool get micOn => _micOn;
 
   /// A call is accepted and this hub follows it.
   bool get running => _running;
 
-  /// The tiles are drawn: an accepted call the core can do video in, by the owner.
-  bool get showTiles => owner && _running && _state.video && !hidden;
+  /// The pictures are drawn in the chat: an accepted call the core can do video in, by
+  /// the owner (G-C1). "Sen" is never hidden while they show (G-B5).
+  bool get showVideo => owner && _running && _state.video;
+
+  /// The ringing is drawn in the chat's stage: a video call (G-A1) not answered yet.
+  bool get ringVideo =>
+      owner &&
+      !_running &&
+      (chat.phase == SenseCallPhase.calling || chat.phase == SenseCallPhase.incoming) &&
+      _state.videoCall;
 
   ui.Image? get peerImage => _peerImage;
   ui.Image? get meImage => _meImage;
@@ -135,7 +139,7 @@ class SenseCallHub extends ChangeNotifier {
 
   void _begin() {
     _running = true;
-    _hidden = false;
+    _wide = false;
     _micOn = true;
     refresh();
     if (!owner) return;
@@ -161,7 +165,7 @@ class SenseCallHub extends ChangeNotifier {
     // #193 / G-A3: the call is over, the camera goes off with it.
     if (owner && _state.me == SenseCamStatus.on) unawaited(_safeAsync(source.stop));
     _dropImages();
-    _hidden = false;
+    _wide = false;
     refresh();
     _changed();
   }
@@ -245,8 +249,7 @@ class SenseCallHub extends ChangeNotifier {
   Future<void> chooseCamera(String id) async {
     if (!owner || !_running) return;
     _camId = id;
-    final r = await _safeAsync(() => source.start(id));
-    if (r.isEmpty) _hidden = false;
+    await _safeAsync(() => source.start(id));
     refresh();
     _changed();
   }
@@ -292,29 +295,9 @@ class SenseCallHub extends ChangeNotifier {
     return true;
   }
 
-  /// "×": the tiles go, the call goes on. Not while the camera is on (G-B5).
-  void hide() {
-    if (!senseTilesHideable(_state)) return;
-    _hidden = true;
-    _changed();
-  }
-
-  /// "Kutuları göster" in the chat.
-  void show() {
-    if (!_hidden) return;
-    _hidden = false;
-    _changed();
-  }
-
-  void toggleMini() => _save(_place.copyWith(mini: !_place.mini));
-
-  void moveTo({Offset? large, Offset? small}) => _save(_place.copyWith(large: large, small: small));
-
-  void _save(SenseTilePlace p) {
-    _place = p;
-    try {
-      source.writePlace(p.encode());
-    } catch (_) {}
+  /// ⤢ (#196 A): the chat 440 ↔ 640 px.
+  void toggleWide() {
+    _wide = !_wide;
     _changed();
   }
 

@@ -28,6 +28,12 @@ on:
         description: "Yalniz macOS paketini derle (Windows atlanir)"
         type: boolean
         default: false
+      # macOS koşucu etiketini bu çalıştırma için değiştirir (ör. macos-15-intel). Boşsa repo
+      # değişkeni SENSE_MACOS_RUNNER, o da yoksa macos-26.
+      mac_runner:
+        description: "macOS kosucu etiketi (bos = repo degiskeni SENSE_MACOS_RUNNER ya da macos-26)"
+        type: string
+        default: ""
       # Sense Remote: guncelleme denemeleri icin (901 -> 902). Yalniz 900-999, yalniz master'da
       # elle; yayin surumu numarasi yalniz v<n> etiketinden gelir. Deneme derlemesine YALNIZ
       # deneme yapi anahtari (SENSE_TRIAL_RELEASE_KEYS) gomulur; beyanlari "trial-sign" imzalar.
@@ -421,7 +427,12 @@ jobs:
         shell: bash
         run: |
           FEATURES=$(python3 ./build.py --portable --flutter --skip-portable-pack --hwcodec --vram --print-features)
-          cargo test --locked --release --lib --features "$FEATURES"
+          # Intel koşucuda aarch64 test ikilisi çalışmaz (Rosetta yalnız x86_64 çalıştırır): derlenir, koşmaz.
+          if [ "$(uname -m)" = "x86_64" ]; then
+            cargo test --locked --release --lib --no-run --features "$FEATURES"
+          else
+            cargo test --locked --release --lib --features "$FEATURES"
+          fi
 
       - name: Build self-extracted executable
         shell: bash
@@ -480,7 +491,7 @@ jobs:
       fail-fast: false
       matrix:
         job:
-          - { target: aarch64-apple-darwin, os: macos-26, arch: aarch64, extra-build-args: "--screencapturekit" }
+          - { target: aarch64-apple-darwin, os: "${{ inputs.mac_runner || vars.SENSE_MACOS_RUNNER || 'macos-26' }}", arch: aarch64, extra-build-args: "--screencapturekit" }
     steps:
       # Etiket derlemesinde surum numarasi etiketten gelir (uygulamaya ve dosya adina gider).
       - name: Set version from tag
@@ -545,6 +556,20 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           submodules: recursive
+
+      # Intel koşucu (macos-15-intel) yedeği: paket yine Apple Silicon (aarch64) hedeflenir, çapraz
+      # derlenir. vcpkg: hedef arm64-osx, konak x64-osx (vcpkg.json "host" bağımlılıkları).
+      - name: Select cross-build settings (Intel runner)
+        shell: bash
+        run: |
+          echo "uname -m: $(uname -m)"
+          if [ "$(uname -m)" = "x86_64" ]; then
+            {
+              echo "VCPKG_DEFAULT_TRIPLET=arm64-osx"
+              echo "VCPKG_DEFAULT_HOST_TRIPLET=x64-osx"
+              echo "CARGO_BUILD_TARGET=aarch64-apple-darwin"
+            } >> "$GITHUB_ENV"
+          fi
 
       - name: Apply hbb_common patches
         shell: bash
@@ -662,7 +687,12 @@ jobs:
         shell: bash
         run: |
           FEATURES=$(./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }} --print-features)
-          cargo test --locked --release --lib --features "$FEATURES"
+          # Intel kosucuda (CARGO_BUILD_TARGET=aarch64-apple-darwin) test ikilisi calismaz: derlenir, kosmaz.
+          if [ "$(uname -m)" = "x86_64" ]; then
+            cargo test --locked --release --lib --no-run --features "$FEATURES"
+          else
+            cargo test --locked --release --lib --features "$FEATURES"
+          fi
 
   # Sense Remote: Mac uygulama imzasi + dmg. Uygulamayi imzalamak icin p12 sirlari ("imza" ortami)
   # yalniz imza adiminda verilir. Bu iste derleme araci yok: checkout, imzasiz .app artifact'i,
@@ -674,7 +704,7 @@ jobs:
     name: macos-aarch64 sign and package
     needs: [verify-tag, preflight, macos]
     if: ${{ !cancelled() && needs.macos.result == 'success' }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac_runner || vars.SENSE_MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 30
     outputs:
       # Imza adiminda (derlenen kod calismadan once) belirlenir; sonraki adimlar degistiremez.
@@ -709,6 +739,22 @@ jobs:
         with:
           name: sense-macos-app-unsigned-aarch64
           path: ./unsigned
+
+      # macOS 15 (Intel yedegi) varsayilan openssl'i LibreSSL: Ed25519 "pkeyutl -rawin" yok.
+      # Imza betikleri OpenSSL 3 ister; Homebrew openssl@3 yola eklenir (macos-26'da zaten OpenSSL).
+      - name: Use OpenSSL 3 when default is LibreSSL
+        shell: bash
+        run: |
+          openssl version
+          if openssl version | grep -qi libressl; then
+            prefix="$(brew --prefix openssl@3 2>/dev/null || true)"
+            if [ -z "$prefix" ] || [ ! -x "$prefix/bin/openssl" ]; then
+              brew install openssl@3
+              prefix="$(brew --prefix openssl@3)"
+            fi
+            echo "$prefix/bin" >> "$GITHUB_PATH"
+            "$prefix/bin/openssl" version
+          fi
 
       # Sertifika imza yolu kucuk bir deneme paketiyle sinanir (kosuda uretilen GECICI sertifika;
       # gercek sir kullanmaz).

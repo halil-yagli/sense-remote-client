@@ -129,6 +129,9 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
   SenseMacPermissions? _macPerms;
   SenseMacAv _macAv = SenseMacAv.unknown;
   Timer? _macTimer;
+
+  /// Sürüm 15 (#197): what the user did on each macOS permission row (Düzelt / Yeniden denetle).
+  final Map<String, SenseMacFixStep> _macSteps = {};
   bool get _isMac => widget.mac ?? isMacOS;
   late final SenseRoleController _role = SenseRoleController(widget.roleBackend,
       onRestart: () {
@@ -513,7 +516,9 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
         ? const <SenseMacRow>[]
         : senseMacRows(role, macPerms, _macAv,
             onSystem: (m) => unawaited(widget.macSystem.open(m).catchError((_) {})),
-            onAv: (kind, state) => unawaited(widget.macAv.open(kind, state).catchError((_) {})));
+            onAv: (kind, state) => unawaited(widget.macAv.open(kind, state).catchError((_) {})),
+            // Sürüm 15 (#197): "Yeniden denetle" reads the permissions again at once.
+            onRecheck: (_) => _readMac());
 
     // Gelen dosyalar ve kayıt.
     final recordOn = _bool(SenseOptionKeys.autoRecordOutgoing);
@@ -664,7 +669,7 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
             title: SenseSettingsStrings.catMac,
             summary: senseMacSummary(macLevel),
             level: macLevel ?? SenseLevel.ok,
-            builder: (_) => SenseMacCategoryBody(rows: macRows)),
+            builder: (_) => SenseMacCategoryBody(rows: macRows, steps: _macSteps)),
       SenseAccordionItem(
           id: SenseSettingsCategory.incoming,
           title: SenseSettingsStrings.catIncoming,
