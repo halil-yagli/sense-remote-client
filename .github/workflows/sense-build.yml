@@ -321,6 +321,29 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
+      # Koşucu görüntüsü 20261207'de Git Bash'ten unzip'i çıkardı; flutter-action zip açamayıp
+      # sessizce Flutter'sız kalıyordu. 7-Zip'e giden küçük bir unzip kabuğu eklenir.
+      - name: Provide unzip for flutter-action
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/unzip-shim"
+          cat > "$RUNNER_TEMP/unzip-shim/unzip" <<'SHIM'
+          #!/usr/bin/env bash
+          # yalniz flutter-action'in kullandigi bicim: unzip -q -o <zip> -d <hedef>
+          zip=""; dest="."
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -d) dest="$2"; shift 2 ;;
+              -*) shift ;;
+              *) zip="$1"; shift ;;
+            esac
+          done
+          mkdir -p "$dest"
+          "/c/Program Files/7-Zip/7z.exe" x -y -bd "-o$dest" "$zip" > /dev/null
+          SHIM
+          chmod +x "$RUNNER_TEMP/unzip-shim/unzip"
+          echo "$RUNNER_TEMP/unzip-shim" >> "$GITHUB_PATH"
+
       - name: Install flutter
         uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
         with:
@@ -740,13 +763,13 @@ jobs:
           name: sense-macos-app-unsigned-aarch64
           path: ./unsigned
 
-      # macOS 15 (Intel yedegi) varsayilan openssl'i LibreSSL: Ed25519 "pkeyutl -rawin" yok.
+      # macOS 15 (Intel yedegi) varsayilan openssl'i OpenSSL 1.1.1: Ed25519 "pkeyutl -rawin" yok.
       # Imza betikleri OpenSSL 3 ister; Homebrew openssl@3 yola eklenir (macos-26'da zaten OpenSSL).
-      - name: Use OpenSSL 3 when default is LibreSSL
+      - name: Use OpenSSL 3 when default is 1.x
         shell: bash
         run: |
           openssl version
-          if openssl version | grep -qi libressl; then
+          if openssl version | grep -q '^OpenSSL 1\.'; then
             prefix="$(brew --prefix openssl@3 2>/dev/null || true)"
             if [ -z "$prefix" ] || [ ! -x "$prefix/bin/openssl" ]; then
               brew install openssl@3

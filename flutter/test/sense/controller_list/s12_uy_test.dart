@@ -365,7 +365,11 @@ void main() {
       final w = SenseGrantsWatch(fake,
           interval: const Duration(hours: 1), quickInterval: const Duration(milliseconds: 10))
         ..start();
-      await Future<void>.delayed(const Duration(milliseconds: 120));
+      // Real timers on a slow runner (macOS Intel) can lag far behind 10 ms: wait for the
+      // outcome up to 10 s instead of a fixed 120 ms.
+      for (var i = 0; i < 1000 && !w.settled; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
       expect(w.settled, isTrue, reason: '3 answers without any refresh');
       w.dispose();
     });

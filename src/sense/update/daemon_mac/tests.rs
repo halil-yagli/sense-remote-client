@@ -247,13 +247,48 @@ fn other_platforms_answer_nothing() {
 
 #[test]
 fn permission_warning_for_mac_hosts_without_the_certificate() {
-    assert!(permission_warning(Some(SenseRole::Host), SignKind::Adhoc));
-    assert!(permission_warning(Some(SenseRole::Both), SignKind::Unknown));
-    assert!(!permission_warning(Some(SenseRole::Host), SignKind::Cert));
-    assert!(!permission_warning(Some(SenseRole::Controller), SignKind::Adhoc));
-    assert!(!permission_warning(None, SignKind::Adhoc));
+    assert!(permission_warning(Some(SenseRole::Host), SignKind::Adhoc, Some(14)));
+    assert!(permission_warning(Some(SenseRole::Both), SignKind::Unknown, Some(14)));
+    assert!(!permission_warning(Some(SenseRole::Host), SignKind::Cert, Some(14)));
+    assert!(!permission_warning(Some(SenseRole::Controller), SignKind::Adhoc, Some(14)));
+    assert!(!permission_warning(None, SignKind::Adhoc, Some(14)));
     let status = with_warning(GuiStatus::idle(3), true);
     assert!(status.mac_permission_warning);
+}
+
+// Sense Remote (Sürüm 15, A2): the move to the Developer ID asks once, then never again. The same
+// table as the panel's `notEligibleReason` with SR_MAC_DEVID_FROM_VERSION=15
+// (`mac_sign_change_ack_required` / `mac_permissions_ack_required` / nothing).
+#[test]
+fn developer_id_move_asks_once() {
+    use crate::sense::update::sign_mac::{classify_codesign, MAC_DEVID_FROM_VERSION};
+    assert_eq!(MAC_DEVID_FROM_VERSION, 15);
+    let host = Some(SenseRole::Host);
+    // v14 (cert) → v15 (devid): permissions are given once more.
+    assert!(permission_warning(host, SignKind::Cert, Some(15)));
+    assert!(permission_warning(Some(SenseRole::Both), SignKind::Cert, Some(15)));
+    // v15 (devid) → v16, v17: nothing to ask.
+    assert!(!permission_warning(host, SignKind::DevId, Some(16)));
+    assert!(!permission_warning(host, SignKind::DevId, Some(17)));
+    // v13 (cert) → v14 (cert): as before.
+    assert!(!permission_warning(host, SignKind::Cert, Some(14)));
+    // ad-hoc or unknown → devid: still asks.
+    assert!(permission_warning(host, SignKind::Adhoc, Some(15)));
+    assert!(permission_warning(host, SignKind::Unknown, Some(16)));
+    // No offer yet: the next package is devid.
+    assert!(permission_warning(host, SignKind::Cert, None));
+    assert!(!permission_warning(host, SignKind::DevId, None));
+    // Controller-only Macs never ask.
+    assert!(!permission_warning(Some(SenseRole::Controller), SignKind::Cert, Some(15)));
+    // What a v15 build reads from itself is what keeps v16 quiet.
+    let v15 = "Executable=/Applications/SenseRemote.app/Contents/MacOS/SenseRemote\n\
+        CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1+1 location=embedded\n\
+        Authority=Developer ID Application: Example Team (AB12CD34EF)\n\
+        Authority=Developer ID Certification Authority\nAuthority=Apple Root CA\n\
+        TeamIdentifier=AB12CD34EF\n";
+    let sign = classify_codesign(true, v15);
+    assert_eq!(serde_json::to_value(sign).unwrap(), serde_json::json!("devid"));
+    assert!(!permission_warning(host, sign, Some(16)));
 }
 
 // The agent reads back what the daemon sends for the heartbeat.

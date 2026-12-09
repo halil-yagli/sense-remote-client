@@ -205,9 +205,12 @@ wire_enum!(
 
 wire_enum!(
     /// How the installed app is signed (`sign`, §3.5, §7). Windows always reports `none`.
+    // Sense Remote (Sürüm 15, A2): `devid` = Apple Developer ID; same order as the panel's
+    // `SenseUpdateSign` (packages/shared sense-ext.ts).
     SignKind {
         Adhoc => "adhoc",
         Cert => "cert",
+        DevId => "devid",
         Unsigned => "none",
         Unknown => "unknown",
     }
@@ -289,7 +292,8 @@ pub struct GuiStatus {
     pub notes_summary: Option<String>,
     /// Last successful heartbeat answer, Unix seconds.
     pub checked_at: Option<i64>,
-    /// macOS, Host or Host + Controller, `sign != "cert"` (§7).
+    /// macOS, Host or Host + Controller, and the update changes or loses the signing identity
+    /// (`daemon_mac::permission_warning`, §7; Sürüm 15: cert → devid once).
     pub mac_permission_warning: bool,
     pub last_result: Option<LastResult>,
     /// Sense Remote (#134): attempts made in this period (0 = `null`), so a failed attempt
@@ -932,7 +936,8 @@ mod tests {
         let sources: Vec<_> = UpdateSource::ALL.iter().map(|s| s.as_str()).collect();
         assert_eq!(sources.join(" "), "panel local manual");
         let signs: Vec<_> = SignKind::ALL.iter().map(|s| s.as_str()).collect();
-        assert_eq!(signs.join(" "), "adhoc cert none unknown");
+        assert_eq!(signs.join(" "), "adhoc cert devid none unknown");
+        assert_eq!(json!(SignKind::DevId), json!("devid"));
         // §3.3: the panel's `ReleaseRejectReason`, then the names only orders have.
         let reasons: Vec<_> = manifest::Reason::ALL.iter().map(|r| r.as_str()).collect();
         assert_eq!(
