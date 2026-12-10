@@ -17,6 +17,58 @@ fn note_protected_content(masked: i32) {
         hbb_common::log::warn!("DXGI: protected content masked out (shown black in the capture)");
     }
 }
+
+// Sense Remote (#199): process-wide duplication counters for the ghost mode capture summary
+// (`src/sense/ghost_dark.rs`). Relaxed atomics only; nothing reads them on the capture path.
+mod sense_stats {
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+    pub(super) static ACQUIRED: AtomicU32 = AtomicU32::new(0);
+    pub(super) static NO_PRESENT: AtomicU32 = AtomicU32::new(0);
+    pub(super) static MASKED: AtomicU32 = AtomicU32::new(0);
+    pub(super) static LAST_ACCUMULATED: AtomicU32 = AtomicU32::new(0);
+    pub(super) static LAST_FORMAT: AtomicU32 = AtomicU32::new(0);
+
+    #[inline]
+    pub(super) fn on_acquired(info: &winapi::shared::dxgi1_2::DXGI_OUTDUPL_FRAME_INFO) {
+        ACQUIRED.fetch_add(1, Relaxed);
+        if unsafe { *info.LastPresentTime.QuadPart() } == 0 {
+            NO_PRESENT.fetch_add(1, Relaxed);
+        } else {
+            LAST_ACCUMULATED.store(info.AccumulatedFrames, Relaxed);
+        }
+        if info.ProtectedContentMaskedOut != 0 {
+            MASKED.fetch_add(1, Relaxed);
+        }
+        super::note_protected_content(info.ProtectedContentMaskedOut);
+    }
+}
+
+/// Sense Remote (#199): duplication counters so far (monotonic, but the last two).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SenseDupStats {
+    /// `AcquireNextFrame` calls that returned a frame (S_OK).
+    pub acquired: u32,
+    /// ... of which with `LastPresentTime == 0` (no new desktop image).
+    pub no_present: u32,
+    /// ... of which with `ProtectedContentMaskedOut`.
+    pub masked: u32,
+    /// `AccumulatedFrames` of the last frame with a new image.
+    pub last_accumulated: u32,
+    /// `DXGI_FORMAT` of the last duplicated surface copied to memory (0 = none yet).
+    pub last_format: u32,
+}
+
+/// Sense Remote (#199): the counters above, read once per ghost mode capture run.
+pub fn sense_dup_stats() -> SenseDupStats {
+    use std::sync::atomic::Ordering::Relaxed;
+    SenseDupStats {
+        acquired: sense_stats::ACQUIRED.load(Relaxed),
+        no_present: sense_stats::NO_PRESENT.load(Relaxed),
+        masked: sense_stats::MASKED.load(Relaxed),
+        last_accumulated: sense_stats::LAST_ACCUMULATED.load(Relaxed),
+        last_format: sense_stats::LAST_FORMAT.load(Relaxed),
+    }
+}
 pub mod gdi;
 pub use gdi::CapturerGDI;
 pub mod hdr;
@@ -466,7 +518,7 @@ impl Capturer {
         wrap_hresult((*self.duplication.0).AcquireNextFrame(timeout, &mut info, &mut frame))?;
         self.frame_state = FrameState::Acquired;
         let frame = ComPtr(frame);
-        note_protected_content(info.ProtectedContentMaskedOut); // Sense Remote (#199)
+        sense_stats::on_acquired(&info); // Sense Remote (#199)
 
         if *info.LastPresentTime.QuadPart() == 0 {
             return Err(std::io::ErrorKind::WouldBlock.into());
@@ -499,6 +551,11 @@ impl Capturer {
         (*texture.0).GetDesc(&mut texture_desc);
 
         let mut source = texture.0;
+        // Sense Remote (#199): FP16 (HDR path) or BGRA, for the ghost mode capture summary.
+        sense_stats::LAST_FORMAT.store(
+            texture_desc.Format as u32,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         if texture_desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT {
             source = self.tonemap(texture.0, &texture_desc)?;
             (*source).GetDesc(&mut texture_desc);
@@ -619,7 +676,7 @@ impl Capturer {
             wrap_hresult((*self.duplication.0).AcquireNextFrame(timeout, &mut info, &mut frame))?;
             self.frame_state = FrameState::Acquired;
             let frame = ComPtr(frame);
-            note_protected_content(info.ProtectedContentMaskedOut); // Sense Remote (#199)
+            sense_stats::on_acquired(&info); // Sense Remote (#199)
 
             if info.AccumulatedFrames == 0 || *info.LastPresentTime.QuadPart() == 0 {
                 return Err(std::io::ErrorKind::WouldBlock.into());
