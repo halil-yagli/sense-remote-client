@@ -935,7 +935,7 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
       case SenseConnectCard.noPermission:
         children
           ..add(title(SenseConnectStrings.noPermissionTitle, SenseColors.dangerText))
-          ..add(sub(SenseConnectStrings.noPermissionBody));
+          ..add(sub(SenseConnectStrings.noPermissionBodyOf(_c.kind.name)));
         buttons = [close];
       case SenseConnectCard.timeout:
         children
