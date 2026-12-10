@@ -644,3 +644,18 @@ fn stalled_after_stall_timeout() {
     // A clock that goes back never counts as stalled.
     assert!(!super::capture::stalled(t + Duration::from_secs(9), t));
 }
+
+#[test]
+fn latency_floor_is_the_lowest_of_ten_seconds() {
+    use super::pace::LatencyFloor;
+    let t = Instant::now();
+    let mut f = LatencyFloor::default();
+    assert_eq!(f.floor(t), None);
+    f.push(132, t);
+    f.push(719, t + Duration::from_secs(2));
+    f.push(450, t + Duration::from_secs(4));
+    assert_eq!(f.floor(t + Duration::from_secs(4)), Some(132));
+    // 132 leaves the window after 10 s.
+    assert_eq!(f.floor(t + Duration::from_secs(11)), Some(450));
+    assert_eq!(f.floor(t + Duration::from_secs(30)), None);
+}

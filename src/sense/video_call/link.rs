@@ -27,7 +27,7 @@ use super::{
     capture::{list_cameras, permission, CamError, Permission},
     decode::{CamDecoder, Decoded, Picture},
     encode::EncodedCam,
-    pace::{LinkGrade, Pacer, Profile},
+    pace::{LatencyFloor, LinkGrade, Pacer, Profile},
     wire::{self, CamState, Ctl},
     CamSender, RgbaFrame, SenderEvent, SenderSink,
 };
@@ -694,6 +694,8 @@ pub struct HostLink {
     allowed: bool,
     ghost: bool,
     pacer: Pacer,
+    /// S15: the camera's grade follows the lowest round trip of the last 10 s.
+    latency: LatencyFloor,
     drops: Drops,
 }
 
@@ -713,6 +715,7 @@ impl Default for HostLink {
             allowed: false,
             ghost: false,
             pacer: Pacer::new(Profile::P1),
+            latency: LatencyFloor::default(),
             drops: Drops::default(),
         }
     }
@@ -987,13 +990,16 @@ impl HostLink {
     /// connection, relay from the Controller's hello); P3 pauses it and tells the Controller.
     pub fn tick(&mut self, latency_ms: Option<u32>, now: Instant) -> Vec<HostOut> {
         self.drops.flush(now, false);
+        if let Some(ms) = latency_ms {
+            self.latency.push(ms, now);
+        }
         let mut out = Vec::new();
         if !self.in_call() || self.own != CamState::On {
             return out;
         }
         let before = self.pacer.current();
         let p = self.pacer.update(
-            LinkGrade::from_latency_ms(latency_ms),
+            LinkGrade::from_latency_ms(self.latency.floor(now)),
             self.peer_relay,
             None,
             now,
@@ -1346,7 +1352,8 @@ struct CtrlCall {
     /// At most one encoded frame waits for the session (§3.2: a newer one replaces it).
     pending: Arc<Mutex<Option<EncodedCam>>>,
     peer: PeerView,
-    latency: Option<u32>,
+    /// S15: the Host's probes of the last 10 s; the camera follows the lowest.
+    latency: LatencyFloor,
     pacer: Pacer,
 }
 
@@ -1365,7 +1372,7 @@ impl CtrlCall {
             own: OwnCam::default(),
             pending: Arc::new(Mutex::new(None)),
             peer,
-            latency: None,
+            latency: LatencyFloor::default(),
             pacer: Pacer::new(Profile::P1),
         }
     }
@@ -1538,7 +1545,7 @@ pub fn ctrl_pump(sid: Sid) -> Vec<Message> {
 /// The Host's delay probe (`TestDelay.last_delay`, ms).
 pub fn ctrl_on_delay(sid: Sid, ms: u32) {
     if let Some(c) = lock(ctrl_calls()).get_mut(&sid) {
-        c.latency = Some(ms);
+        c.latency.push(ms, Instant::now());
     }
 }
 
@@ -1562,7 +1569,9 @@ pub fn ctrl_tick(sid: Sid, direct: bool, fps: i32) -> Vec<Message> {
         return out;
     }
     let before = c.pacer.current();
-    let p = c.pacer.update(LinkGrade::from_latency_ms(c.latency), !direct, None, Instant::now());
+    let now = Instant::now();
+    let floor = c.latency.floor(now);
+    let p = c.pacer.update(LinkGrade::from_latency_ms(floor), !direct, None, now);
     if p != before {
         c.own.profile = p;
         if let Some(s) = &c.own.sender {

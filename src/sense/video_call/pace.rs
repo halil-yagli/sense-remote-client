@@ -10,7 +10,10 @@
 //! The link is graded by latency with the one limit used everywhere (karar #135: 150 ms orange,
 //! 300 ms red; same as `SenseThresholds.latency` on the Dart side): `LinkGrade::from_latency_ms`.
 
-use std::time::{Duration, Instant};
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Profile {
@@ -175,5 +178,41 @@ impl Pacer {
             self.better_since = None;
         }
         self.now
+    }
+}
+
+/// Sense Remote (S15, Mac kamera): how far back [`LatencyFloor`] looks.
+pub const FLOOR_WINDOW: Duration = Duration::from_secs(10);
+
+/// The lowest round trip of the last [`FLOOR_WINDOW`]. The probe (`TestDelay`) travels in the
+/// same stream as the screen, so a single sample also counts the time it waited behind screen
+/// frames (a 4K screen: 132–719 ms on one direct link, 26 of 37 samples above 300 ms). The
+/// lowest sample is the link itself; only a link that stays slow for the whole window grades
+/// `Bad` and stops the camera.
+#[derive(Debug, Clone, Default)]
+pub struct LatencyFloor {
+    samples: VecDeque<(Instant, u32)>,
+}
+
+impl LatencyFloor {
+    pub fn push(&mut self, ms: u32, at: Instant) {
+        self.samples.push_back((at, ms));
+        self.trim(at);
+    }
+
+    fn trim(&mut self, now: Instant) {
+        while let Some((t, _)) = self.samples.front() {
+            if now.saturating_duration_since(*t) > FLOOR_WINDOW {
+                self.samples.pop_front();
+            } else {
+                break;
+            }
+        }
+    }
+
+    /// The lowest sample of the window; `None` when there is none.
+    pub fn floor(&mut self, now: Instant) -> Option<u32> {
+        self.trim(now);
+        self.samples.iter().map(|(_, ms)| *ms).min()
     }
 }

@@ -725,3 +725,28 @@ fn host_card_me_word_paused_and_blocked() {
     c.allowed = false;
     assert_eq!(c.me_word(), "blocked");
 }
+
+/// S15 (Mac kamera, panel kaydı 2026-12-10): probes waiting behind a 4K screen (132–719 ms on a
+/// direct link) must not stop the camera; only a link slow for the whole window does.
+#[test]
+fn screen_queued_probes_do_not_pause_the_host_camera() {
+    let t0 = Instant::now();
+    let mut link = v14_host();
+    link.on_call(true, true, false, t0);
+    link.on_cm(SenseCamIpc::Frame { b64: frame_b64() }, true, t0);
+    let samples = [132, 450, 719, 380, 510, 290, 640, 330, 700, 410];
+    for (i, ms) in samples.iter().enumerate() {
+        let out = link.tick(Some(*ms), t0 + Duration::from_secs(1 + i as u64));
+        assert!(
+            !cm_msgs(&out).iter().any(|m| matches!(m, SenseCamIpc::Profile(3))),
+            "sample {i} ({ms} ms) paused the camera"
+        );
+    }
+    // Slow for longer than the window: paused.
+    let mut paused = false;
+    for s in 11..30u64 {
+        let out = link.tick(Some(420), t0 + Duration::from_secs(s));
+        paused |= cm_msgs(&out).iter().any(|m| matches!(m, SenseCamIpc::Profile(3)));
+    }
+    assert!(paused, "a link slow for the whole window pauses");
+}
