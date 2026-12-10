@@ -132,6 +132,8 @@ impl CamSender {
                     Err(e) => hbb_common::log::warn!("sense camera: encode: {}", e),
                 }
             }
+            // S15: P3 keeps the preview; nothing is encoded, so nothing can leave.
+            CaptureEvent::PreviewOnly(frame) => sink(SenderEvent::Preview(Arc::new(frame))),
             CaptureEvent::Lost(e) => sink(SenderEvent::Lost(e)),
         })
     }

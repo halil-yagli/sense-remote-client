@@ -124,6 +124,7 @@ fn key_requests_are_rate_limited() {
 fn state_answer_has_sizes_only_when_known() {
     let mut view = StateView {
         me: "on",
+        me_paused: false,
         peer: "paused",
         peer_mic: false,
         peer_supported: true,
@@ -133,6 +134,7 @@ fn state_answer_has_sizes_only_when_known() {
     };
     let v: Value = serde_json::from_str(&view.to_json()).unwrap();
     assert_eq!(v["me"], "on");
+    assert!(v.get("me_paused").is_none(), "only when held");
     assert_eq!(v["peer"], "paused");
     assert_eq!(v["peer_mic"], "off");
     assert_eq!(v["peer_supported"], true);
@@ -700,30 +702,63 @@ fn stop_gate_waits_for_closing_cameras() {
 }
 
 #[test]
-fn own_camera_held_by_the_link_reads_paused() {
+fn own_camera_held_by_the_link_stays_on_with_me_paused() {
     let mut own = OwnCam::default();
-    assert_eq!(own.word(), "off");
+    assert_eq!((own.word(), own.paused()), ("off", false));
     own.state = CamState::On;
-    own.profile = Profile::P1;
-    assert_eq!(own.word(), "on");
     own.profile = Profile::P2;
-    assert_eq!(own.word(), "on");
+    assert_eq!((own.word(), own.paused()), ("on", false));
     own.profile = Profile::P3;
-    assert_eq!(own.word(), "paused", "light on, nothing sent: the tile says why");
+    // The preview goes on (the tile keeps the picture); `me_paused` tells nothing is sent.
+    assert_eq!((own.word(), own.paused()), ("on", true));
+    let view = StateView {
+        me: own.word(),
+        me_paused: own.paused(),
+        peer: "on",
+        peer_mic: true,
+        peer_supported: true,
+        peer_ghost: false,
+        me_size: (0, 0),
+        peer_size: (0, 0),
+    };
+    let v: Value = serde_json::from_str(&view.to_json()).unwrap();
+    assert_eq!(v["me"], "on");
+    assert_eq!(v["me_paused"], true);
     own.state = CamState::Denied;
-    assert_eq!(own.word(), "denied");
+    assert_eq!((own.word(), own.paused()), ("denied", false));
 }
 
 #[test]
-fn host_card_me_word_paused_and_blocked() {
-    let mut c = CmCall::default();
-    c.allowed = true;
-    c.own.state = CamState::On;
-    c.own.profile = Profile::P3;
-    assert_eq!(c.me_word(), "paused");
-    c.own.state = CamState::Off;
-    c.allowed = false;
-    assert_eq!(c.me_word(), "blocked");
+fn p3_is_not_sticky() {
+    let mut own = OwnCam::default();
+    own.profile = Profile::P3;
+    own.reset_profile();
+    assert_eq!(own.profile, Profile::P2, "reopened / new call: P2 at worst");
+    own.profile = Profile::P1;
+    own.reset_profile();
+    assert_eq!(own.profile, Profile::P1, "a good profile is kept");
+
+    // Host card: a new call starts at P2 at worst.
+    cm_call(9_001, false);
+    lock(cm_calls()).get_mut(&9_001).unwrap().own.profile = Profile::P3;
+    cm_call(9_001, true);
+    assert_eq!(lock(cm_calls()).get(&9_001).unwrap().own.profile, Profile::P2);
+    cm_forget(9_001);
+
+    // Host connection: the camera opening again after a P3 call is not held.
+    let t0 = Instant::now();
+    let mut link = v14_host();
+    link.on_call(true, true, false, t0);
+    link.on_cm(SenseCamIpc::Frame { b64: frame_b64() }, true, t0);
+    link.tick(Some(400), t0 + Duration::from_secs(1));
+    let off = SenseCamIpc::State { cam: "off".into(), mic: "on".into(), w: 0, h: 0 };
+    link.on_cm(off, true, t0 + Duration::from_secs(2));
+    let on = SenseCamIpc::State { cam: "on".into(), mic: "on".into(), w: 320, h: 180 };
+    link.on_cm(on, true, t0 + Duration::from_secs(3));
+    // Good link now: no new pause, and the pacer is no longer at P3.
+    let out = link.tick(Some(40), t0 + Duration::from_secs(4));
+    assert!(!cm_msgs(&out).iter().any(|m| matches!(m, SenseCamIpc::Profile(3))));
+    assert_ne!(link.pacer.current(), Profile::P3);
 }
 
 /// S15 (Mac kamera, panel kaydı 2026-12-10): probes waiting behind a 4K screen (132–719 ms on a

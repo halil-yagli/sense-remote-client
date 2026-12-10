@@ -176,6 +176,8 @@ pub fn start_profile(relay: bool) -> Profile {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateView {
     pub me: &'static str,
+    /// S15: this side's camera is held by the link (previewed, not sent).
+    pub me_paused: bool,
     pub peer: &'static str,
     pub peer_mic: bool,
     pub peer_supported: bool,
@@ -193,6 +195,9 @@ impl StateView {
             "peer_supported": self.peer_supported,
             "peer_ghost": self.peer_ghost,
         });
+        if self.me_paused {
+            v["me_paused"] = json!(true);
+        }
         if self.me_size.0 > 0 && self.me_size.1 > 0 {
             v["me_w"] = json!(self.me_size.0);
             v["me_h"] = json!(self.me_size.1);
@@ -454,14 +459,23 @@ impl OwnCam {
         Some((lost, self.sender.take()))
     }
 
-    /// The word of `me` in the state answer: `paused` while the link holds the camera (P3:
-    /// the camera stays open, nothing is sent or previewed), so the tile does not stay empty
-    /// without a reason (S15, Mac kamera).
+    /// The word of `me` in the state answer. A camera held by the link (P3) stays `on`: its
+    /// preview goes on locally (S15, Mac kamera); `me_paused` says nothing is sent.
     fn word(&self) -> &'static str {
-        if self.state == CamState::On && self.profile == Profile::P3 {
-            "paused"
-        } else {
-            self.state.as_str()
+        self.state.as_str()
+    }
+
+    /// S15: the link holds this camera (P3): previewed here, not sent.
+    fn paused(&self) -> bool {
+        self.state == CamState::On && self.profile == Profile::P3
+    }
+
+    /// S15 (Mac kamera): a camera that opens again, or a new call, never starts held by the
+    /// link of before: P3 was sticky (the pacer moves only while the camera is on). P2 is
+    /// what an unmeasured link gets; the pacer goes on from there.
+    fn reset_profile(&mut self) {
+        if self.profile == Profile::P3 {
+            self.profile = Profile::P2;
         }
     }
 
@@ -905,6 +919,13 @@ impl HostLink {
                     self.own_stopped = true;
                     self.own_size = (0, 0);
                 } else {
+                    // S15: the Host camera opened again: not held by the link of before (the
+                    // card opened it at P2 at worst, `cm_cam_start`).
+                    if cam == CamState::On && self.own != CamState::On
+                        && self.pacer.current() == Profile::P3
+                    {
+                        self.pacer = Pacer::new(Profile::P2);
+                    }
                     self.own = cam;
                     self.own_size = (w, h);
                 }
@@ -1083,6 +1104,7 @@ pub fn cm_call(conn_id: i32, active: bool) {
         let c = calls.entry(conn_id).or_default();
         c.call = active;
         if active {
+            c.own.reset_profile();
             None
         } else {
             c.peer.end_call();
@@ -1186,6 +1208,8 @@ pub fn cm_cam_start(conn_id: i32, device_id: &str) -> String {
         if c.own.starting {
             return "busy".to_owned();
         }
+        // S15: the Host camera opens again at P2 at worst (`HostLink` resets its pacer too).
+        c.own.reset_profile();
         let (gen, live, shared, old) = c.own.begin();
         (gen, live, shared, c.own.profile, old)
     };
@@ -1306,6 +1330,7 @@ pub fn cm_state_json(conn_id: i32) -> String {
         let stop = c.own.check_lost().and_then(|(_, s)| s);
         let view = StateView {
             me: c.me_word(),
+            me_paused: c.own.paused(),
             peer: c.peer.word(),
             peer_mic: c.peer.mic,
             peer_supported: c.peer.supported,
@@ -1441,7 +1466,9 @@ pub fn ctrl_call(sid: Sid, active: bool) {
             c.call_since = Some(now);
             c.video = VideoClock::default();
             c.mic = true;
-            c.pacer = Pacer::new(c.pacer.current());
+            // S15: a new call never starts held by the last call's link (P3 was sticky).
+            c.own.reset_profile();
+            c.pacer = Pacer::new(c.own.profile);
             crate::sense::diag::kinds::call_start(c.peer.supported);
             None
         } else {
@@ -1619,6 +1646,11 @@ pub fn ctrl_cam_start(sid: Sid, device_id: &str) -> String {
         if c.own.starting {
             return "busy".to_owned();
         }
+        // S15: a camera that opens again starts at P2 at worst; the pacer goes on from there.
+        if c.own.profile == Profile::P3 || c.pacer.current() == Profile::P3 {
+            c.own.reset_profile();
+            c.pacer = Pacer::new(c.own.profile);
+        }
         let (gen, live, shared, old) = c.own.begin();
         (
             gen,
@@ -1730,6 +1762,7 @@ pub fn ctrl_state_json(sid: Sid) -> String {
         let stop = c.own.check_lost().and_then(|(_, s)| s);
         let view = StateView {
             me: c.own.word(),
+            me_paused: c.own.paused(),
             peer: c.peer.word(),
             peer_mic: c.peer.mic,
             peer_supported: c.peer.supported,

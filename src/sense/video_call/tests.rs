@@ -659,3 +659,18 @@ fn latency_floor_is_the_lowest_of_ten_seconds() {
     assert_eq!(f.floor(t + Duration::from_secs(11)), Some(450));
     assert_eq!(f.floor(t + Duration::from_secs(30)), None);
 }
+
+/// S15 (Mac kamera): P3 sends nothing but the person still sees themselves.
+#[test]
+fn p3_keeps_the_local_preview_and_sends_nothing() {
+    let (sender, seen) = start_fake(None, CamError::None, Profile::P3);
+    let sender = sender.expect("fake camera opens");
+    std::thread::sleep(Duration::from_millis(800));
+    {
+        let s = seen.lock().unwrap();
+        assert!(s.previews.len() >= 3, "previews {}", s.previews.len());
+        assert!(s.previews.iter().all(|p| *p == (320, 180)), "preview at P2's size");
+        assert!(s.encoded.is_empty(), "nothing encoded, nothing sent");
+    }
+    sender.stop();
+}

@@ -504,6 +504,8 @@ pub fn permission() -> Permission {
 /// What the capture thread hands the sink.
 pub enum CaptureEvent {
     Frame(RgbaFrame),
+    /// S15: P3 (held by the link): for the local preview only, never encoded or sent.
+    PreviewOnly(RgbaFrame),
     /// The camera stopped delivering (unplugged, taken over); the thread ends after this.
     Lost(CamError),
 }
@@ -611,23 +613,31 @@ impl Capture {
                     match next {
                         Ok(Some(raw)) => {
                             let p = Profile::from_u8(profile2.load(Ordering::Relaxed));
-                            let Some((dw, dh)) = p.size() else {
-                                continue; // P3: camera stays open, nothing is sent
+                            // P3: nothing is sent, but the person still sees themselves (S15:
+                            // the preview goes on at P2's size and rate, locally only).
+                            let (shown, (dw, dh)) = match p.size() {
+                                Some(size) => (p, size),
+                                None => (Profile::P2, Profile::P2.size().unwrap_or((320, 180))),
                             };
                             let at = Instant::now();
-                            if !pacer.accept(at, p.fps()) {
+                            if !pacer.accept(at, shown.fps()) {
                                 continue;
                             }
                             if scale_to_rgba(
                                 &raw.data, raw.width, raw.height, raw.stride, raw.order, dw, dh,
                                 &mut scaled,
                             ) {
-                                sink(CaptureEvent::Frame(RgbaFrame {
+                                let frame = RgbaFrame {
                                     width: dw,
                                     height: dh,
                                     data: std::mem::take(&mut scaled),
                                     captured_at: at,
-                                }));
+                                };
+                                sink(if p == Profile::P3 {
+                                    CaptureEvent::PreviewOnly(frame)
+                                } else {
+                                    CaptureEvent::Frame(frame)
+                                });
                             }
                         }
                         Ok(None) => {}
