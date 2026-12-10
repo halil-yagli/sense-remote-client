@@ -857,6 +857,10 @@ pub mod mac_apply;
 // Sense Remote (S11 M4, M17): pure parts of these two are tested on every platform.
 #[allow(dead_code)]
 pub mod mac_perm;
+// Sense Remote (S15): which audio source a macOS process may open (no screen recording prompt
+// on a Controller's call); pure, tested on every platform.
+#[allow(dead_code)]
+pub mod mac_audio;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub mod mac_service_log;
 #[cfg(target_os = "macos")]
