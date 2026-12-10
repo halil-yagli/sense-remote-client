@@ -1,4 +1,22 @@
 use std::{io, mem, ptr, slice};
+
+// Sense Remote (#199): DXGI says when it blacked out protected content (a window with display
+// affinity WDA_MONITOR, or one the OS treats so). Kept for the ghost mode diagnosis; read only.
+static PROTECTED_CONTENT_MASKED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Sense Remote (#199): whether any duplicated frame of this process had protected content
+/// masked out (`DXGI_OUTDUPL_FRAME_INFO::ProtectedContentMaskedOut`).
+pub fn protected_content_masked_seen() -> bool {
+    PROTECTED_CONTENT_MASKED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[inline]
+fn note_protected_content(masked: i32) {
+    if masked != 0 && !PROTECTED_CONTENT_MASKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        hbb_common::log::warn!("DXGI: protected content masked out (shown black in the capture)");
+    }
+}
 pub mod gdi;
 pub use gdi::CapturerGDI;
 pub mod hdr;
@@ -448,6 +466,7 @@ impl Capturer {
         wrap_hresult((*self.duplication.0).AcquireNextFrame(timeout, &mut info, &mut frame))?;
         self.frame_state = FrameState::Acquired;
         let frame = ComPtr(frame);
+        note_protected_content(info.ProtectedContentMaskedOut); // Sense Remote (#199)
 
         if *info.LastPresentTime.QuadPart() == 0 {
             return Err(std::io::ErrorKind::WouldBlock.into());
@@ -600,6 +619,7 @@ impl Capturer {
             wrap_hresult((*self.duplication.0).AcquireNextFrame(timeout, &mut info, &mut frame))?;
             self.frame_state = FrameState::Acquired;
             let frame = ComPtr(frame);
+            note_protected_content(info.ProtectedContentMaskedOut); // Sense Remote (#199)
 
             if info.AccumulatedFrames == 0 || *info.LastPresentTime.QuadPart() == 0 {
                 return Err(std::io::ErrorKind::WouldBlock.into());

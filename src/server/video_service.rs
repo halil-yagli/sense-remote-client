@@ -671,6 +671,14 @@ fn run(vs: VideoService) -> ResultType<()> {
         crate::sense::fps_policy::note_display_refresh(display_idx);
     }
     let mut sense_encode = crate::sense::fps_policy::EncodeMeter::new(Instant::now());
+    // Sense Remote (#199): with ghost mode on, the first frames are looked at once (plain black =
+    // the curtain is masked, not excluded). Measures and tells; never turns ghost mode off.
+    #[cfg(windows)]
+    let mut sense_ghost_dark = crate::sense::ghost_dark::Probe::new(
+        vs.source.is_monitor()
+            && c.privacy_mode_id != INVALID_PRIVACY_MODE_CONN_ID
+            && crate::sense::curtain::is_shown(),
+    );
     let mut video_qos = VIDEO_QOS.lock().unwrap();
     let mut spf = video_qos.spf();
     let mut quality = video_qos.ratio();
@@ -835,6 +843,10 @@ fn run(vs: VideoService) -> ResultType<()> {
             }
         }
         let now = time::Instant::now();
+        #[cfg(windows)]
+        if let Some(v) = sense_ghost_dark.tick(now) {
+            sense_ghost_dark_report(&sp, v, c.privacy_mode_id, display_idx); // Sense Remote (#199)
+        }
         if vs.source.is_monitor() && last_check_displays.elapsed().as_millis() > 1000 {
             last_check_displays = now;
             // This check may be redundant, but it is better to be safe.
@@ -897,6 +909,26 @@ fn run(vs: VideoService) -> ResultType<()> {
                         }
                     }
 
+                    // Sense Remote (#199): a few samples of the first ghost mode frames.
+                    #[cfg(windows)]
+                    if sense_ghost_dark.wants_frame() {
+                        let black = match &frame {
+                            scrap::Frame::PixelBuffer(f)
+                                if matches!(f.pixfmt(), scrap::Pixfmt::BGRA | scrap::Pixfmt::RGBA) =>
+                            {
+                                crate::sense::ghost_dark::is_black_32bpp(
+                                    f.data(),
+                                    f.width(),
+                                    f.height(),
+                                    f.stride().first().copied().unwrap_or(0),
+                                )
+                            }
+                            _ => None,
+                        };
+                        if let Some(v) = sense_ghost_dark.on_sample(black, now) {
+                            sense_ghost_dark_report(&sp, v, c.privacy_mode_id, display_idx);
+                        }
+                    }
                     let sense_work = Instant::now(); // Sense Remote (U168c)
                     let frame = frame.to(encoder.yuvfmt(), &mut yuv, &mut mid_data)?;
                     static_refresh.on_frame(&frame);
@@ -1298,6 +1330,20 @@ fn check_change_scale(hardware: bool) -> ResultType<()> {
         bail!("SWITCH");
     }
     Ok(())
+}
+
+// Sense Remote (#199): logs the ghost mode frame verdict; a black one goes to the record and,
+// once, as a note to the ghost mode owner only.
+#[cfg(windows)]
+fn sense_ghost_dark_report(
+    sp: &GenericService,
+    verdict: crate::sense::ghost_dark::Verdict,
+    privacy_mode_id: i32,
+    display_idx: usize,
+) {
+    if let Some(msg) = crate::sense::ghost_dark::report(verdict, privacy_mode_id, display_idx) {
+        sp.send_to(msg, privacy_mode_id);
+    }
 }
 
 fn check_privacy_mode_changed(

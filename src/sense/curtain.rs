@@ -396,6 +396,29 @@ pub fn show() -> hbb_common::ResultType<()> {
 #[allow(dead_code)]
 pub fn hide() {}
 
+/// Sense Remote (#199): the display affinity value as the record names it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn affinity_name(affinity: u32) -> &'static str {
+    match affinity {
+        0x11 => "dislama",   // WDA_EXCLUDEFROMCAPTURE: left out of every capture
+        0x01 => "monitor",   // WDA_MONITOR: shown black in a capture
+        0x00 => "yok",       // WDA_NONE: captured like any window
+        _ => "bilinmiyor",
+    }
+}
+
+/// Sense Remote (#199): which token the process that owns the curtain runs with.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn token_kind(system: bool, elevated: bool) -> &'static str {
+    if system {
+        "system"
+    } else if elevated {
+        "yonetici"
+    } else {
+        "kullanici"
+    }
+}
+
 #[cfg(windows)]
 mod win {
     use super::*;
@@ -503,6 +526,8 @@ mod win {
     #[link(name = "user32")]
     extern "system" {
         fn SetWindowDisplayAffinity(hwnd: HWND, affinity: DWORD) -> BOOL;
+        // Sense Remote (#199): read back what the OS keeps (Windows 7+).
+        fn GetWindowDisplayAffinity(hwnd: HWND, affinity: *mut DWORD) -> BOOL;
     }
 
     #[link(name = "msimg32")]
@@ -964,7 +989,13 @@ mod win {
             | WS_EX_TRANSPARENT
             | WS_EX_NOACTIVATE;
         let mut windows = Vec::new();
-        for &(left, top, right, bottom) in screens.iter().map(|s| &s.rect) {
+        // Sense Remote (#199): who owns the curtain windows, for the read-back record.
+        let token = token_kind(
+            crate::platform::windows::is_root(),
+            crate::platform::windows::is_elevated(None).unwrap_or(false),
+        );
+        for screen in screens {
+            let (left, top, right, bottom) = screen.rect;
             let hwnd = CreateWindowExW(
                 ex_style,
                 class.as_ptr(),
@@ -993,12 +1024,47 @@ mod win {
                 destroy_windows(&windows);
                 bail!("curtain window setup: {}", err);
             }
+            log_window(hwnd, screen, token);
         }
         for &hwnd in &windows {
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             UpdateWindow(hwnd);
         }
         Ok(windows)
+    }
+
+    /// Sense Remote (#199): what the OS kept for one curtain window, in the log and the record.
+    /// Only when windows are made (ghost mode on, screens changed): never on the capture path.
+    unsafe fn log_window(hwnd: HWND, screen: &Screen, token: &str) {
+        let mut affinity: DWORD = 0;
+        let read = FALSE != GetWindowDisplayAffinity(hwnd, &mut affinity);
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as DWORD;
+        let mut r: RECT = zeroed();
+        GetWindowRect(hwnd, &mut r);
+        let got = (r.left, r.top, r.right, r.bottom);
+        let name = if read { affinity_name(affinity) } else { "okunamadi" };
+        let line = format!(
+            "Sense curtain window: screen {} rect {:?} window {:?} affinity {:#x} ({}) ex_style {:#x} token {}",
+            screen.name, screen.rect, got, affinity, name, ex_style, token
+        );
+        if read && affinity == WDA_EXCLUDEFROMCAPTURE {
+            log::info!("{line}");
+        } else {
+            log::warn!("{line}");
+        }
+        crate::sense::diag::event(
+            "ghost",
+            "curtain_window",
+            serde_json::json!({
+                "ekran": screen.name,
+                "dikdortgen": [screen.rect.0, screen.rect.1, screen.rect.2, screen.rect.3],
+                "pencere": [got.0, got.1, got.2, got.3],
+                "affinity": affinity,
+                "durum": name,
+                "ex_style": ex_style,
+                "belirtec": token,
+            }),
+        );
     }
 
     unsafe fn destroy_windows(windows: &[HWND]) {
@@ -1433,6 +1499,18 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // #199: the read-back record names the value the OS kept and who owns the windows.
+    #[test]
+    fn affinity_and_token_names() {
+        assert_eq!(affinity_name(0x11), "dislama");
+        assert_eq!(affinity_name(0x01), "monitor");
+        assert_eq!(affinity_name(0x00), "yok");
+        assert_eq!(affinity_name(0x12), "bilinmiyor");
+        assert_eq!(token_kind(true, true), "system");
+        assert_eq!(token_kind(false, true), "yonetici");
+        assert_eq!(token_kind(false, false), "kullanici");
+    }
 
     #[test]
     fn layout_is_centered_and_ordered() {
