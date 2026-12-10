@@ -768,8 +768,42 @@ fn run(vs: VideoService) -> ResultType<()> {
         capture_height,
     );
     let (mut second_instant, mut send_counter) = (Instant::now(), 0);
+    // Sense Remote (#199): a capture that starts in ghost mode must give a frame within 2 s,
+    // otherwise ghost mode is lifted so the Controller never stays on a black picture.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let mut sense_ghost = crate::sense::ghost_guard::GhostGuard::new(
+        vs.source.is_monitor(),
+        c.privacy_mode_id != INVALID_PRIVACY_MODE_CONN_ID
+            && c.privacy_mode_id == c._capturer_privacy_mode_id,
+        Instant::now(),
+    );
 
     while sp.ok() {
+        // Sense Remote (#199): no frame since ghost mode came on: lift it; the privacy check
+        // below then restarts the capture without the curtain.
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if sense_ghost.should_fall_back(Instant::now()) {
+            #[cfg(windows)]
+            let method = if c.is_gdi() { "gdi" } else { "dxgi" };
+            #[cfg(not(windows))]
+            let method = capture_method;
+            let impl_key = crate::privacy_mode::get_cur_impl_key().unwrap_or_default();
+            if crate::sense::ghost_guard::fall_back(
+                c.privacy_mode_id,
+                display_idx,
+                method,
+                sense_ghost.waits(),
+            ) {
+                sp.send_to(
+                    crate::common::make_privacy_mode_msg_with_details(
+                        back_notification::PrivacyModeState::PrvOnFailed,
+                        crate::sense::ghost_guard::FALLBACK_DETAILS.to_owned(),
+                        impl_key,
+                    ),
+                    c.privacy_mode_id,
+                );
+            }
+        }
         #[cfg(windows)]
         check_uac_switch(c.privacy_mode_id, c._capturer_privacy_mode_id)?;
         check_qos(
@@ -850,6 +884,8 @@ fn run(vs: VideoService) -> ResultType<()> {
             Ok(frame) => {
                 repeat_encode_counter = 0;
                 if frame.valid() {
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    sense_ghost.on_frame(); // Sense Remote (#199)
                     let screenshot_key = (vs.source, display_idx);
                     let screenshot = SCREENSHOTS.lock().unwrap().remove(&screenshot_key);
                     if let Some(mut screenshot) = screenshot {
@@ -933,6 +969,8 @@ fn run(vs: VideoService) -> ResultType<()> {
 
         match res {
             Err(ref e) if e.kind() == WouldBlock => {
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                sense_ghost.on_wait(); // Sense Remote (#199)
                 #[cfg(windows)]
                 if dxgi_recovery_started
                     .map(|started| started.elapsed() >= DXGI_RECOVERY_FRAME_GRACE)

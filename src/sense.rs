@@ -882,6 +882,8 @@ pub mod fav_hotkey;
 pub mod tokens;
 // Sense Remote (S9-b): ghost mode status notes instead of dialogs.
 pub mod privacy_note;
+// Sense Remote (#199): ghost mode is lifted when the capture gives no frame (black session).
+pub mod ghost_guard;
 // Sense Remote (Sürüm 4, plan 2026-11-23 §2.6, D3-0): modules behind the new bridge functions.
 // Skeletons for now (valid empty JSON / `unsupported`); D3a–D3e fill them. Only the Flutter
 // bridge calls them, so elsewhere they are used by their tests alone.
