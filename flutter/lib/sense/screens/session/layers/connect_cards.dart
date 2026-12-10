@@ -126,6 +126,27 @@ int? senseBusySinceOf(String text) {
 /// Controller's `session_add_sync` answer.
 const String kSenseRefused = 'sense_refused';
 
+/// Sürüm 15 (#200, #201): the Host refused this kind of window by its own permission
+/// ("No permission of terminal / file transfer / IP tunneling / viewing camera"); "Incoming only"
+/// is this app's role, not a permission.
+bool senseNoPermissionIsPolicy(String text) => text.toLowerCase().contains('no permission');
+
+/// Body of the "Yetkin yok" card: with [policy], the remote computer's permission of [kind] by
+/// its panel name; otherwise (screen, "Incoming only") the general text.
+String senseNoPermissionBody(SenseConnectKind kind, String name, {required bool policy}) {
+  if (!policy) return SenseConnectStrings.noPermissionBody;
+  final permission = switch (kind) {
+    SenseConnectKind.terminal => SenseConnectStrings.permTerminal,
+    SenseConnectKind.tunnel => SenseConnectStrings.permTunnel,
+    SenseConnectKind.file => SenseConnectStrings.permFile,
+    SenseConnectKind.camera => SenseConnectStrings.permCamera,
+    SenseConnectKind.screen => null,
+  };
+  return permission == null
+      ? SenseConnectStrings.noPermissionBody
+      : SenseConnectStrings.noPermissionPolicyBody(name, permission);
+}
+
 /// Sürüm 14: who refused and why. [local] = this Controller's own gate (`session_add_sync`
 /// answered "Failed to add session with id …, sense_refused {…}"); otherwise the Host's login
 /// error. The code is `""` when the tail does not parse (the general text is shown).
@@ -234,6 +255,10 @@ class SenseConnectController extends ChangeNotifier {
 
   /// Sürüm 14: the refusal code and side of the "refused" card.
   ({String code, bool local})? refused;
+
+  /// Sürüm 15 (#200, #201): the "no permission" card came from the remote computer's own
+  /// permission ("No permission of …"), not from "Incoming only".
+  bool policyOff = false;
 
   /// Sürüm 12: the panel's answer (busy and offline cards); null until it answered.
   SensePanelInfo? panel;
@@ -370,6 +395,7 @@ class SenseConnectController extends ChangeNotifier {
     _loginSent = false;
     busySince = card == SenseConnectCard.busy ? senseBusySinceOf(text) : null;
     refused = card == SenseConnectCard.refused ? senseRefusedReasonOf(text) : null;
+    policyOff = card == SenseConnectCard.noPermission && senseNoPermissionIsPolicy(text);
     if (card == SenseConnectCard.busy || card == SenseConnectCard.offline) _loadPanel();
     // Sürüm 14 (KG, D13-5): RustDesk connects a tunnel again only when a program uses it, so an
     // automatic "yeniden deneniyor" would take the error card down after ~1 s for nothing
@@ -935,7 +961,7 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
       case SenseConnectCard.noPermission:
         children
           ..add(title(SenseConnectStrings.noPermissionTitle, SenseColors.dangerText))
-          ..add(sub(SenseConnectStrings.noPermissionBodyOf(_c.kind.name)));
+          ..add(sub(senseNoPermissionBody(_c.kind, name, policy: _c.policyOff)));
         buttons = [close];
       case SenseConnectCard.timeout:
         children
