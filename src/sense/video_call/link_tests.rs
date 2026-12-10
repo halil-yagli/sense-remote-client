@@ -673,3 +673,55 @@ fn call_number_stays_in_the_panels_range() {
     assert_eq!(call_end_event(u32::MAX, 1, 0)["call"], 1_000_000);
     assert_eq!(call_start_event(3)["video"], false);
 }
+
+// ---- S15, Mac kamera: closing cameras and the paused own camera ------------------------------
+
+#[test]
+fn stop_gate_waits_for_closing_cameras() {
+    static GATE: StopGate = StopGate::new();
+    assert!(GATE.wait(Duration::from_millis(10)), "nothing closing");
+    let guard = GATE.enter();
+    assert!(!GATE.wait(Duration::from_millis(50)), "a camera is closing");
+    let t = Instant::now();
+    let closer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        drop(guard);
+    });
+    assert!(GATE.wait(Duration::from_secs(2)), "opens once it closed");
+    assert!(t.elapsed() >= Duration::from_millis(100), "waited for the close");
+    closer.join().unwrap();
+    // Two closing at once: waits for both.
+    let a = GATE.enter();
+    let b = GATE.enter();
+    drop(a);
+    assert!(!GATE.wait(Duration::from_millis(30)));
+    drop(b);
+    assert!(GATE.wait(Duration::from_millis(30)));
+}
+
+#[test]
+fn own_camera_held_by_the_link_reads_paused() {
+    let mut own = OwnCam::default();
+    assert_eq!(own.word(), "off");
+    own.state = CamState::On;
+    own.profile = Profile::P1;
+    assert_eq!(own.word(), "on");
+    own.profile = Profile::P2;
+    assert_eq!(own.word(), "on");
+    own.profile = Profile::P3;
+    assert_eq!(own.word(), "paused", "light on, nothing sent: the tile says why");
+    own.state = CamState::Denied;
+    assert_eq!(own.word(), "denied");
+}
+
+#[test]
+fn host_card_me_word_paused_and_blocked() {
+    let mut c = CmCall::default();
+    c.allowed = true;
+    c.own.state = CamState::On;
+    c.own.profile = Profile::P3;
+    assert_eq!(c.me_word(), "paused");
+    c.own.state = CamState::Off;
+    c.allowed = false;
+    assert_eq!(c.me_word(), "blocked");
+}

@@ -39,7 +39,7 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, OnceLock,
+        Arc, Condvar, Mutex, OnceLock,
     },
     time::{Duration, Instant},
 };
@@ -454,6 +454,17 @@ impl OwnCam {
         Some((lost, self.sender.take()))
     }
 
+    /// The word of `me` in the state answer: `paused` while the link holds the camera (P3:
+    /// the camera stays open, nothing is sent or previewed), so the tile does not stay empty
+    /// without a reason (S15, Mac kamera).
+    fn word(&self) -> &'static str {
+        if self.state == CamState::On && self.profile == Profile::P3 {
+            "paused"
+        } else {
+            self.state.as_str()
+        }
+    }
+
     fn size(&self) -> (u32, u32) {
         if self.state == CamState::On {
             lock(&self.shared).size
@@ -491,12 +502,70 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Sense Remote (S15, Mac kamera): cameras of this process still closing. A camera opens only
+/// after they closed: "Kamerayı kapat" hands the old camera to a stop thread, and a quick
+/// "Kamerayı aç" opened a second capture session on the same device while the first one was
+/// still stopping (macOS: light on, no picture). PR #182 D-3 waited only for a switch.
+pub(crate) struct StopGate {
+    closing: Mutex<u32>,
+    cv: Condvar,
+}
+
+/// Leaves the gate when dropped (also when the stop thread could not start).
+pub(crate) struct StopGuard<'a>(&'a StopGate);
+
+impl Drop for StopGuard<'_> {
+    fn drop(&mut self) {
+        let mut n = lock(&self.0.closing);
+        *n = n.saturating_sub(1);
+        self.0.cv.notify_all();
+    }
+}
+
+impl StopGate {
+    pub(crate) const fn new() -> Self {
+        StopGate {
+            closing: Mutex::new(0),
+            cv: Condvar::new(),
+        }
+    }
+
+    pub(crate) fn enter(&self) -> StopGuard<'_> {
+        *lock(&self.closing) += 1;
+        StopGuard(self)
+    }
+
+    /// Waits until no camera is closing; false when `timeout` passed first.
+    pub(crate) fn wait(&self, timeout: Duration) -> bool {
+        let n = lock(&self.closing);
+        match self.cv.wait_timeout_while(n, timeout, |n| *n > 0) {
+            Ok((_, r)) => !r.timed_out(),
+            Err(_) => false,
+        }
+    }
+}
+
+static CLOSING: StopGate = StopGate::new();
+/// A start waits at most this for closing cameras (their stop gives up after `STOP_TIMEOUT`).
+const CLOSING_WAIT: Duration = Duration::from_secs(3);
+
+/// Before a camera opens: the cameras still closing in this process are closed.
+fn wait_closing(side: &str) {
+    if !CLOSING.wait(CLOSING_WAIT) {
+        log::info!("sense camera ({}): old camera still closing, opening anyway", side);
+    }
+}
+
 /// Stopping waits for the camera thread (at most 2 s): never on the caller's thread.
 fn stop_later(sender: Option<CamSender>) {
     if let Some(s) = sender {
+        let guard = CLOSING.enter();
         let _ = std::thread::Builder::new()
             .name("sense-camera-stop".to_owned())
-            .spawn(move || s.stop());
+            .spawn(move || {
+                s.stop();
+                drop(guard);
+            });
     }
 }
 
@@ -984,7 +1053,7 @@ impl CmCall {
         if !self.allowed && self.own.state != CamState::On {
             CamState::Blocked.as_str()
         } else {
-            self.own.state.as_str()
+            self.own.word()
         }
     }
 }
@@ -1119,6 +1188,7 @@ pub fn cm_cam_start(conn_id: i32, device_id: &str) -> String {
     if let Some(s) = old {
         s.stop();
     }
+    wait_closing("host card");
     let sink = make_sink(
         shared,
         live.clone(),
@@ -1554,6 +1624,7 @@ pub fn ctrl_cam_start(sid: Sid, device_id: &str) -> String {
     if let Some(s) = old {
         s.stop();
     }
+    wait_closing("controller");
     let tx_lost = tx.clone();
     let sink = make_sink(
         shared,
@@ -1649,7 +1720,7 @@ pub fn ctrl_state_json(sid: Sid) -> String {
         }
         let stop = c.own.check_lost().and_then(|(_, s)| s);
         let view = StateView {
-            me: c.own.state.as_str(),
+            me: c.own.word(),
             peer: c.peer.word(),
             peer_mic: c.peer.mic,
             peer_supported: c.peer.supported,

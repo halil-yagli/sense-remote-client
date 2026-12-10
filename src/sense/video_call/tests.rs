@@ -632,3 +632,15 @@ fn sender_reports_a_lost_camera() {
     assert_eq!(s.lost, vec![CamError::None], "unplugged");
     assert!(!s.encoded.is_empty());
 }
+
+// ---- S15, Mac kamera: a camera that stops sending is lost ------------------------------------
+
+#[test]
+fn stalled_after_stall_timeout() {
+    let t = Instant::now();
+    assert!(!super::capture::stalled(t, t));
+    assert!(!super::capture::stalled(t, t + Duration::from_millis(4900)));
+    assert!(super::capture::stalled(t, t + super::capture::STALL_TIMEOUT));
+    // A clock that goes back never counts as stalled.
+    assert!(!super::capture::stalled(t + Duration::from_secs(9), t));
+}
