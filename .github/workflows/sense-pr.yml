@@ -273,14 +273,23 @@ jobs:
 
   # Mac koduna (cfg(target_os = "macos")) PR'da derleme denetimi: Linux işi bunu derlemez, Mac
   # derlemesi ise yalnız master'da koşardı (Mac'e özgü kırık sürüm gününe kalıyordu). Yalnız
-  # `cargo check` (bağlama ve Flutter paketi yok); vcpkg ikilileri master'daki Mac işinin
-  # önbelleğinden gelir (ABI aynı: macos-26 + aynı vcpkg sürümü).
+  # `cargo check` (bağlama ve Flutter paketi yok); vcpkg paketleri master'da sense-mac-cache.yml'nin
+  # yazdığı önbellekten gelir (anahtar: koşucu mimarisi + vcpkg sürümü + vcpkg.json özeti).
   macos:
     name: rust check (macos)
     needs: [changes, generate-bridge]
     if: ${{ needs.changes.outputs.rust == 'true' }}
     runs-on: ${{ inputs.mac_runner || vars.SENSE_MACOS_RUNNER || 'macos-26' }}
+    # Sağlıklı koşu: Apple Silicon ≈20 dk, Intel (çapraz) önbelleksiz ≈40-50 dk. Takılma ayrıca
+    # adım sınırlarıyla yakalanır; bu üst sınır yalnız en kötü durum içindir.
     timeout-minutes: 60
+    env:
+      # x-gha arka ucu vcpkg'den kaldırıldı (her koşuda "removed" uyarısı, paketler baştan derleniyordu).
+      # Paketler kurulu dizinin actions/cache önbelleğinden gelir (aşağıda).
+      VCPKG_BINARY_SOURCES: "clear"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
     steps:
       - name: Export GitHub Actions cache environment variables
         uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
@@ -313,12 +322,24 @@ jobs:
         shell: bash
         run: bash .github/scripts/sense-apply-hbb-patches.sh
 
+      # Homebrew Intel (x86_64) için artık bottle üretmiyor: `brew install llvm` orada llvm'in
+      # bağımlılıklarını (cmake 33 dk, openssl@4, python@3.15...) kaynaktan derliyordu ve adım
+      # saatlerce sürüyordu (10 Aralık: #201, #205). Intel'de Xcode'un libclang'ı kullanılır
+      # (cargo check için yeterli); Apple Silicon'da bottle ile brew llvm değişmedi.
       - name: Install build runtime
+        timeout-minutes: 10
         run: |
-          brew install llvm
+          if [ "$(uname -m)" = "x86_64" ]; then
+            LIBCLANG_DIR="$(dirname "$(xcrun -f clang)")/../lib"
+            test -f "$LIBCLANG_DIR/libclang.dylib" || { echo "::error::Xcode libclang bulunamadı: $LIBCLANG_DIR"; exit 1; }
+            echo "LIBCLANG_PATH=$(cd "$LIBCLANG_DIR" && pwd)" >> "$GITHUB_ENV"
+          else
+            brew install llvm
+          fi
           command -v pkg-config &>/dev/null || brew install pkg-config
 
       - name: Install NASM
+        timeout-minutes: 5
         run: |
           wget --tries=6 --waitretry=20 --retry-connrefused https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip
           echo "${NASM_MACOS_SHA256}  nasm-2.16.03-macosx.zip" | shasum -a 256 -c -
@@ -347,7 +368,18 @@ jobs:
           vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
           doNotCache: false
 
+      # Kurulu vcpkg paketleri (Apple Silicon ≈7 dk, Intel çapraz ≈20-28 dk derleme) önbellekten gelir.
+      # Aynı anahtarı master'da sense-mac-cache.yml yazar; PR'lar ana dalın önbelleğini okuyabilir.
+      - name: Cache installed vcpkg packages
+        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3
+        with:
+          path: ${{ env.VCPKG_ROOT }}/installed
+          key: sense-vcpkg-macos-${{ runner.arch }}-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**') }}
+          restore-keys: |
+            sense-vcpkg-macos-${{ runner.arch }}-${{ env.VCPKG_COMMIT_ID }}-
+
       - name: Install vcpkg dependencies
+        timeout-minutes: 40
         run: |
           if ! $VCPKG_ROOT/vcpkg install --x-install-root="$VCPKG_ROOT/installed"; then
             find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do echo "$_1:"; cat "$_1"; done
@@ -357,6 +389,7 @@ jobs:
       # Özellik listesi sense-build.yml'deki Mac testiyle aynı; --tests Mac'e özgü test kodunu
       # da derler. Dağıtım hedefi Mac işindeki ile aynı (12.3).
       - name: Cargo check (aarch64-apple-darwin)
+        timeout-minutes: 30
         shell: bash
         env:
           MACOSX_DEPLOYMENT_TARGET: "12.3"
