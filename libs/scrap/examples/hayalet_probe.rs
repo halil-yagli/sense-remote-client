@@ -393,7 +393,10 @@ mod win {
             }
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             UpdateWindow(hwnd);
-            SetTimer(hwnd, 1, 40, None);
+            // Durgun varyantta zamanlayıcı yok: pencere bir kez boyanır, masaüstü hiç değişmez.
+            if ANIMATE.load(Ordering::Relaxed) {
+                SetTimer(hwnd, 1, 40, None);
+            }
             windows.push(hwnd);
         }
         let info = format!("{} pencere", windows.len());
