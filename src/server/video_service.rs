@@ -918,7 +918,9 @@ fn run(vs: VideoService) -> ResultType<()> {
         }
         // Sense Remote (Sürüm 16): the summary names how the run ended, GDI or not.
         #[cfg(windows)]
-        sense_ghost_cap.note_gdi(c.is_gdi());
+        if sense_ghost_on {
+            sense_ghost_cap.note_gdi(c.is_gdi());
+        }
         if vs.source.is_monitor() && last_check_displays.elapsed().as_millis() > 1000 {
             last_check_displays = now;
             // This check may be redundant, but it is better to be safe.

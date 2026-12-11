@@ -1844,6 +1844,7 @@ impl<T: InvokeUiSession> Interface for Session<T> {
         } else if !self.is_port_forward() && !self.is_terminal() {
             // Sense Remote (#199, Sürüm 16): a new session starts with the peer's saved ghost
             // mode off (shown off, turned on only by "Hayalet modla başla"); kept on reconnects.
+            // Desktop sessions only (`session_owns_ghost`): a camera session leaves it alone.
             crate::sense::ghost_capture::clear_saved_ghost_at_start(
                 &mut self.lc.write().unwrap(),
                 // Same first-connection count as the file transfer resume below.
