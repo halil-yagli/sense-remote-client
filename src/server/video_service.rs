@@ -677,6 +677,9 @@ fn run(vs: VideoService) -> ResultType<()> {
     let sense_ghost_on = vs.source.is_monitor()
         && c.privacy_mode_id != INVALID_PRIVACY_MODE_CONN_ID
         && crate::sense::curtain::is_shown();
+    // Read here: inside the loop `c` is borrowed by the captured frame.
+    #[cfg(windows)]
+    let sense_privacy_id = c.privacy_mode_id;
     #[cfg(windows)]
     let mut sense_ghost_dark = crate::sense::ghost_dark::Probe::new(sense_ghost_on);
     // Its first 5 s summed up in one record (frames, waits, first sent packet, DXGI counters).
@@ -849,7 +852,7 @@ fn run(vs: VideoService) -> ResultType<()> {
         let now = time::Instant::now();
         #[cfg(windows)]
         if let Some(v) = sense_ghost_dark.tick(now) {
-            sense_ghost_dark_report(&sp, v, c.privacy_mode_id, display_idx); // Sense Remote (#199)
+            sense_ghost_dark_report(&sp, v, sense_privacy_id, display_idx); // Sense Remote (#199)
         }
         #[cfg(windows)]
         sense_ghost_cap.tick(now); // Sense Remote (#199)
@@ -934,7 +937,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                             _ => None,
                         };
                         if let Some(v) = sense_ghost_dark.on_sample(black, now) {
-                            sense_ghost_dark_report(&sp, v, c.privacy_mode_id, display_idx);
+                            sense_ghost_dark_report(&sp, v, sense_privacy_id, display_idx);
                         }
                     }
                     let sense_work = Instant::now(); // Sense Remote (U168c)
