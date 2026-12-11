@@ -396,7 +396,8 @@ mod win {
             SetTimer(hwnd, 1, 40, None);
             windows.push(hwnd);
         }
-        Ok((windows, format!("{} pencere", windows.len())))
+        let info = format!("{} pencere", windows.len());
+        Ok((windows, info))
     }
 
     fn spawn_ui(kind: Kind) -> Result<UiThread, String> {
