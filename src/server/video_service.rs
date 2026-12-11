@@ -671,6 +671,21 @@ fn run(vs: VideoService) -> ResultType<()> {
         crate::sense::fps_policy::note_display_refresh(display_idx);
     }
     let mut sense_encode = crate::sense::fps_policy::EncodeMeter::new(Instant::now());
+    // Sense Remote (#199): with ghost mode on, the first frames are looked at once (plain black =
+    // the curtain is masked, not excluded). Measures and tells; never turns ghost mode off.
+    #[cfg(windows)]
+    let sense_ghost_on = vs.source.is_monitor()
+        && c.privacy_mode_id != INVALID_PRIVACY_MODE_CONN_ID
+        && crate::sense::curtain::is_shown();
+    // Read here: inside the loop `c` is borrowed by the captured frame.
+    #[cfg(windows)]
+    let sense_privacy_id = c.privacy_mode_id;
+    #[cfg(windows)]
+    let mut sense_ghost_dark = crate::sense::ghost_dark::Probe::new(sense_ghost_on);
+    // Its first 5 s summed up in one record (frames, waits, first sent packet, DXGI counters).
+    #[cfg(windows)]
+    let mut sense_ghost_cap =
+        crate::sense::ghost_dark::SummaryRun::new(sense_ghost_on, display_idx, c.is_gdi());
     let mut video_qos = VIDEO_QOS.lock().unwrap();
     let mut spf = video_qos.spf();
     let mut quality = video_qos.ratio();
@@ -835,6 +850,12 @@ fn run(vs: VideoService) -> ResultType<()> {
             }
         }
         let now = time::Instant::now();
+        #[cfg(windows)]
+        if let Some(v) = sense_ghost_dark.tick(now) {
+            sense_ghost_dark_report(&sp, v, sense_privacy_id, display_idx); // Sense Remote (#199)
+        }
+        #[cfg(windows)]
+        sense_ghost_cap.tick(now); // Sense Remote (#199)
         if vs.source.is_monitor() && last_check_displays.elapsed().as_millis() > 1000 {
             last_check_displays = now;
             // This check may be redundant, but it is better to be safe.
@@ -897,6 +918,28 @@ fn run(vs: VideoService) -> ResultType<()> {
                         }
                     }
 
+                    #[cfg(windows)]
+                    sense_ghost_cap.on_frame(now); // Sense Remote (#199)
+                    // Sense Remote (#199): a few samples of the first ghost mode frames.
+                    #[cfg(windows)]
+                    if sense_ghost_dark.wants_frame() {
+                        let black = match &frame {
+                            scrap::Frame::PixelBuffer(f)
+                                if matches!(f.pixfmt(), scrap::Pixfmt::BGRA | scrap::Pixfmt::RGBA) =>
+                            {
+                                crate::sense::ghost_dark::is_black_32bpp(
+                                    f.data(),
+                                    f.width(),
+                                    f.height(),
+                                    f.stride().first().copied().unwrap_or(0),
+                                )
+                            }
+                            _ => None,
+                        };
+                        if let Some(v) = sense_ghost_dark.on_sample(black, now) {
+                            sense_ghost_dark_report(&sp, v, sense_privacy_id, display_idx);
+                        }
+                    }
                     let sense_work = Instant::now(); // Sense Remote (U168c)
                     let frame = frame.to(encoder.yuvfmt(), &mut yuv, &mut mid_data)?;
                     static_refresh.on_frame(&frame);
@@ -915,6 +958,12 @@ fn run(vs: VideoService) -> ResultType<()> {
                     )?;
                     static_refresh.on_frame_encoded(&result);
                     sense_encode.on_frame(sense_work.elapsed()); // Sense Remote (U168c)
+                    #[cfg(windows)]
+                    sense_ghost_cap.on_encode(
+                        encode_fail_counter == 0,
+                        !result.send_conn_ids.is_empty(),
+                        now,
+                    ); // Sense Remote (#199)
                     frame_controller.set_send(now, result.send_conn_ids);
                     send_counter += 1;
                 }
@@ -933,6 +982,8 @@ fn run(vs: VideoService) -> ResultType<()> {
 
         match res {
             Err(ref e) if e.kind() == WouldBlock => {
+                #[cfg(windows)]
+                sense_ghost_cap.on_would_block(); // Sense Remote (#199)
                 #[cfg(windows)]
                 if dxgi_recovery_started
                     .map(|started| started.elapsed() >= DXGI_RECOVERY_FRAME_GRACE)
@@ -981,6 +1032,12 @@ fn run(vs: VideoService) -> ResultType<()> {
                             capture_height,
                         )?
                         .send_conn_ids;
+                        #[cfg(windows)]
+                        sense_ghost_cap.on_encode(
+                            encode_fail_counter == 0,
+                            !send_conn_ids.is_empty(),
+                            now,
+                        ); // Sense Remote (#199)
                         static_refresh.on_encoded(!send_conn_ids.is_empty());
                         frame_controller.set_send(now, send_conn_ids);
                         send_counter += 1;
@@ -997,6 +1054,8 @@ fn run(vs: VideoService) -> ResultType<()> {
                 )?;
             }
             Err(err) => {
+                #[cfg(windows)]
+                sense_ghost_cap.on_error(); // Sense Remote (#199)
                 // Sense Remote (Sürüm 14, GÖR-B; O22): a camera that stopped giving frames.
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 if vs.source.is_camera() {
@@ -1298,6 +1357,20 @@ fn check_change_scale(hardware: bool) -> ResultType<()> {
         bail!("SWITCH");
     }
     Ok(())
+}
+
+// Sense Remote (#199): logs the ghost mode frame verdict; a black one goes to the record and,
+// once, as a note to the ghost mode owner only.
+#[cfg(windows)]
+fn sense_ghost_dark_report(
+    sp: &GenericService,
+    verdict: crate::sense::ghost_dark::Verdict,
+    privacy_mode_id: i32,
+    display_idx: usize,
+) {
+    if let Some(msg) = crate::sense::ghost_dark::report(verdict, privacy_mode_id, display_idx) {
+        sp.send_to(msg, privacy_mode_id);
+    }
 }
 
 fn check_privacy_mode_changed(

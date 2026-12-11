@@ -47,6 +47,9 @@ pub const SHORTCUT_RESULT: &str = "sense.shortcut-result";
 pub const TERM_ADMIN: &str = "sense.term-admin";
 /// H → C `{ok, err?}`.
 pub const TERM_ADMIN_RESULT: &str = "sense.term-admin-result";
+/// H → C `{code}` (#199): a ghost mode note the Host found itself (`ghost_dark`), shown like
+/// the other ghost mode notes (`sense_privacy_note`). Changes no state on either side.
+pub const GHOST_NOTE: &str = "sense.ghost-note";
 
 /// Names the Flutter bridge may send (`session_sense_send_msg`); anything else is refused there.
 pub const UI_SENDABLE: [&str; 2] = [HOST_CHAT_VISIBLE, SHORTCUT_RUN];
@@ -55,6 +58,8 @@ pub const UI_SENDABLE: [&str; 2] = [HOST_CHAT_VISIBLE, SHORTCUT_RUN];
 pub const EV_SHORTCUT_RESULT: &str = "sense_shortcut_result";
 pub const EV_TERM_ADMIN_RESULT: &str = "sense_term_admin_result";
 pub const EV_IDLE_POLICY: &str = "sense_idle_policy";
+/// The ghost mode note event the session bar already shows (`privacy_note`, S9-b).
+pub const EV_PRIVACY_NOTE: &str = "sense_privacy_note";
 
 /// Bridge answer while a body is not filled in yet (or the peer is older).
 pub const UNSUPPORTED_JSON: &str = r#"{"error":"unsupported"}"#;
@@ -78,6 +83,7 @@ pub enum PeerMsg {
     ShortcutResult { req: u32, ok: bool, err: Option<String>, res: Option<Value> },
     TermAdmin { ticket: String },
     TermAdminResult { ok: bool, err: Option<String> },
+    GhostNote { code: String },
 }
 
 /// What a plugin request is, as far as this module is concerned.
@@ -120,6 +126,10 @@ struct RunResultBody {
 #[derive(Deserialize, Serialize)]
 struct TicketBody {
     ticket: String,
+}
+#[derive(Deserialize, Serialize)]
+struct CodeBody {
+    code: String,
 }
 #[derive(Deserialize, Serialize)]
 struct ResultBody {
@@ -202,6 +212,9 @@ pub fn parse(id: &str, content: &[u8]) -> Parsed {
         TERM_ADMIN_RESULT => body::<ResultBody>(content)
             .filter(|b| valid_code(&b.err))
             .map(|b| PeerMsg::TermAdminResult { ok: b.ok, err: b.err }),
+        GHOST_NOTE => body::<CodeBody>(content)
+            .filter(|b| valid_code(&Some(b.code.clone())))
+            .map(|b| PeerMsg::GhostNote { code: b.code }),
         _ => return Parsed::Unknown,
     };
     match msg {
@@ -219,6 +232,7 @@ impl PeerMsg {
             PeerMsg::ShortcutResult { .. } => SHORTCUT_RESULT,
             PeerMsg::TermAdmin { .. } => TERM_ADMIN,
             PeerMsg::TermAdminResult { .. } => TERM_ADMIN_RESULT,
+            PeerMsg::GhostNote { .. } => GHOST_NOTE,
         }
     }
 
@@ -244,6 +258,7 @@ impl PeerMsg {
                 ok: *ok,
                 err: err.clone(),
             }),
+            PeerMsg::GhostNote { code } => serde_json::to_value(CodeBody { code: code.clone() }),
         };
         v.unwrap_or(Value::Null)
     }
@@ -354,9 +369,10 @@ fn host_msg(ctx: &HostCtx, m: PeerMsg) -> Vec<HostAction> {
             term_admin_actions(result)
         }
         // Messages for the Controller arriving at a Host: ignored.
-        PeerMsg::Idle { .. } | PeerMsg::ShortcutResult { .. } | PeerMsg::TermAdminResult { .. } => {
-            Vec::new()
-        }
+        PeerMsg::Idle { .. }
+        | PeerMsg::ShortcutResult { .. }
+        | PeerMsg::TermAdminResult { .. }
+        | PeerMsg::GhostNote { .. } => Vec::new(),
     }
 }
 
@@ -601,6 +617,11 @@ fn controller_msg(sid: u64, m: PeerMsg) -> Option<UiEvent> {
             })
         }
         PeerMsg::TermAdminResult { .. } => None,
+        // #199: the Host's own ghost mode note, shown like the RustDesk privacy mode notes.
+        PeerMsg::GhostNote { code } => Some(UiEvent {
+            name: EV_PRIVACY_NOTE,
+            fields: vec![("code", json!(code)), ("details", json!(""))],
+        }),
         // Messages for the Host arriving at a Controller: ignored.
         PeerMsg::HostChatVisible { .. } | PeerMsg::ShortcutRun { .. } | PeerMsg::TermAdmin { .. } => None,
     }
@@ -711,6 +732,7 @@ mod tests {
     fn every_message_round_trips() {
         let all = [
             PeerMsg::HostChatVisible { on: true },
+            PeerMsg::GhostNote { code: "black_frames".to_owned() },
             PeerMsg::Idle { min: Some(30) },
             PeerMsg::Idle { min: None },
             PeerMsg::ShortcutRun {
@@ -916,9 +938,25 @@ mod tests {
             (IDLE, r#"{"min":30}"#),
             (SHORTCUT_RESULT, r#"{"req":1,"ok":true}"#),
             (TERM_ADMIN_RESULT, r#"{"ok":true}"#),
+            (GHOST_NOTE, r#"{"code":"black_frames"}"#),
         ] {
             assert!(on_host(&SCREEN, &req(id, body)).is_empty(), "{id}");
         }
+    }
+
+    // #199: the Host's own ghost mode note reaches the UI as the existing ghost note event and
+    // carries only a code (never text or screen content).
+    #[test]
+    fn ghost_note_becomes_the_existing_privacy_note_event() {
+        let ev = on_controller(12, &req(GHOST_NOTE, r#"{"code":"black_frames"}"#)).unwrap();
+        assert_eq!(ev.name, "sense_privacy_note");
+        assert_eq!(ev.fields, vec![("code", json!("black_frames")), ("details", json!(""))]);
+        // Not a code: ignored.
+        for body in [r#"{"code":"Hayalet mod"}"#, r#"{"code":""}"#, r#"{}"#, r#"[1]"#] {
+            assert!(on_controller(12, &req(GHOST_NOTE, body)).is_none(), "{body}");
+        }
+        // The Flutter side can not send it.
+        assert_eq!(outgoing(GHOST_NOTE, r#"{"code":"black_frames"}"#).err(), Some("not_allowed"));
     }
 
     #[test]
