@@ -318,6 +318,7 @@ mod win {
     /// Whether a captured frame is plain black: memory frames on the [`GRID`] sample, GPU
     /// textures (VRAM path, Sürüm 16) on a [`GRID`]×[`GRID`] read back. `None` = not readable.
     pub fn is_black_frame(frame: &scrap::Frame) -> Option<bool> {
+        use scrap::TraitPixelBuffer;
         match frame {
             scrap::Frame::PixelBuffer(f)
                 if matches!(f.pixfmt(), scrap::Pixfmt::BGRA | scrap::Pixfmt::RGBA) =>
