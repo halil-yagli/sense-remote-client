@@ -60,7 +60,7 @@ pub enum Verdict {
     Black { frames: u8 },
     /// At least one sampled frame had content.
     Fine { frames: u8 },
-    /// The frames could not be sampled (GPU texture path).
+    /// The frames could not be sampled (a texture that is not BGRA, or no read back).
     NotSampled,
 }
 
@@ -163,6 +163,16 @@ pub struct CaptureCounts {
     pub first_frame_ms: Option<u64>,
     pub first_encoded_ms: Option<u64>,
     pub first_sent_ms: Option<u64>,
+    /// Sürüm 16: frames that came as GPU textures (the VRAM path).
+    pub texture_frames: u32,
+    /// Sürüm 16: frames looked at for black, and how many of them were plain black.
+    pub sampled: u32,
+    pub black: u32,
+    /// Sürüm 16: encoded video message sizes (bytes): smallest, largest, sum, count.
+    pub bytes_min: Option<u64>,
+    pub bytes_max: Option<u64>,
+    pub bytes_total: u64,
+    pub bytes_count: u32,
 }
 
 /// The counting of one run; does nothing unless armed (ghost mode on at the run start).
@@ -186,12 +196,45 @@ impl CaptureSummary {
         now.saturating_duration_since(self.start).as_millis() as u64
     }
 
+    /// One captured frame; `texture` = it came as a GPU texture (VRAM path).
     #[inline]
-    pub fn on_frame(&mut self, now: Instant) {
+    pub fn on_frame(&mut self, now: Instant, texture: bool) {
         if self.armed {
             self.counts.frames += 1;
+            if texture {
+                self.counts.texture_frames += 1;
+            }
             let ms = self.ms(now);
             self.counts.first_frame_ms.get_or_insert(ms);
+        }
+    }
+
+    /// One frame looked at for black (`None` = could not be).
+    #[inline]
+    pub fn on_sample(&mut self, black: Option<bool>) {
+        if self.armed {
+            if let Some(black) = black {
+                self.counts.sampled += 1;
+                if black {
+                    self.counts.black += 1;
+                }
+            }
+        }
+    }
+
+    /// The size of one encoded video message, when known. A plain black HEVC frame is a few
+    /// hundred bytes; a desktop is tens of kilobytes.
+    #[inline]
+    pub fn on_bytes(&mut self, bytes: Option<u64>) {
+        if !self.armed {
+            return;
+        }
+        if let Some(b) = bytes {
+            let c = &mut self.counts;
+            c.bytes_min = Some(c.bytes_min.map_or(b, |m| m.min(b)));
+            c.bytes_max = Some(c.bytes_max.map_or(b, |m| m.max(b)));
+            c.bytes_total += b;
+            c.bytes_count += 1;
         }
     }
 
@@ -236,6 +279,20 @@ impl CaptureSummary {
     }
 }
 
+/// How a capture run got its frames, as the record names it (Sürüm 16): `gdi`, `doku` (GPU
+/// texture, VRAM encoder), `bellek` (DXGI copied to memory) or `yok` (no frame yet).
+pub fn capture_path(gdi: bool, texture_frames: u32, frames: u32) -> &'static str {
+    if gdi {
+        "gdi"
+    } else if frames == 0 {
+        "yok"
+    } else if texture_frames > 0 {
+        "doku"
+    } else {
+        "bellek"
+    }
+}
+
 /// `DXGI_FORMAT` as the record names it (FP16 = the HDR duplication path).
 pub fn format_name(format: u32) -> &'static str {
     match format {
@@ -247,7 +304,7 @@ pub fn format_name(format: u32) -> &'static str {
 }
 
 #[cfg(windows)]
-pub use win::{report, SummaryRun};
+pub use win::{is_black_frame, report, SummaryRun};
 
 #[cfg(windows)]
 mod win {
@@ -258,28 +315,70 @@ mod win {
 
     static REPORTED: Mutex<Option<i32>> = Mutex::new(None);
 
+    /// Whether a captured frame is plain black: memory frames on the [`GRID`] sample, GPU
+    /// textures (VRAM path, Sürüm 16) on a [`GRID`]×[`GRID`] read back. `None` = not readable.
+    pub fn is_black_frame(frame: &scrap::Frame) -> Option<bool> {
+        use scrap::TraitPixelBuffer;
+        match frame {
+            scrap::Frame::PixelBuffer(f)
+                if matches!(f.pixfmt(), scrap::Pixfmt::BGRA | scrap::Pixfmt::RGBA) =>
+            {
+                is_black_32bpp(
+                    f.data(),
+                    f.width(),
+                    f.height(),
+                    f.stride().first().copied().unwrap_or(0),
+                )
+            }
+            scrap::Frame::Texture((texture, _)) => {
+                // SAFETY: the texture of the frame just captured on this thread.
+                let v = unsafe { scrap::dxgi::sense_texture_sample(*texture, GRID as u32) }?;
+                is_black_32bpp(&v, GRID, GRID, GRID * 4)
+            }
+            _ => None,
+        }
+    }
+
     /// [`CaptureSummary`] of one `video_service::run`, with the DXGI counters at its start; one
     /// `ghost/capture_summary` record after [`SUMMARY_WINDOW`], or when the run ends earlier.
     pub struct SummaryRun {
         sum: CaptureSummary,
         display_idx: usize,
         gdi: bool,
+        /// Sürüm 16: GDI at the end of the window (a fall back during the run shows here).
+        gdi_now: bool,
+        size: (usize, usize),
         dup: scrap::dxgi::SenseDupStats,
     }
 
     impl SummaryRun {
-        pub fn new(armed: bool, display_idx: usize, gdi: bool) -> Self {
+        pub fn new(armed: bool, display_idx: usize, gdi: bool, size: (usize, usize)) -> Self {
             Self {
                 sum: CaptureSummary::new(armed, Instant::now()),
                 display_idx,
                 gdi,
+                gdi_now: gdi,
+                size,
                 dup: if armed { scrap::dxgi::sense_dup_stats() } else { Default::default() },
             }
         }
 
         #[inline]
-        pub fn on_frame(&mut self, now: Instant) {
-            self.sum.on_frame(now);
+        pub fn on_frame(&mut self, now: Instant, texture: bool) {
+            self.sum.on_frame(now, texture);
+        }
+        #[inline]
+        pub fn on_sample(&mut self, black: Option<bool>) {
+            self.sum.on_sample(black);
+        }
+        /// Whether the run captures with GDI now (asked once per loop).
+        #[inline]
+        pub fn note_gdi(&mut self, gdi: bool) {
+            self.gdi_now = gdi;
+        }
+        #[inline]
+        pub fn on_bytes(&mut self, bytes: Option<u64>) {
+            self.sum.on_bytes(bytes);
         }
         #[inline]
         pub fn on_would_block(&mut self) {
@@ -306,10 +405,12 @@ mod win {
             let no_present = now.no_present.wrapping_sub(self.dup.no_present);
             let masked = now.masked.wrapping_sub(self.dup.masked);
             let format = format_name(now.last_format);
+            let path = capture_path(self.gdi_now, c.texture_frames, c.frames);
             log::info!(
-                "Sense ghost capture: display {} {}ms ({why}) gdi {} frames {} wait {} err {} encoded {} sent {} first frame/encoded/sent {:?}/{:?}/{:?} ms; dxgi acquired {acquired} no_present {no_present} masked {masked} accumulated {} format {format}",
-                self.display_idx, ms, self.gdi, c.frames, c.would_block, c.errors, c.encoded, c.sent,
-                c.first_frame_ms, c.first_encoded_ms, c.first_sent_ms, now.last_accumulated
+                "Sense ghost capture: display {} {}ms ({why}) gdi {} -> {} path {path} {}x{} frames {} wait {} err {} encoded {} sent {} first frame/encoded/sent {:?}/{:?}/{:?} ms; black {}/{} bytes min/max/total {:?}/{:?}/{} ({}); dxgi acquired {acquired} no_present {no_present} masked {masked} accumulated {} format {format}",
+                self.display_idx, ms, self.gdi, self.gdi_now, self.size.0, self.size.1, c.frames, c.would_block, c.errors, c.encoded, c.sent,
+                c.first_frame_ms, c.first_encoded_ms, c.first_sent_ms, c.black, c.sampled,
+                c.bytes_min, c.bytes_max, c.bytes_total, c.bytes_count, now.last_accumulated
             );
             crate::sense::diag::event(
                 "ghost",
@@ -319,6 +420,7 @@ mod win {
                     "sure_ms": ms,
                     "neden": why,
                     "gdi": self.gdi,
+                    "gdi_son": self.gdi_now,
                     "kare": c.frames,
                     "bekle": c.would_block,
                     "hata": c.errors,
@@ -332,6 +434,15 @@ mod win {
                     "dxgi_maskeli": masked,
                     "dxgi_birikim_son": now.last_accumulated,
                     "bicim": format,
+                    "yol": path,
+                    "olcu": format!("{}x{}", self.size.0, self.size.1),
+                    "doku_kare": c.texture_frames,
+                    "ornek": c.sampled,
+                    "siyah_ornek": c.black,
+                    "bayt_en_az": c.bytes_min,
+                    "bayt_en_cok": c.bytes_max,
+                    "bayt_toplam": c.bytes_total,
+                    "bayt_adet": c.bytes_count,
                 }),
             );
         }
@@ -490,7 +601,7 @@ mod tests {
     fn capture_summary_counts_only_when_armed() {
         let t = Instant::now();
         let mut s = CaptureSummary::new(false, t);
-        s.on_frame(t);
+        s.on_frame(t, false);
         s.on_would_block();
         s.on_encode(true, true, t);
         assert_eq!(s.take(t + Duration::from_secs(60), true), None);
@@ -502,10 +613,10 @@ mod tests {
         let mut s = CaptureSummary::new(true, t);
         s.on_would_block();
         s.on_would_block();
-        s.on_frame(t + Duration::from_millis(120));
+        s.on_frame(t + Duration::from_millis(120), false);
         s.on_encode(false, false, t + Duration::from_millis(130)); // hardware latency
         s.on_encode(true, true, t + Duration::from_millis(180));
-        s.on_frame(t + Duration::from_millis(200));
+        s.on_frame(t + Duration::from_millis(200), false);
         s.on_error();
         assert_eq!(s.take(t + Duration::from_millis(4999), false), None);
         let (c, ms) = s.take(t + SUMMARY_WINDOW, false).unwrap();
@@ -521,10 +632,11 @@ mod tests {
                 first_frame_ms: Some(120),
                 first_encoded_ms: Some(180),
                 first_sent_ms: Some(180),
+                ..Default::default()
             }
         );
         // Once per run: later calls and the run end give nothing.
-        s.on_frame(t + Duration::from_secs(6));
+        s.on_frame(t + Duration::from_secs(6), false);
         assert_eq!(s.take(t + Duration::from_secs(9), true), None);
     }
 
@@ -538,6 +650,52 @@ mod tests {
         let (c, ms) = s.take(t + Duration::from_millis(900), true).unwrap();
         assert_eq!(ms, 900);
         assert_eq!((c.frames, c.would_block, c.sent, c.first_sent_ms), (0, 4, 0, None));
+    }
+
+    #[test]
+    fn texture_frames_samples_and_sizes_are_counted() {
+        let t = Instant::now();
+        let mut s = CaptureSummary::new(true, t);
+        s.on_frame(t, true);
+        s.on_frame(t, true);
+        s.on_sample(Some(true));
+        s.on_sample(Some(true));
+        s.on_sample(None); // not readable: not counted
+        s.on_bytes(Some(420));
+        s.on_bytes(None);
+        s.on_bytes(Some(180));
+        s.on_bytes(Some(300));
+        let (c, _) = s.take(t + SUMMARY_WINDOW, false).unwrap();
+        assert_eq!((c.frames, c.texture_frames), (2, 2));
+        assert_eq!((c.sampled, c.black), (2, 2));
+        assert_eq!((c.bytes_min, c.bytes_max, c.bytes_total, c.bytes_count), (Some(180), Some(420), 900, 3));
+    }
+
+    #[test]
+    fn unarmed_summary_counts_no_samples_or_bytes() {
+        let t = Instant::now();
+        let mut s = CaptureSummary::new(false, t);
+        s.on_sample(Some(true));
+        s.on_bytes(Some(10));
+        assert_eq!(s.take(t + SUMMARY_WINDOW, true), None);
+    }
+
+    #[test]
+    fn capture_paths_are_named() {
+        assert_eq!(capture_path(true, 5, 5), "gdi");
+        assert_eq!(capture_path(false, 0, 0), "yok");
+        assert_eq!(capture_path(false, 3, 3), "doku");
+        assert_eq!(capture_path(false, 0, 3), "bellek");
+    }
+
+    #[test]
+    fn a_texture_sample_grid_is_read_whole() {
+        // The GPU read back gives GRID×GRID pixels packed; every one of them is looked at.
+        let mut v = vec![0u8; GRID * GRID * 4];
+        assert_eq!(is_black_32bpp(&v, GRID, GRID, GRID * 4), Some(true));
+        let last = (GRID * GRID - 1) * 4;
+        v[last + 2] = 90;
+        assert_eq!(is_black_32bpp(&v, GRID, GRID, GRID * 4), Some(false));
     }
 
     #[test]

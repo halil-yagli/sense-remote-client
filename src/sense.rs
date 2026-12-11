@@ -885,6 +885,9 @@ pub mod privacy_note;
 // Sense Remote (#199): ghost mode black-frame diagnosis (measures and tells, never turns off).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod ghost_dark;
+// Sense Remote (#199, Sürüm 16): ghost mode capture fix (GDI under the curtain, safety net).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod ghost_capture;
 // Sense Remote (Sürüm 4, plan 2026-11-23 §2.6, D3-0): modules behind the new bridge functions.
 // Skeletons for now (valid empty JSON / `unsupported`); D3a–D3e fill them. Only the Flutter
 // bridge calls them, so elsewhere they are used by their tests alone.

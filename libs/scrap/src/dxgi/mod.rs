@@ -69,6 +69,90 @@ pub fn sense_dup_stats() -> SenseDupStats {
         last_format: sense_stats::LAST_FORMAT.load(Relaxed),
     }
 }
+
+/// Sense Remote (#199, Sürüm 16): a `grid`×`grid` sample of a BGRA GPU texture (the VRAM capture
+/// path), read back once: one 1×1 copy per grid point into a small staging texture. Returns the
+/// samples tightly packed (BGRA, `grid * 4` bytes per row), `None` when the texture is not BGRA
+/// or cannot be read. Blocks until the GPU copied; call it only for a few frames (ghost mode
+/// black check), on the capture thread that owns the texture's device.
+///
+/// # Safety
+/// `texture` must be null or a live `ID3D11Texture2D` (as `Frame::Texture` gives it).
+pub unsafe fn sense_texture_sample(texture: *mut c_void, grid: u32) -> Option<Vec<u8>> {
+    if texture.is_null() || grid == 0 {
+        return None;
+    }
+    let texture = texture as *mut ID3D11Texture2D;
+    let mut desc: D3D11_TEXTURE2D_DESC = mem::zeroed();
+    (*texture).GetDesc(&mut desc);
+    if desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM || desc.Width == 0 || desc.Height == 0 {
+        return None;
+    }
+    let mut device: *mut ID3D11Device = ptr::null_mut();
+    (*texture).GetDevice(&mut device);
+    let device = ComPtr(device);
+    if device.is_null() {
+        return None;
+    }
+    let mut context: *mut ID3D11DeviceContext = ptr::null_mut();
+    (*device.0).GetImmediateContext(&mut context);
+    let context = ComPtr(context);
+    if context.is_null() {
+        return None;
+    }
+    let mut sdesc: D3D11_TEXTURE2D_DESC = mem::zeroed();
+    sdesc.Width = grid;
+    sdesc.Height = grid;
+    sdesc.MipLevels = 1;
+    sdesc.ArraySize = 1;
+    sdesc.Format = desc.Format;
+    sdesc.SampleDesc.Count = 1;
+    sdesc.Usage = D3D11_USAGE_STAGING;
+    sdesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    let mut staging: *mut ID3D11Texture2D = ptr::null_mut();
+    if (*device.0).CreateTexture2D(&sdesc, ptr::null(), &mut staging) != S_OK || staging.is_null() {
+        return None;
+    }
+    let staging = ComPtr(staging);
+    for gy in 0..grid {
+        let y = (gy * 2 + 1) as u64 * desc.Height as u64 / (grid as u64 * 2);
+        for gx in 0..grid {
+            let x = (gx * 2 + 1) as u64 * desc.Width as u64 / (grid as u64 * 2);
+            let src_box = D3D11_BOX {
+                left: x as u32,
+                top: y as u32,
+                front: 0,
+                right: x as u32 + 1,
+                bottom: y as u32 + 1,
+                back: 1,
+            };
+            (*context.0).CopySubresourceRegion(
+                staging.0 as *mut _,
+                0,
+                gx,
+                gy,
+                0,
+                texture as *mut _,
+                0,
+                &src_box,
+            );
+        }
+    }
+    let mut mapped: D3D11_MAPPED_SUBRESOURCE = mem::zeroed();
+    if (*context.0).Map(staging.0 as *mut _, 0, D3D11_MAP_READ, 0, &mut mapped) != S_OK
+        || mapped.pData.is_null()
+    {
+        return None;
+    }
+    let row = grid as usize * 4;
+    let mut out = Vec::with_capacity(row * grid as usize);
+    for gy in 0..grid as usize {
+        let p = (mapped.pData as *const u8).add(gy * mapped.RowPitch as usize);
+        out.extend_from_slice(slice::from_raw_parts(p, row));
+    }
+    (*context.0).Unmap(staging.0 as *mut _, 0);
+    Some(out)
+}
 pub mod gdi;
 pub use gdi::CapturerGDI;
 pub mod hdr;
@@ -692,6 +776,11 @@ impl Capturer {
 
             let mut frame_desc: D3D11_TEXTURE2D_DESC = mem::zeroed();
             (*self.texture.0).GetDesc(&mut frame_desc);
+            // Sense Remote (#199, Sürüm 16): the texture (VRAM) path names its format too.
+            sense_stats::LAST_FORMAT.store(
+                frame_desc.Format as u32,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             if frame_desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT {
                 let converted = self.tonemap(self.texture.0, &frame_desc)?;
                 (*converted).AddRef();
