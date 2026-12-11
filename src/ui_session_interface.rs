@@ -1842,6 +1842,15 @@ impl<T: InvokeUiSession> Interface for Session<T> {
                 return;
             }
         } else if !self.is_port_forward() && !self.is_terminal() {
+            // Sense Remote (#199, Sürüm 16): a new session starts with the peer's saved ghost
+            // mode off (shown off, turned on only by "Hayalet modla başla"); kept on reconnects.
+            crate::sense::ghost_capture::clear_saved_ghost_at_start(
+                &mut self.lc.write().unwrap(),
+                // Same first-connection count as the file transfer resume below.
+                self.reconnect_count
+                    .load(std::sync::atomic::Ordering::SeqCst)
+                    .saturating_sub(if cfg!(feature = "flutter") { 0 } else { 1 }),
+            );
             if pi.displays.is_empty() {
                 self.lc.write().unwrap().handle_peer_info(&pi);
                 self.update_privacy_mode();

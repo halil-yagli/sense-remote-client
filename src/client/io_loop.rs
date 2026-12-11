@@ -1771,12 +1771,6 @@ impl<T: InvokeUiSession> Remote<T> {
             return;
         }
         let lc = self.handler.lc.read().unwrap();
-        // Sense Remote (#199, Sürüm 16): ghost mode is started only by the Controller's
-        // "Hayalet modla başla" setting (Dart `SenseAutoGhost`, karar #95), never from the
-        // peer's saved options of an earlier session.
-        if !crate::sense::ghost_capture::restore_saved_ghost(lc.get_toggle_option("privacy-mode")) {
-            return;
-        }
         if lc.version >= hbb_common::get_version_number("1.2.4")
             && lc.get_toggle_option("privacy-mode")
         {

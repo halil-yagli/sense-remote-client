@@ -344,6 +344,8 @@ mod win {
         sum: CaptureSummary,
         display_idx: usize,
         gdi: bool,
+        /// Sürüm 16: GDI at the end of the window (a fall back during the run shows here).
+        gdi_now: bool,
         size: (usize, usize),
         dup: scrap::dxgi::SenseDupStats,
     }
@@ -354,6 +356,7 @@ mod win {
                 sum: CaptureSummary::new(armed, Instant::now()),
                 display_idx,
                 gdi,
+                gdi_now: gdi,
                 size,
                 dup: if armed { scrap::dxgi::sense_dup_stats() } else { Default::default() },
             }
@@ -366,6 +369,11 @@ mod win {
         #[inline]
         pub fn on_sample(&mut self, black: Option<bool>) {
             self.sum.on_sample(black);
+        }
+        /// Whether the run captures with GDI now (asked once per loop).
+        #[inline]
+        pub fn note_gdi(&mut self, gdi: bool) {
+            self.gdi_now = gdi;
         }
         #[inline]
         pub fn on_bytes(&mut self, bytes: Option<u64>) {
@@ -396,10 +404,10 @@ mod win {
             let no_present = now.no_present.wrapping_sub(self.dup.no_present);
             let masked = now.masked.wrapping_sub(self.dup.masked);
             let format = format_name(now.last_format);
-            let path = capture_path(self.gdi, c.texture_frames, c.frames);
+            let path = capture_path(self.gdi_now, c.texture_frames, c.frames);
             log::info!(
-                "Sense ghost capture: display {} {}ms ({why}) gdi {} path {path} {}x{} frames {} wait {} err {} encoded {} sent {} first frame/encoded/sent {:?}/{:?}/{:?} ms; black {}/{} bytes min/max/total {:?}/{:?}/{} ({}); dxgi acquired {acquired} no_present {no_present} masked {masked} accumulated {} format {format}",
-                self.display_idx, ms, self.gdi, self.size.0, self.size.1, c.frames, c.would_block, c.errors, c.encoded, c.sent,
+                "Sense ghost capture: display {} {}ms ({why}) gdi {} -> {} path {path} {}x{} frames {} wait {} err {} encoded {} sent {} first frame/encoded/sent {:?}/{:?}/{:?} ms; black {}/{} bytes min/max/total {:?}/{:?}/{} ({}); dxgi acquired {acquired} no_present {no_present} masked {masked} accumulated {} format {format}",
+                self.display_idx, ms, self.gdi, self.gdi_now, self.size.0, self.size.1, c.frames, c.would_block, c.errors, c.encoded, c.sent,
                 c.first_frame_ms, c.first_encoded_ms, c.first_sent_ms, c.black, c.sampled,
                 c.bytes_min, c.bytes_max, c.bytes_total, c.bytes_count, now.last_accumulated
             );
@@ -411,6 +419,7 @@ mod win {
                     "sure_ms": ms,
                     "neden": why,
                     "gdi": self.gdi,
+                    "gdi_son": self.gdi_now,
                     "kare": c.frames,
                     "bekle": c.would_block,
                     "hata": c.errors,

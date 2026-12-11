@@ -13,9 +13,10 @@
 //! - [`BlackFallback`] (safety net): if a ghost mode run still captures with DXGI and its first
 //!   [`FALLBACK_FRAMES`] frames are plain black, it falls back to GDI once and writes
 //!   `ghost/capture_fallback`. Ghost mode is never turned off here.
-//! - [`restore_saved_ghost`]: a new session never turns ghost mode on from the peer's saved
-//!   options (RustDesk's `send_toggle_privacy_mode_msg`); the Controller's "Hayalet modla başla"
-//!   setting (Dart `SenseAutoGhost`, karar #95) is the only start.
+//! - [`clear_saved_ghost_at_start`]: a new session starts with the peer's saved ghost mode off,
+//!   so the Controller shows it off and only "Hayalet modla başla" (Dart `SenseAutoGhost`,
+//!   karar #95) turns it on. Within a session RustDesk keeps its way: turned on by hand, it comes
+//!   back after a dropped link is reconnected (`send_toggle_privacy_mode_msg`).
 
 use std::time::{Duration, Instant};
 
@@ -97,15 +98,129 @@ impl BlackFallback {
     pub fn black_frames(&self) -> u8 {
         self.black
     }
+
+    /// The run went to GDI another way (RustDesk's "No image" fall back): nothing left to do.
+    pub fn disarm(&mut self) {
+        self.armed = false;
+    }
 }
 
-/// Whether a new session turns ghost mode on because the peer's saved options say it was on
-/// (RustDesk `send_toggle_privacy_mode_msg`, after the first frame). Never in Sense: it skipped
-/// the "Hayalet modla başla" setting, the permission and the screen check of the Controller,
-/// and a session that ended in ghost mode started the next one in ghost mode.
+// ---------------------------------------------------------------------------------------------
+// Session start (Controller side)
+// ---------------------------------------------------------------------------------------------
+
+/// Whether the peer's saved ghost mode is cleared now: on the first connection of a session
+/// (`reconnects == 0`) when it says "on". It says "on" when the last session ended in ghost mode
+/// (`io_loop::update_privacy_mode` saves every change), or for a peer never saved, because
+/// "Hayalet modla başla" writes the new-peer default (`privacy_mode` = `Y`). Left as is, the
+/// Controller showed ghost mode on with no curtain on the Host, `SenseAutoGhost` saw it "already
+/// on", and the first press sent "off". On a reconnect the value is this session's own and stays.
 #[inline]
-pub fn restore_saved_ghost(_saved_on: bool) -> bool {
-    false
+pub fn clears_saved_ghost(saved_on: bool, reconnects: usize) -> bool {
+    saved_on && reconnects == 0
+}
+
+/// [`clears_saved_ghost`] on a peer config; true when it changed it.
+pub fn clear_saved_ghost(config: &mut hbb_common::config::PeerConfig, reconnects: usize) -> bool {
+    if !clears_saved_ghost(config.privacy_mode.v, reconnects) {
+        return false;
+    }
+    config.privacy_mode.v = false;
+    true
+}
+
+/// Called with the peer info, before the Controller reads the ghost mode state
+/// (`Session::update_privacy_mode`). Saves the peer config only when it changed.
+pub fn clear_saved_ghost_at_start(lc: &mut crate::client::LoginConfigHandler, reconnects: usize) {
+    let mut config = lc.load_config();
+    if clear_saved_ghost(&mut config, reconnects) {
+        hbb_common::log::info!("Sense ghost mode: saved state cleared at session start");
+        lc.save_config(config);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Capture side helpers (Host, Windows)
+// ---------------------------------------------------------------------------------------------
+
+/// Logs and records that the safety net fired (`ok` = the run is on GDI now).
+pub fn record_fallback(display_idx: usize, black_frames: u8, why: &str, ok: bool) {
+    hbb_common::log::warn!(
+        "Sense ghost mode: {black_frames} plain black dxgi frame(s) with the curtain on ({why}), fall back to gdi: {ok}"
+    );
+    crate::sense::diag::event(
+        "ghost",
+        "capture_fallback",
+        serde_json::json!({
+            "ekran": display_idx,
+            "siyah_kare": black_frames,
+            "neden": why,
+            "gdi": ok,
+        }),
+    );
+}
+
+/// Video services whose safety net made RustDesk mark them "fall back to GDI" (VRAM off for
+/// them, `VRamEncoder::set_fallback_gdi`). RustDesk clears the mark only on the first frame of a
+/// later DXGI run, so the first run after ghost mode would still start without VRAM; the
+/// capture run clears it itself once ghost mode is off ([`take_vram_mark`]).
+static VRAM_MARKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+static VRAM_ANY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Notes that `service`'s safety net fired with a VRAM encoder.
+#[allow(dead_code)] // only with the `vram` feature
+pub fn mark_vram(service: &str) {
+    let mut v = VRAM_MARKED.lock().unwrap_or_else(|e| e.into_inner());
+    if !v.iter().any(|s| s == service) {
+        v.push(service.to_owned());
+    }
+    VRAM_ANY.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// True once for a service marked by [`mark_vram`] (a single atomic read when none is).
+#[allow(dead_code)] // only with the `vram` feature
+pub fn take_vram_mark(service: &str) -> bool {
+    if !VRAM_ANY.load(std::sync::atomic::Ordering::SeqCst) {
+        return false;
+    }
+    let mut v = VRAM_MARKED.lock().unwrap_or_else(|e| e.into_inner());
+    let before = v.len();
+    v.retain(|s| s != service);
+    if v.is_empty() {
+        VRAM_ANY.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+    v.len() != before
+}
+
+// Bytes of the last encoded video message on this capture thread, noted only while a ghost
+// mode run asks for them (the capture summary).
+thread_local! {
+    static ENCODED_BYTES: std::cell::Cell<(bool, Option<u64>)> =
+        std::cell::Cell::new((false, None));
+}
+
+/// Asks [`note_encoded_bytes`] on this thread to keep sizes (each capture run sets it).
+pub fn want_encoded_bytes(want: bool) {
+    ENCODED_BYTES.with(|c| c.set((want, None)));
+}
+
+/// Notes one encoded message size; `size` runs only when asked.
+#[inline]
+pub fn note_encoded_bytes(size: impl FnOnce() -> u64) {
+    ENCODED_BYTES.with(|c| {
+        if c.get().0 {
+            c.set((true, Some(size())));
+        }
+    });
+}
+
+/// The size noted since the last call, if any.
+pub fn take_encoded_bytes() -> Option<u64> {
+    ENCODED_BYTES.with(|c| {
+        let (want, bytes) = c.get();
+        c.set((want, None));
+        bytes
+    })
 }
 
 #[cfg(test)]
@@ -185,8 +300,87 @@ mod tests {
     }
 
     #[test]
-    fn saved_ghost_mode_never_starts_a_session() {
-        assert!(!restore_saved_ghost(true));
-        assert!(!restore_saved_ghost(false));
+    fn a_run_that_went_gdi_is_disarmed() {
+        let t = Instant::now();
+        let mut f = BlackFallback::new(true);
+        assert!(!f.on_sample(Some(true), t));
+        f.disarm();
+        assert!(!f.on_sample(Some(true), t));
+        assert!(!f.on_sample(Some(true), t));
+        assert!(!f.tick(t + Duration::from_secs(9)));
+    }
+
+    fn peer(saved_on: bool) -> hbb_common::config::PeerConfig {
+        let mut c = hbb_common::config::PeerConfig::default();
+        c.privacy_mode.v = saved_on;
+        c
+    }
+
+    #[test]
+    fn a_session_that_ended_in_ghost_mode_starts_the_next_one_off() {
+        // Last session ended with ghost mode on: the saved "on" is cleared at the first
+        // connection, so the Controller shows it off and `SenseAutoGhost` decides.
+        let mut c = peer(true);
+        assert!(clear_saved_ghost(&mut c, 0));
+        assert!(!c.privacy_mode.v);
+        // Nothing to save when it was already off.
+        let mut c = peer(false);
+        assert!(!clear_saved_ghost(&mut c, 0));
+        assert!(!c.privacy_mode.v);
+    }
+
+    #[test]
+    fn a_new_peer_with_the_start_setting_default_starts_off() {
+        // "Hayalet modla başla" writes the new-peer default `privacy_mode = Y`; a never saved
+        // peer loads it as on. The session still starts with it off.
+        let mut c = hbb_common::config::PeerConfig::default();
+        c.privacy_mode.v = true; // what the `Y` default gives
+        assert!(clear_saved_ghost(&mut c, 0));
+        assert!(!c.privacy_mode.v);
+    }
+
+    #[test]
+    fn ghost_mode_turned_on_by_hand_survives_a_reconnect() {
+        // Within the session: on by hand (saved by `update_privacy_mode`), link drops,
+        // reconnect 1, 2: the saved "on" stays, RustDesk turns it back on.
+        for reconnects in [1, 2, 7] {
+            let mut c = peer(true);
+            assert!(!clear_saved_ghost(&mut c, reconnects));
+            assert!(c.privacy_mode.v);
+            let mut c = peer(false); // turned off by hand: stays off
+            assert!(!clear_saved_ghost(&mut c, reconnects));
+            assert!(!c.privacy_mode.v);
+        }
+    }
+
+    #[test]
+    fn the_vram_mark_is_taken_once() {
+        let a = "sense-test-ghost-monitor-a";
+        let b = "sense-test-ghost-monitor-b";
+        assert!(!take_vram_mark(a));
+        mark_vram(a);
+        mark_vram(a);
+        mark_vram(b);
+        assert!(take_vram_mark(a));
+        assert!(!take_vram_mark(a));
+        assert!(take_vram_mark(b));
+        assert!(!take_vram_mark(b));
+    }
+
+    #[test]
+    fn encoded_sizes_are_kept_only_when_asked() {
+        want_encoded_bytes(false);
+        let mut ran = false;
+        note_encoded_bytes(|| {
+            ran = true;
+            10
+        });
+        assert!(!ran);
+        assert_eq!(take_encoded_bytes(), None);
+        want_encoded_bytes(true);
+        note_encoded_bytes(|| 420);
+        assert_eq!(take_encoded_bytes(), Some(420));
+        assert_eq!(take_encoded_bytes(), None);
+        want_encoded_bytes(false);
     }
 }

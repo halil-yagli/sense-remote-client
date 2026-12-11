@@ -708,7 +708,7 @@ fn run(vs: VideoService) -> ResultType<()> {
     let mut sense_ghost_fallback_due: Option<&'static str> = None;
     // Encoded sizes for the capture summary (texture frames included), ghost mode runs only.
     #[cfg(windows)]
-    sense_want_encoded_bytes(sense_ghost_on);
+    crate::sense::ghost_capture::want_encoded_bytes(sense_ghost_on);
     // Its first 5 s summed up in one record (frames, waits, first sent packet, DXGI counters).
     #[cfg(windows)]
     let mut sense_ghost_cap = crate::sense::ghost_dark::SummaryRun::new(
@@ -717,6 +717,13 @@ fn run(vs: VideoService) -> ResultType<()> {
         c.is_gdi(),
         (c.width, c.height),
     );
+    // Sense Remote (#199, Sürüm 16): ghost mode is over and its safety net had marked this
+    // service VRAM-less: the mark goes before the encoder is chosen (one atomic read otherwise).
+    #[cfg(all(windows, feature = "vram"))]
+    if !sense_ghost_on && crate::sense::ghost_capture::take_vram_mark(&sp.name()) {
+        log::info!("Sense ghost mode: over, vram encode allowed again for {}", sp.name());
+        VRamEncoder::set_fallback_gdi(sp.name(), false);
+    }
     let mut video_qos = VIDEO_QOS.lock().unwrap();
     let mut spf = video_qos.spf();
     let mut quality = video_qos.ratio();
@@ -887,14 +894,31 @@ fn run(vs: VideoService) -> ResultType<()> {
         }
         #[cfg(windows)]
         sense_ghost_cap.tick(now); // Sense Remote (#199)
-        // Sense Remote (#199, Sürüm 16): the safety net acts here, outside the frame borrow.
+        // Sense Remote (#199, Sürüm 16): the safety net acts here, outside the frame borrow. A run
+        // that went to GDI another way ("No image" below) has nothing left for it to do.
+        #[cfg(windows)]
+        if sense_ghost_fallback.wants_frame() && c.is_gdi() {
+            sense_ghost_fallback.disarm();
+        }
         #[cfg(windows)]
         if let Some(why) = sense_ghost_fallback_due
             .take()
             .or_else(|| sense_ghost_fallback.tick(now).then_some("sure"))
         {
-            sense_ghost_fall_back(&mut c, &sense_ghost_fallback, display_idx, why);
+            let ok = !c.is_gdi() && c.set_gdi();
+            // With a VRAM encoder the "changed to gdi when using vram" check above rebuilds the
+            // run (it starts on GDI, D3) and marks this service VRAM-less; noted so the first run
+            // after ghost mode gets VRAM back.
+            #[cfg(feature = "vram")]
+            if ok && encoder.input_texture() {
+                crate::sense::ghost_capture::mark_vram(&sp.name());
+            }
+            let black = sense_ghost_fallback.black_frames();
+            crate::sense::ghost_capture::record_fallback(display_idx, black, why, ok);
         }
+        // Sense Remote (Sürüm 16): the summary names how the run ended, GDI or not.
+        #[cfg(windows)]
+        sense_ghost_cap.note_gdi(c.is_gdi());
         if vs.source.is_monitor() && last_check_displays.elapsed().as_millis() > 1000 {
             last_check_displays = now;
             // This check may be redundant, but it is better to be safe.
@@ -999,7 +1023,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                         now,
                     ); // Sense Remote (#199)
                     #[cfg(windows)]
-                    sense_ghost_cap.on_bytes(sense_take_encoded_bytes()); // Sense Remote (Sürüm 16)
+                    sense_ghost_cap.on_bytes(crate::sense::ghost_capture::take_encoded_bytes()); // Sense Remote (Sürüm 16)
                     frame_controller.set_send(now, result.send_conn_ids);
                     send_counter += 1;
                 }
@@ -1075,7 +1099,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                             now,
                         ); // Sense Remote (#199)
                         #[cfg(windows)]
-                        sense_ghost_cap.on_bytes(sense_take_encoded_bytes()); // Sense Remote (Sürüm 16)
+                        sense_ghost_cap.on_bytes(crate::sense::ghost_capture::take_encoded_bytes()); // Sense Remote (Sürüm 16)
                         static_refresh.on_encoded(!send_conn_ids.is_empty());
                         frame_controller.set_send(now, send_conn_ids);
                         send_counter += 1;
@@ -1397,57 +1421,6 @@ fn check_change_scale(hardware: bool) -> ResultType<()> {
     Ok(())
 }
 
-// Sense Remote (#199, Sürüm 16): the safety net fired: this ghost mode run goes to GDI once. With
-// a VRAM encoder the loop's own "changed to gdi when using vram" check rebuilds the run, which
-// then starts on GDI (D3). Ghost mode itself stays on.
-#[cfg(windows)]
-fn sense_ghost_fall_back(
-    c: &mut CapturerInfo,
-    fb: &crate::sense::ghost_capture::BlackFallback,
-    display_idx: usize,
-    why: &str,
-) {
-    let ok = !c.is_gdi() && c.set_gdi();
-    log::warn!(
-        "Sense ghost mode: {} plain black dxgi frame(s) with the curtain on ({why}), fall back to gdi: {ok}",
-        fb.black_frames()
-    );
-    crate::sense::diag::event(
-        "ghost",
-        "capture_fallback",
-        serde_json::json!({
-            "ekran": display_idx,
-            "siyah_kare": fb.black_frames(),
-            "neden": why,
-            "gdi": ok,
-        }),
-    );
-}
-
-// Sense Remote (Sürüm 16): bytes of the last encoded video message on this capture thread, kept
-// only while a ghost mode run asks for them (`sense_take_encoded_bytes`).
-#[cfg(windows)]
-thread_local! {
-    static SENSE_ENCODED_BYTES: std::cell::Cell<(bool, Option<u64>)> =
-        std::cell::Cell::new((false, None));
-}
-
-/// Sense Remote (Sürüm 16): asks `handle_one_frame` on this thread to note encoded sizes.
-#[cfg(windows)]
-fn sense_want_encoded_bytes(want: bool) {
-    SENSE_ENCODED_BYTES.with(|c| c.set((want, None)));
-}
-
-/// Sense Remote (Sürüm 16): the size noted since the last call, if any.
-#[cfg(windows)]
-fn sense_take_encoded_bytes() -> Option<u64> {
-    SENSE_ENCODED_BYTES.with(|c| {
-        let (want, bytes) = c.get();
-        c.set((want, None));
-        bytes
-    })
-}
-
 // Sense Remote (#199): logs the ghost mode frame verdict; a black one goes to the record and,
 // once, as a note to the ghost mode owner only.
 #[cfg(windows)]
@@ -1525,10 +1498,8 @@ fn handle_one_frame(
             msg.set_video_frame(vf);
             // Sense Remote (Sürüm 16): the encoded size, only while a ghost mode run asks.
             #[cfg(windows)]
-            SENSE_ENCODED_BYTES.with(|c| {
-                if c.get().0 {
-                    c.set((true, Some(hbb_common::protobuf::Message::compute_size(&msg) as u64)));
-                }
+            crate::sense::ghost_capture::note_encoded_bytes(|| {
+                hbb_common::protobuf::Message::compute_size(&msg) as u64
             });
             recorder
                 .lock()
