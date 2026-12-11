@@ -661,6 +661,9 @@ fn run(vs: VideoService) -> ResultType<()> {
     let sense_ghost_on = vs.source.is_monitor()
         && c.privacy_mode_id != INVALID_PRIVACY_MODE_CONN_ID
         && crate::sense::curtain::is_shown();
+    // Read here: inside the loop `c` is borrowed by the captured frame.
+    #[cfg(windows)]
+    let sense_privacy_id = c.privacy_mode_id;
     // Sense Remote (#199, Sürüm 16, D3): under the Sense curtain the screen is captured with GDI
     // (a DXGI duplication set up after the curtain gave plain black). VRAM goes off by itself
     // (`get_encoder_config`); the curtain going off rebuilds this run with DXGI again.
@@ -890,7 +893,7 @@ fn run(vs: VideoService) -> ResultType<()> {
         let now = time::Instant::now();
         #[cfg(windows)]
         if let Some(v) = sense_ghost_dark.tick(now) {
-            sense_ghost_dark_report(&sp, v, c.privacy_mode_id, display_idx); // Sense Remote (#199)
+            sense_ghost_dark_report(&sp, v, sense_privacy_id, display_idx); // Sense Remote (#199)
         }
         #[cfg(windows)]
         sense_ghost_cap.tick(now); // Sense Remote (#199)
@@ -993,7 +996,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                         sense_ghost_cap.on_sample(black);
                         if sense_ghost_dark.wants_frame() {
                             if let Some(v) = sense_ghost_dark.on_sample(black, now) {
-                                sense_ghost_dark_report(&sp, v, c.privacy_mode_id, display_idx);
+                                sense_ghost_dark_report(&sp, v, sense_privacy_id, display_idx);
                             }
                         }
                         if sense_ghost_fallback.on_sample(black, now) {
