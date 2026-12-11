@@ -149,3 +149,13 @@ jobs:
           path: kanit/
           retention-days: 14
           if-no-files-found: warn
+
+      # Ekip cihazında (yalnız ekibin kendi bilgisayarı, elle) aynı sondayı çalıştırmak için ikili.
+      - name: Upload probe binary
+        if: ${{ !cancelled() && matrix.os == 'windows-2025' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: hayalet-probe-exe
+          path: target/release/examples/hayalet_probe.exe
+          retention-days: 14
+          if-no-files-found: warn
