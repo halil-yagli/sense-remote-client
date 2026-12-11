@@ -67,6 +67,8 @@ jobs:
             "query session:"; (query session 2>&1 | Out-String)
             "explorer/dwm:"; (Get-Process explorer, dwm -ErrorAction SilentlyContinue | Select-Object Name, Id, SessionId | Format-Table | Out-String)
           } | Tee-Object -FilePath kanit/kosucu-ortami.txt
+          # query session bilgi amaçlı; çıkış kodu adımı düşürmesin.
+          exit 0
 
       - name: Install LLVM and Clang
         uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
