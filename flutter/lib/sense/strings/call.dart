@@ -55,6 +55,9 @@ abstract final class SenseCallStrings {
   static const String blockedLine = 'Panelden açılır';
   static const String paused = 'Bağlantı için durduruldu';
   static const String pausedLine = 'Bağlantı zayıf · görüntü bekliyor';
+  // Sürüm 16 (#205): this side's own camera is held for the link (`me: paused`): it stays
+  // open but nothing is sent.
+  static const String pausedOwnLine = 'Bağlantı zayıf · görüntün gönderilmiyor';
   static const String old = 'Sesli arama';
   static const String oldLine = 'Karşı taraf eski sürüm';
 

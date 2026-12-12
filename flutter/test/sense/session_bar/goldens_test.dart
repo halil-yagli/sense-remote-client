@@ -30,6 +30,17 @@ Future<void> shot(WidgetTester tester, String name, FakeBackend b,
 void main() {
   testWidgets('c13 bar, ghost mode on', (t) => shot(t, 'bar_ghost_c13', FakeBackend()..ghostOn = true),
       skip: goldenSkip('bar_ghost_c13'), tags: const ['golden']);
+  // Sürüm 16 (#199): the black frames note next to Hayalet, at the smallest window (T9).
+  testWidgets('bar at 1280 × 720, ghost mode black frames note', (t) async {
+    final b = FakeBackend()..ghostOn = true;
+    setWindow(t, const Size(1280, 720));
+    await t.pumpWidget(frameApp(b, still: true));
+    await t.pump(const Duration(seconds: 3)); // toasts gone
+    b.sendGhostNote('black_frames');
+    await t.pump();
+    await expectLater(find.byKey(const Key('golden')), matchesGoldenFile(goldenFile('bar_ghost_black_frames')));
+    await drain(t);
+  }, skip: goldenSkip('bar_ghost_black_frames'), tags: const ['golden']);
   testWidgets('bar, full names (1600 px)',
       (t) => shot(t, 'bar_wide', FakeBackend(), size: const Size(1600, 900)),
       skip: goldenSkip('bar_wide'), tags: const ['golden']);
