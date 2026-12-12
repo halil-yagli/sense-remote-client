@@ -219,7 +219,7 @@ void main() {
       ('Yetki yok', FakeCamSource(me: 'blocked', peer: 'blocked')),
       ('Kötü bağlantı', FakeCamSource(me: 'on', peer: 'paused')),
       // Sürüm 16 (#205): own camera held for the link.
-      ('Kötü bağlantı (sen)', FakeCamSource(me: 'paused', peer: 'on')),
+      ('Kötü bağlantı (sen)', FakeCamSource(me: 'on', mePaused: true, peer: 'on')),
       ('Eski sürüm', FakeCamSource(me: 'off', peer: 'off', peerSupported: false)),
       ('Hayalet mod (Host)', FakeCamSource(me: 'on', peer: 'on', peerGhost: true)),
     ];
@@ -266,6 +266,8 @@ void main() {
     ]));
     await settle(tester);
     expect(tester.takeException(), isNull);
+    // Sürüm 16 (#205): only the held own camera has the line.
+    expect(find.byKey(const Key('sense-call-me-paused')), findsOneWidget);
     await expectLater(find.byKey(const Key('golden')), matchesGoldenFile(goldenFile(name)));
     await finish(tester, hubs);
   }, skip: goldenSkip('tile_states'), tags: const ['golden']);

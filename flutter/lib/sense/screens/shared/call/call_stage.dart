@@ -268,7 +268,7 @@ class SenseCallStage extends StatelessWidget {
         ),
         // Sürüm 16 (#205): own camera held for the link: "Sen" is too small for the line, so
         // it stands just above it (not on the call card, which has no room).
-        if (!mini && s.me == SenseCamStatus.paused)
+        if (!mini && s.meHeld)
           Positioned(
             right: inset,
             bottom: inset + self.height + SenseCallStageSize.pausedGap,

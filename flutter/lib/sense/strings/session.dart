@@ -120,8 +120,10 @@ abstract final class SenseSessionStrings {
   /// Bar note: "Yalnız izleyerek başla" is on, so the automatic ghost mode did not start.
   static const String ghostSkippedViewOnly = 'Yalnız izleyerek başladığın için hayalet mod açılmadı';
 
-  /// Sürüm 16 (#199): note of the core code `black_frames`.
-  static const String ghostBlackFrames = 'Hayalet modda görüntü alınamıyor · hayaleti kapatıp açmayı dene';
+  /// Sürüm 16 (#199): note of the core code `black_frames`. Says what is seen and gives no
+  /// advice: the screen may really be dark (black exhibit, screen saver), and turning ghost
+  /// mode off would show the work to the visitors.
+  static const String ghostBlackFrames = 'Hayalet modda görüntü karanlık geliyor';
   static String ghostNote(String code) {
     switch (code) {
       case 'unsupported':

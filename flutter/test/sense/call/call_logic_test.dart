@@ -111,6 +111,24 @@ void main() {
           SenseCallStrings.ghostPeer);
     });
 
+    test('Sürüm 16 (#205): the core\'s held own camera (me: on + me_paused) is read', () {
+      // Exactly as `StateView::to_json` writes it (src/sense/video_call/link.rs).
+      final held = SenseCamState.parse(
+          '{"me":"on","peer":"on","peer_mic":"on","peer_supported":true,"peer_ghost":false,"me_paused":true}');
+      expect(held.me, SenseCamStatus.on);
+      expect(held.mePaused, isTrue);
+      expect(held.meHeld, isTrue);
+      // The preview goes on; the button stays on.
+      expect(senseTileLook(held, own: true).picture, isTrue);
+      expect(senseCamButtonLook(held).on, isTrue);
+      // Field absent = not held; the answer changes when it comes or goes.
+      final free = SenseCamState.parse(
+          '{"me":"on","peer":"on","peer_mic":"on","peer_supported":true,"peer_ghost":false}');
+      expect(free.mePaused, isFalse);
+      expect(free.meHeld, isFalse);
+      expect(free == held, isFalse);
+    });
+
     test('Kamera button: off/on, blocked faded, denied opens settings, old side hidden', () {
       expect(senseCamButtonLook(st('on', 'on')).on, isTrue);
       // Sürüm 16 (#205): held for the link, the camera is still open: the press turns it off.

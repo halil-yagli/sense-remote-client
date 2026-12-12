@@ -34,7 +34,8 @@ class FakeCamSource implements SenseCamSource {
     this.peerMic = 'on',
     this.peerSupported = true,
     this.peerGhost = false,
-    this.cams = const ['Logitech C920', 'Dahili kamera'],
+    this.mePaused = false,
+    this.cams =const ['Logitech C920', 'Dahili kamera'],
     this.startResult = '',
   });
 
@@ -44,6 +45,9 @@ class FakeCamSource implements SenseCamSource {
   String peerMic;
   bool peerSupported;
   bool peerGhost;
+
+  /// Sürüm 16 (#205): `me_paused: true` as the core sends it (only when held).
+  bool mePaused;
   List<String> cams;
   String startResult;
 
@@ -60,6 +64,7 @@ class FakeCamSource implements SenseCamSource {
           'peer_mic': peerMic,
           'peer_supported': peerSupported,
           if (peerGhost) 'peer_ghost': true,
+          if (mePaused) 'me_paused': true,
         })
       : '{"error":"not_ready"}';
 
