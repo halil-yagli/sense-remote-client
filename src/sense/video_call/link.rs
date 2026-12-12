@@ -409,6 +409,9 @@ struct OwnCam {
     /// PR #182 O-1: counts starts and stops; a start whose number changed while the camera
     /// opened was cancelled ("kapat" pressed meanwhile) and does not turn the camera on.
     gen: u64,
+    /// S15: `cam/on` / `cam/off` are written for this side (the Controller). The Host card's
+    /// camera is logged by the `--server` connection (`HostLink`), not twice.
+    log_side: Option<&'static str>,
 }
 
 impl Default for OwnCam {
@@ -421,6 +424,7 @@ impl Default for OwnCam {
             profile: Profile::P1,
             live: Arc::new(AtomicBool::new(false)),
             gen: 0,
+            log_side: None,
         }
     }
 }
@@ -455,6 +459,9 @@ impl OwnCam {
     fn check_lost(&mut self) -> Option<(CamError, Option<CamSender>)> {
         let lost = lock(&self.shared).lost.take()?;
         self.live.store(false, Ordering::SeqCst);
+        if let (Some(side), CamState::On) = (self.log_side, self.state) {
+            crate::sense::diag::kinds::cam_off(side, lost.state().as_str());
+        }
         self.state = lost.state();
         Some((lost, self.sender.take()))
     }
@@ -502,6 +509,9 @@ impl OwnCam {
         // Y-1 / O-1: quiet first, then cancel an opening camera, then hand the sender off.
         self.live.store(false, Ordering::SeqCst);
         self.gen += 1;
+        if let (Some(side), CamState::On) = (self.log_side, self.state) {
+            crate::sense::diag::kinds::cam_off(side, "off");
+        }
         self.state = state;
         let mut s = lock(&self.shared);
         s.preview = None;
@@ -812,7 +822,9 @@ impl HostLink {
             // #193 / G-A3: the call is over, the Host camera goes off with it.
             out.push(HostOut::Cm(SenseCamIpc::Stop));
             out.push(HostOut::Audit(call_end_event(self.calls, secs, video_secs)));
+            let before = self.own;
             self.own = CamState::Off;
+            self.log_own(before);
             self.own_size = (0, 0);
             self.peer = CamState::Off;
             self.drops.flush(now, true);
@@ -890,6 +902,7 @@ impl HostLink {
     /// A message of the Host card. `allowed` = the panel's camera permission now.
     pub fn on_cm(&mut self, m: SenseCamIpc, allowed: bool, now: Instant) -> Vec<HostOut> {
         let mut out = self.on_permission(allowed, now);
+        let before = self.own;
         match m {
             SenseCamIpc::Frame { b64 } => {
                 if !self.in_call() {
@@ -951,7 +964,19 @@ impl HostLink {
             | SenseCamIpc::Profile(_)
             | SenseCamIpc::Ctl { .. } => {}
         }
+        self.log_own(before);
         out
+    }
+
+    /// S15: `cam/on` / `cam/off` of the Host camera (the `--server` writes them; the Host card
+    /// does not, so each change is one line).
+    fn log_own(&self, before: CamState) {
+        if before != CamState::On && self.own == CamState::On {
+            crate::sense::diag::kinds::cam_on("host", profile_num(self.pacer.current()));
+        } else if before == CamState::On && self.own != CamState::On {
+            let why = if self.own == CamState::Off { "off" } else { self.own.as_str() };
+            crate::sense::diag::kinds::cam_off("host", why);
+        }
     }
 
     /// The panel's camera permission now (checked on every CM message and every second).
@@ -964,6 +989,7 @@ impl HostLink {
         if !self.in_call() {
             return out;
         }
+        let before = self.own;
         out.push(HostOut::Cm(SenseCamIpc::Ctl {
             json: cm_perm_json(allowed),
         }));
@@ -977,6 +1003,7 @@ impl HostLink {
             self.own = CamState::Off;
         }
         self.update_video(now);
+        self.log_own(before);
         if self.peer_hello {
             out.push(HostOut::Peer(self.own_state_msg()));
         }
@@ -1019,8 +1046,9 @@ impl HostLink {
             return out;
         }
         let before = self.pacer.current();
+        let floor = self.latency.floor(now);
         let p = self.pacer.update(
-            LinkGrade::from_latency_ms(self.latency.floor(now)),
+            LinkGrade::from_latency_ms(floor),
             self.peer_relay,
             None,
             now,
@@ -1028,6 +1056,7 @@ impl HostLink {
         if p == before {
             return out;
         }
+        crate::sense::diag::kinds::cam_profile("host", profile_num(before), profile_num(p), floor);
         out.push(HostOut::Cm(SenseCamIpc::Profile(profile_num(p))));
         if p == Profile::P3 {
             out.push(HostOut::Peer(ctl_message(&Ctl::Pause {
@@ -1386,6 +1415,8 @@ impl CtrlCall {
     fn new(tx: UiSender, view: bool, host_supported: bool) -> Self {
         let mut peer = PeerView::default();
         peer.supported = host_supported;
+        let mut own = OwnCam::default();
+        own.log_side = Some("controller");
         CtrlCall {
             tx,
             view,
@@ -1394,7 +1425,7 @@ impl CtrlCall {
             call_since: None,
             video: VideoClock::default(),
             mic: true,
-            own: OwnCam::default(),
+            own,
             pending: Arc::new(Mutex::new(None)),
             peer,
             latency: LatencyFloor::default(),
@@ -1600,6 +1631,12 @@ pub fn ctrl_tick(sid: Sid, direct: bool, fps: i32) -> Vec<Message> {
     let floor = c.latency.floor(now);
     let p = c.pacer.update(LinkGrade::from_latency_ms(floor), !direct, None, now);
     if p != before {
+        crate::sense::diag::kinds::cam_profile(
+            "controller",
+            profile_num(before),
+            profile_num(p),
+            floor,
+        );
         c.own.profile = p;
         if let Some(s) = &c.own.sender {
             s.set_profile(p);
@@ -1694,6 +1731,7 @@ pub fn ctrl_cam_start(sid: Sid, device_id: &str) -> String {
         }
         (Some(c), Ok(sender)) if c.call_since.is_some() => {
             c.own.starting = false;
+            crate::sense::diag::kinds::cam_on("controller", profile_num(c.own.profile));
             c.own.state = CamState::On;
             c.own.sender = Some(sender);
             c.update_video(Instant::now());
