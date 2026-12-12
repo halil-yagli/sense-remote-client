@@ -709,6 +709,10 @@ fn run(vs: VideoService) -> ResultType<()> {
         crate::sense::ghost_capture::BlackFallback::new(sense_ghost_on && !c.is_gdi());
     #[cfg(windows)]
     let mut sense_ghost_fallback_due: Option<&'static str> = None;
+    // Sense Remote (Sürüm 16): whether this run captures with GDI now (a black verdict is told
+    // for DXGI only); refreshed once per loop, readable while a frame borrows `c`.
+    #[cfg(windows)]
+    let mut sense_gdi = c.is_gdi();
     // Encoded sizes for the capture summary (texture frames included), ghost mode runs only.
     #[cfg(windows)]
     crate::sense::ghost_capture::want_encoded_bytes(sense_ghost_on);
@@ -892,8 +896,12 @@ fn run(vs: VideoService) -> ResultType<()> {
         }
         let now = time::Instant::now();
         #[cfg(windows)]
+        {
+            sense_gdi = c.is_gdi();
+        }
+        #[cfg(windows)]
         if let Some(v) = sense_ghost_dark.tick(now) {
-            sense_ghost_dark_report(&sp, v, sense_privacy_id, display_idx); // Sense Remote (#199)
+            sense_ghost_dark_report(&sp, v, sense_privacy_id, display_idx, sense_gdi); // Sense Remote (#199)
         }
         #[cfg(windows)]
         sense_ghost_cap.tick(now); // Sense Remote (#199)
@@ -996,7 +1004,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                         sense_ghost_cap.on_sample(black);
                         if sense_ghost_dark.wants_frame() {
                             if let Some(v) = sense_ghost_dark.on_sample(black, now) {
-                                sense_ghost_dark_report(&sp, v, sense_privacy_id, display_idx);
+                                sense_ghost_dark_report(&sp, v, sense_privacy_id, display_idx, sense_gdi);
                             }
                         }
                         if sense_ghost_fallback.on_sample(black, now) {
@@ -1434,8 +1442,9 @@ fn sense_ghost_dark_report(
     verdict: crate::sense::ghost_dark::Verdict,
     privacy_mode_id: i32,
     display_idx: usize,
+    gdi: bool,
 ) {
-    if let Some(msg) = crate::sense::ghost_dark::report(verdict, privacy_mode_id, display_idx) {
+    if let Some(msg) = crate::sense::ghost_dark::report(verdict, privacy_mode_id, display_idx, gdi) {
         sp.send_to(msg, privacy_mode_id);
     }
 }
