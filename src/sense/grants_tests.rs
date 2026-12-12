@@ -292,3 +292,110 @@ fn the_pace_does_not_touch_the_envelope_check() {
     assert!(HIDDEN_WAIT < Duration::from_secs(MAX_LIFETIME_S as u64));
     assert!(HIDDEN_WAIT.as_secs() as i64 <= CLOCK_SKEW_S, "a hidden poll stays within the clock allowance");
 }
+
+// Sürüm 15 (2026-12-10, Sense Slayer): every second poll failed with
+// `hyper::Error(IncompleteMessage)`. The panel's front proxy closes an idle keep-alive connection
+// after 5 s; the poller kept one client (and its connection) between polls 10 s apart and wrote
+// into the closed connection. The servers below act like that proxy on 127.0.0.1.
+
+#[test]
+fn only_a_timeout_is_not_tried_again_at_once() {
+    let incomplete = r#"reqwest::Error { kind: Request, url: "https://panel.invalid/api/sense/grants", source: hyper_util::client::legacy::Error(SendRequest, hyper::Error(IncompleteMessage)) }"#;
+    let timeout = r#"reqwest::Error { kind: Request, url: "https://panel.invalid/api/sense/grants", source: TimedOut }"#;
+    assert!(retry_at_once(incomplete));
+    assert!(retry_at_once("error sending request: connection reset by peer"));
+    assert!(retry_at_once("error trying to connect: dns error"));
+    assert!(!retry_at_once(timeout));
+    assert!(!retry_at_once("operation timed out"));
+}
+
+/// What the test proxy does with the n-th connection.
+#[derive(Clone, Copy)]
+enum Conn {
+    /// Answers 304 (keep-alive), then closes the connection after 200 ms without a request.
+    Answer,
+    /// Reads the request and closes without an answer (the client sees `IncompleteMessage`).
+    Drop,
+}
+
+/// A local server that treats its connections as `plan` says (the last entry repeats). Returns
+/// the grants URL and the number of connections it accepted.
+fn proxy_like_server(
+    plan: Vec<Conn>,
+) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}{GRANTS_PATH}", listener.local_addr().unwrap());
+    let accepted = std::sync::Arc::new(AtomicUsize::new(0));
+    let count = accepted.clone();
+    std::thread::spawn(move || {
+        for (n, stream) in listener.incoming().enumerate() {
+            let Ok(mut stream) = stream else { continue };
+            count.fetch_add(1, Ordering::SeqCst);
+            let conn = plan[n.min(plan.len() - 1)];
+            std::thread::spawn(move || {
+                let read_request = |stream: &mut std::net::TcpStream| -> bool {
+                    let mut seen = Vec::new();
+                    let mut buf = [0u8; 1024];
+                    while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match stream.read(&mut buf) {
+                            Ok(0) | Err(_) => return false,
+                            Ok(n) => seen.extend_from_slice(&buf[..n]),
+                        }
+                    }
+                    true
+                };
+                if !read_request(&mut stream) {
+                    return;
+                }
+                if let Conn::Drop = conn {
+                    let _ = stream.shutdown(std::net::Shutdown::Both);
+                    return;
+                }
+                loop {
+                    let answer = b"HTTP/1.1 304 Not Modified\r\nConnection: keep-alive\r\nETag: \"1-2\"\r\n\r\n";
+                    if stream.write_all(answer).is_err() {
+                        return;
+                    }
+                    // The proxy's idle limit (5 s there, 200 ms here).
+                    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+                    if !read_request(&mut stream) {
+                        let _ = stream.shutdown(std::net::Shutdown::Both);
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    (url, accepted)
+}
+
+fn status_of(response: &str) -> Option<u64> {
+    serde_json::from_str::<Value>(response).ok()?.get("status_code")?.as_u64()
+}
+
+#[test]
+fn every_poll_opens_a_new_connection_so_a_closed_idle_one_is_never_reused() {
+    let (url, accepted) = proxy_like_server(vec![Conn::Answer]);
+    for _ in 0..3 {
+        let response = request(url.clone(), "{}".to_owned()).expect("the panel answers");
+        assert_eq!(status_of(&response), Some(304));
+        // Longer than the idle limit: the connection of the last poll is closed by now and the
+        // next poll does not use it (one accepted connection per poll, counted below).
+        std::thread::sleep(Duration::from_millis(600));
+    }
+    assert_eq!(accepted.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
+
+#[test]
+fn a_connection_closed_without_an_answer_is_tried_again_once_on_a_new_connection() {
+    // 1st: a normal answer (the TLS setting of the URL is then known, so the request code does
+    // not try again by itself); 2nd: closed without an answer; 3rd: the retry.
+    let (url, accepted) = proxy_like_server(vec![Conn::Answer, Conn::Drop, Conn::Answer]);
+    let first = request(url.clone(), "{}".to_owned()).expect("first answer");
+    assert_eq!(status_of(&first), Some(304));
+    let second = request(url, "{}".to_owned()).expect("answered by the retry");
+    assert_eq!(status_of(&second), Some(304));
+    assert_eq!(accepted.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
