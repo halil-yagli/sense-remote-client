@@ -1,0 +1,95 @@
+# Sense Remote: macOS vcpkg önbelleğini ana dalda ısıtır (PR kontrolü "rust check (macos)" için).
+# GitHub önbellekleri dal kapsamlıdır: bir PR yalnız kendi dalının ve ana dalın önbelleğini okur.
+# Bu iş ana dalda yazınca bütün PR'lar vcpkg paketlerini (Apple Silicon ≈7 dk, Intel çapraz
+# ≈20-28 dk) derlemek yerine geri yükler. Yayın derlemesi (sense-build.yml) DEĞİLDİR: paket,
+# imza ve yükleme yok. Önbellek anahtarı sense-pr.yml'deki "Cache installed vcpkg packages"
+# ile aynı olmalıdır.
+name: Sense Remote Mac cache
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - vcpkg.json
+      - res/vcpkg/**
+      - .github/workflows/sense-mac-cache.yml
+  workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: "macOS kosucu etiketi (bos = repo degiskeni SENSE_MACOS_RUNNER ya da macos-26)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sense-mac-cache
+  cancel-in-progress: true
+
+env:
+  VCPKG_BINARY_SOURCES: "clear"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  NASM_MACOS_SHA256: "0d29bcd8a5fc617333f4549c7c1f93d1866a4a0915c40359e0a8585bb1a5aa75"
+
+jobs:
+  vcpkg:
+    name: vcpkg cache (macos)
+    runs-on: ${{ inputs.mac_runner || vars.SENSE_MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      # sense-pr.yml'deki Intel çapraz derleme ayarıyla aynı.
+      - name: Select cross-build settings (Intel runner)
+        shell: bash
+        run: |
+          echo "uname -m: $(uname -m)"
+          if [ "$(uname -m)" = "x86_64" ]; then
+            {
+              echo "VCPKG_DEFAULT_TRIPLET=arm64-osx"
+              echo "VCPKG_DEFAULT_HOST_TRIPLET=x64-osx"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Install build runtime
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: command -v pkg-config &>/dev/null || brew install pkg-config
+
+      # aom derlemesi nasm ister (sense-pr.yml'deki adımın aynısı).
+      - name: Install NASM
+        timeout-minutes: 5
+        run: |
+          wget --tries=6 --waitretry=20 --retry-connrefused https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip
+          echo "${NASM_MACOS_SHA256}  nasm-2.16.03-macosx.zip" | shasum -a 256 -c -
+          unzip nasm-2.16.03-macosx.zip
+          sudo cp nasm-2.16.03/nasm /usr/local/bin/nasm
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: false
+
+      - name: Cache installed vcpkg packages
+        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3
+        with:
+          path: ${{ env.VCPKG_ROOT }}/installed
+          key: sense-vcpkg-macos-${{ runner.arch }}-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**') }}
+          restore-keys: |
+            sense-vcpkg-macos-${{ runner.arch }}-${{ env.VCPKG_COMMIT_ID }}-
+
+      - name: Install vcpkg dependencies
+        timeout-minutes: 40
+        run: |
+          if ! $VCPKG_ROOT/vcpkg install --x-install-root="$VCPKG_ROOT/installed"; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do echo "$_1:"; cat "$_1"; done
+            exit 1
+          fi
