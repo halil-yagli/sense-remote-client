@@ -176,6 +176,10 @@ void main() {
     b.sendGhostNote('denied');
     await tester.pump();
     expect(find.text('Hayalet mod reddedildi'), findsOneWidget);
+    // Sürüm 16 (#199): black frames with ghost mode on.
+    b.sendGhostNote('black_frames');
+    await tester.pump();
+    expect(find.text('Hayalet modda görüntü alınamıyor · hayaleti kapatıp açmayı dene'), findsOneWidget);
     expect(find.byType(Dialog), findsNothing);
     await drain(tester);
     expect(find.byKey(const ValueKey('sense-bar-ghost-note')), findsNothing);

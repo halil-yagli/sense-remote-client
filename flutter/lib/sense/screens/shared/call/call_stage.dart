@@ -48,6 +48,9 @@ abstract final class SenseCallStageSize {
   static const double nameLeftSmall = 5;
   static const double nameBottomSmall = 4;
   static const double labelOpacity = 0.6;
+
+  /// Sürüm 16 (#205): gap between "Sen" and its "görüntün gönderilmiyor" line.
+  static const double pausedGap = 6;
   static const double hotLineOpacity = 0.6;
   static const double shadowOpacity = 0.6;
 
@@ -263,6 +266,24 @@ class SenseCallStage extends StatelessWidget {
             ),
           ),
         ),
+        // Sürüm 16 (#205): own camera held for the link: "Sen" is too small for the line, so
+        // it stands just above it (not on the call card, which has no room).
+        if (!mini && s.me == SenseCamStatus.paused)
+          Positioned(
+            right: inset,
+            bottom: inset + self.height + SenseCallStageSize.pausedGap,
+            child: Container(
+              key: const Key('sense-call-me-paused'),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: SenseColors.bg.withOpacity(SenseCallStageSize.labelOpacity),
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: Text(SenseCallStrings.pausedOwnLine,
+                  maxLines: 1,
+                  style: SenseTextStyles.of(size: SenseFontSize.hintSmall, color: SenseColors.warn)),
+            ),
+          ),
       ]),
     );
   }

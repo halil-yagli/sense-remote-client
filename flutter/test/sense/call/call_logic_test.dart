@@ -99,6 +99,10 @@ void main() {
       expect(senseTileLook(st('busy', 'on'), own: true).title, SenseCallStrings.busy);
       expect(senseTileLook(st('blocked', 'on'), own: true).title, SenseCallStrings.blocked);
       expect(senseTileLook(st('on', 'paused'), own: false).title, SenseCallStrings.paused);
+      expect(senseTileLook(st('on', 'paused'), own: false).line, SenseCallStrings.pausedLine);
+      // Sürüm 16 (#205): own camera held for the link says the picture is not sent.
+      expect(senseTileLook(st('paused', 'on'), own: true).title, SenseCallStrings.paused);
+      expect(senseTileLook(st('paused', 'on'), own: true).line, 'Bağlantı zayıf · görüntün gönderilmiyor');
       expect(senseTileLook(st('on', 'off'), own: false).title, SenseCallStrings.camOff);
       expect(senseTileLook(st('off', 'off', supported: false), own: false).title, SenseCallStrings.old);
       expect(senseTileLook(SenseCamState.parse('{"me":"on","peer":"on","peer_supported":true,"peer_ghost":true}'),
@@ -109,6 +113,9 @@ void main() {
 
     test('Kamera button: off/on, blocked faded, denied opens settings, old side hidden', () {
       expect(senseCamButtonLook(st('on', 'on')).on, isTrue);
+      // Sürüm 16 (#205): held for the link, the camera is still open: the press turns it off.
+      expect(senseCamButtonLook(st('paused', 'on')).on, isTrue);
+      expect(senseCamButtonLook(st('paused', 'on')).status, isNull);
       final blocked = senseCamButtonLook(st('blocked', 'on'));
       expect(blocked.enabled, isFalse);
       expect(blocked.status, SenseCallStrings.stBlocked);
@@ -170,6 +177,19 @@ void main() {
       expect(src.stops, 1);
       expect(hub.running, isFalse);
       expect(hub.showVideo, isFalse);
+      hub.dispose();
+    });
+
+    test('Sürüm 16 (#205): a camera held for the link also goes off with the call', () async {
+      final src = FakeCamSource();
+      final hub = activeHub(src);
+      await settle();
+      await settle();
+      src.me = 'paused';
+      hub.refresh();
+      expect(hub.state.me, SenseCamStatus.paused);
+      await hub.chat.endCall();
+      expect(src.stops, 1);
       hub.dispose();
     });
 

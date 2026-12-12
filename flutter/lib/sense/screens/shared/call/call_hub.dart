@@ -163,7 +163,7 @@ class SenseCallHub extends ChangeNotifier {
     _stateTimer = null;
     _frameTimer = null;
     // #193 / G-A3: the call is over, the camera goes off with it.
-    if (owner && _state.me == SenseCamStatus.on) unawaited(_safeAsync(source.stop));
+    if (owner && senseOwnCamOpen(_state.me)) unawaited(_safeAsync(source.stop));
     _dropImages();
     _wide = false;
     refresh();
@@ -312,7 +312,7 @@ class SenseCallHub extends ChangeNotifier {
       _running = false;
       _stateTimer?.cancel();
       _frameTimer?.cancel();
-      if (owner && _state.me == SenseCamStatus.on) unawaited(_safeAsync(source.stop));
+      if (owner && senseOwnCamOpen(_state.me)) unawaited(_safeAsync(source.stop));
     }
     _disposed = true;
     _dropImages();

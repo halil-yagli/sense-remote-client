@@ -21,6 +21,11 @@ SenseCamStatus senseCamStatusOf(Object? v) => switch (v) {
       _ => SenseCamStatus.off,
     };
 
+/// Sürüm 16 (#205): this side's camera is open — on, or held for the link (`paused`: the
+/// light is on, nothing is sent). The Kamera button reads it as on and the end of the
+/// call closes it.
+bool senseOwnCamOpen(SenseCamStatus me) => me == SenseCamStatus.on || me == SenseCamStatus.paused;
+
 /// One picture size (RGBA, tightly packed).
 typedef SenseFrameSize = ({int w, int h});
 
@@ -148,7 +153,9 @@ SenseTileLook senseTileLook(SenseCamState s, {required bool own}) {
     SenseCamStatus.denied => const SenseTileLook.note(SenseCallStrings.denied, SenseCallStrings.deniedLine),
     SenseCamStatus.busy => const SenseTileLook.note(SenseCallStrings.busy, SenseCallStrings.busyLine),
     SenseCamStatus.blocked => const SenseTileLook.note(SenseCallStrings.blocked, SenseCallStrings.blockedLine),
-    SenseCamStatus.paused => const SenseTileLook.note(SenseCallStrings.paused, SenseCallStrings.pausedLine),
+    // Sürüm 16 (#205): own camera held for the link says that the picture is not sent.
+    SenseCamStatus.paused => SenseTileLook.note(
+        SenseCallStrings.paused, own ? SenseCallStrings.pausedOwnLine : SenseCallStrings.pausedLine),
   };
 }
 
@@ -182,7 +189,7 @@ SenseCamButtonLook senseCamButtonLook(SenseCamState s) {
   }
   return SenseCamButtonLook(
     shown: true,
-    on: s.me == SenseCamStatus.on,
+    on: senseOwnCamOpen(s.me),
     enabled: s.me != SenseCamStatus.blocked,
     opensSettings: s.me == SenseCamStatus.denied,
     status: switch (s.me) {
