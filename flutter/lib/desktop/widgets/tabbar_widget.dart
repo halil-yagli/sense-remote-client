@@ -540,8 +540,13 @@ class _DesktopTabState extends State<DesktopTab>
   Widget build(BuildContext context) {
     return Column(children: [
       Obx(() {
+        // Sense Remote (Sürüm 15, #200/#201): read the observable first. The Sense side windows
+        // (terminal, files, tunnel, camera) pass `showTabBar: false`; the `&&` then never reached
+        // an Rx, GetX threw "improper use of a GetX" and the error box took the whole height,
+        // leaving the page (terminal, file lists) with none.
+        final globalShow = stateGlobal.showTabBar.isTrue;
         if (widget.showTabBar &&
-            stateGlobal.showTabBar.isTrue &&
+            globalShow &&
             !(kUseCompatibleUiMode && isHideSingleItem())) {
           final showBottomDivider = _showTabBarBottomDivider(tabType);
           return SizedBox(
