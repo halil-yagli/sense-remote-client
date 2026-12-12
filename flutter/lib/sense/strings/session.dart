@@ -119,6 +119,9 @@ abstract final class SenseSessionStrings {
 
   /// Bar note: "Yalnız izleyerek başla" is on, so the automatic ghost mode did not start.
   static const String ghostSkippedViewOnly = 'Yalnız izleyerek başladığın için hayalet mod açılmadı';
+
+  /// Sürüm 16 (#199): note of the core code `black_frames`.
+  static const String ghostBlackFrames = 'Hayalet modda görüntü alınamıyor · hayaleti kapatıp açmayı dene';
   static String ghostNote(String code) {
     switch (code) {
       case 'unsupported':
@@ -136,6 +139,10 @@ abstract final class SenseSessionStrings {
       // Sürüm 14 (SB-R #172): the Host has ghost mode on for another connection.
       case 'on_by_other':
         return 'Hayalet mod başka bir bağlantıda açık';
+      // Sürüm 16 (#199, #208): the Host saw plain black frames with ghost mode on
+      // (`sense.ghost-note {code: black_frames}`); ghost mode stays on.
+      case 'black_frames':
+        return ghostBlackFrames;
     }
     return 'Hayalet mod durumu değişti';
   }

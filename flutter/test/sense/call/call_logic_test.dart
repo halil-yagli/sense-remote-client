@@ -99,6 +99,10 @@ void main() {
       expect(senseTileLook(st('busy', 'on'), own: true).title, SenseCallStrings.busy);
       expect(senseTileLook(st('blocked', 'on'), own: true).title, SenseCallStrings.blocked);
       expect(senseTileLook(st('on', 'paused'), own: false).title, SenseCallStrings.paused);
+      expect(senseTileLook(st('on', 'paused'), own: false).line, SenseCallStrings.pausedLine);
+      // Sürüm 16 (#205): own camera held for the link says the picture is not sent.
+      expect(senseTileLook(st('paused', 'on'), own: true).title, SenseCallStrings.paused);
+      expect(senseTileLook(st('paused', 'on'), own: true).line, 'Bağlantı zayıf · görüntün gönderilmiyor');
       expect(senseTileLook(st('on', 'off'), own: false).title, SenseCallStrings.camOff);
       expect(senseTileLook(st('off', 'off', supported: false), own: false).title, SenseCallStrings.old);
       expect(senseTileLook(SenseCamState.parse('{"me":"on","peer":"on","peer_supported":true,"peer_ghost":true}'),

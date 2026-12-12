@@ -148,7 +148,9 @@ SenseTileLook senseTileLook(SenseCamState s, {required bool own}) {
     SenseCamStatus.denied => const SenseTileLook.note(SenseCallStrings.denied, SenseCallStrings.deniedLine),
     SenseCamStatus.busy => const SenseTileLook.note(SenseCallStrings.busy, SenseCallStrings.busyLine),
     SenseCamStatus.blocked => const SenseTileLook.note(SenseCallStrings.blocked, SenseCallStrings.blockedLine),
-    SenseCamStatus.paused => const SenseTileLook.note(SenseCallStrings.paused, SenseCallStrings.pausedLine),
+    // Sürüm 16 (#205): own camera held for the link says that the picture is not sent.
+    SenseCamStatus.paused => SenseTileLook.note(
+        SenseCallStrings.paused, own ? SenseCallStrings.pausedOwnLine : SenseCallStrings.pausedLine),
   };
 }
 
