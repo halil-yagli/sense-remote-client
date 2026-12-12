@@ -411,6 +411,24 @@ pub fn cam_drop(reason: &str, count: u32) {
     super::event("cam", "drop", json!({ "reason": reason, "count": count }));
 }
 
+/// S15 (Mac kamera): this side's camera went on (`side` = `host` | `controller`, `p` = profile
+/// 1–3).
+pub fn cam_on(side: &str, p: u8) {
+    super::event("cam", "on", json!({ "side": side, "p": p }));
+}
+
+/// S15: this side's camera went off; `why` = `off` (turned off, call over) or the camera's
+/// state (`none` | `busy` | `denied` | `blocked`).
+pub fn cam_off(side: &str, why: &str) {
+    super::event("cam", "off", json!({ "side": side, "why": why }));
+}
+
+/// S15: the link moved this side's camera from profile `from` to `to` (3 = held, nothing sent);
+/// `rtt` = the lowest round trip of the last 10 s the decision used.
+pub fn cam_profile(side: &str, from: u8, to: u8, rtt: Option<u32>) {
+    super::event("cam", "profile", json!({ "side": side, "from": from, "to": to, "rtt": rtt }));
+}
+
 /// GUV-Ç · G1 G7 (#190): this install is not configured (`neden` = `no_role` | `no_envelope` …)
 /// and stays closed.
 pub fn sec_unconfigured(neden: &str) {

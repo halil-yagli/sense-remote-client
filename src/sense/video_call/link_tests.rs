@@ -785,3 +785,47 @@ fn screen_queued_probes_do_not_pause_the_host_camera() {
     }
     assert!(paused, "a link slow for the whole window pauses");
 }
+
+// ---- S15: cam/on, cam/off, cam/profile lines ---------------------------------------------------
+
+fn cam_lines() -> Vec<String> {
+    crate::sense::diag::sink::take()
+        .into_iter()
+        .filter(|(c, k)| c == "cam" && matches!(k.as_str(), "on" | "off" | "profile"))
+        .map(|(_, k)| k)
+        .collect()
+}
+
+#[test]
+fn host_camera_changes_are_logged_once() {
+    cam_lines();
+    let t0 = Instant::now();
+    let mut link = v14_host();
+    link.on_call(true, true, false, t0);
+    link.on_cm(SenseCamIpc::Frame { b64: frame_b64() }, true, t0);
+    link.on_cm(SenseCamIpc::Frame { b64: frame_b64() }, true, t0);
+    link.tick(Some(400), t0 + Duration::from_secs(1));
+    link.on_call(false, true, false, t0 + Duration::from_secs(2));
+    assert_eq!(cam_lines(), ["on", "profile", "off"]);
+    // Permission taken while on: one "off" (why = blocked).
+    link.on_call(true, true, false, t0 + Duration::from_secs(3));
+    link.on_cm(SenseCamIpc::Frame { b64: frame_b64() }, true, t0 + Duration::from_secs(3));
+    link.on_permission(false, t0 + Duration::from_secs(4));
+    assert_eq!(cam_lines(), ["on", "off"]);
+}
+
+#[test]
+fn controller_camera_off_is_logged_host_card_is_not() {
+    cam_lines();
+    let mut own = OwnCam::default();
+    own.log_side = Some("controller");
+    own.state = CamState::On;
+    let _ = own.off(CamState::Off);
+    let _ = own.off(CamState::Off);
+    assert_eq!(cam_lines(), ["off"], "once, and only when it was on");
+    // The Host card's camera (no log side): the `--server` logs it instead.
+    let mut card = OwnCam::default();
+    card.state = CamState::On;
+    let _ = card.off(CamState::Off);
+    assert!(cam_lines().is_empty());
+}
