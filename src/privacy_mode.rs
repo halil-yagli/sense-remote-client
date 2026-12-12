@@ -370,9 +370,25 @@ pub fn check_on_conn_id(conn_id: i32) -> Option<ResultType<bool>> {
     )
 }
 
+// Sense Remote (Sürüm 17, panic 2026-12-12): also called from async code (`ipc::Data::Close`
+// turns ghost mode off with a state), where starting a runtime here panicked; there the send
+// runs on a thread of its own (`sense::off_runtime`).
+#[cfg(windows)]
+fn set_privacy_mode_state(
+    conn_id: i32,
+    state: PrivacyModeState,
+    impl_key: String,
+    ms_timeout: u64,
+) -> ResultType<()> {
+    crate::sense::off_runtime::run(move || {
+        set_privacy_mode_state_(conn_id, state, impl_key, ms_timeout)
+    })
+    .unwrap_or_else(|_| Err(anyhow!("set_privacy_mode_state: thread panicked")))
+}
+
 #[cfg(windows)]
 #[tokio::main(flavor = "current_thread")]
-async fn set_privacy_mode_state(
+async fn set_privacy_mode_state_(
     conn_id: i32,
     state: PrivacyModeState,
     impl_key: String,

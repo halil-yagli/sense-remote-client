@@ -886,6 +886,9 @@ pub mod fav_hotkey;
 pub mod tokens;
 // Sense Remote (S9-b): ghost mode status notes instead of dialogs.
 pub mod privacy_note;
+// Sense Remote (Sürüm 17): a function with its own tokio runtime, callable from async code too.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod off_runtime;
 // Sense Remote (#199): ghost mode black-frame diagnosis (measures and tells, never turns off).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod ghost_dark;
