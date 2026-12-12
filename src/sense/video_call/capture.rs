@@ -504,6 +504,8 @@ pub fn permission() -> Permission {
 /// What the capture thread hands the sink.
 pub enum CaptureEvent {
     Frame(RgbaFrame),
+    /// S15: P3 (held by the link): for the local preview only, never encoded or sent.
+    PreviewOnly(RgbaFrame),
     /// The camera stopped delivering (unplugged, taken over); the thread ends after this.
     Lost(CamError),
 }
@@ -518,6 +520,15 @@ pub const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long an opened camera may take to deliver its first frame.
 pub const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(8);
 const POLL: Duration = Duration::from_millis(200);
+/// Sense Remote (S15, Mac kamera): an open camera that sends no frame for this long counts as
+/// lost. macOS gave a running capture session without frames (light on, no picture) and the
+/// loop waited for ever; now the side sees the camera's error and can open it again.
+pub const STALL_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Pure: whether a camera whose last frame came at `last` is stalled at `now`.
+pub fn stalled(last: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(last) >= STALL_TIMEOUT
+}
 
 /// A running camera. Stops when dropped.
 pub struct Capture {
@@ -580,6 +591,7 @@ impl Capture {
                     }
                 };
                 let mut pending = Some(first);
+                let mut last_raw = Instant::now();
                 let mut pacer = FramePacer::new();
                 let mut scaled: Vec<u8> = Vec::new();
                 while !stop2.load(Ordering::Relaxed) {
@@ -587,26 +599,45 @@ impl Capture {
                         Some(raw) => Ok(Some(raw)),
                         None => source.next(POLL),
                     };
+                    // Sense Remote (S15): a camera that stopped sending is lost.
+                    let next = match next {
+                        Ok(None) if stalled(last_raw, Instant::now()) => {
+                            Err(CamError::Open("no frame".to_owned()))
+                        }
+                        Ok(Some(raw)) => {
+                            last_raw = Instant::now();
+                            Ok(Some(raw))
+                        }
+                        other => other,
+                    };
                     match next {
                         Ok(Some(raw)) => {
                             let p = Profile::from_u8(profile2.load(Ordering::Relaxed));
-                            let Some((dw, dh)) = p.size() else {
-                                continue; // P3: camera stays open, nothing is sent
+                            // P3: nothing is sent, but the person still sees themselves (S15:
+                            // the preview goes on at P2's size and rate, locally only).
+                            let (shown, (dw, dh)) = match p.size() {
+                                Some(size) => (p, size),
+                                None => (Profile::P2, Profile::P2.size().unwrap_or((320, 180))),
                             };
                             let at = Instant::now();
-                            if !pacer.accept(at, p.fps()) {
+                            if !pacer.accept(at, shown.fps()) {
                                 continue;
                             }
                             if scale_to_rgba(
                                 &raw.data, raw.width, raw.height, raw.stride, raw.order, dw, dh,
                                 &mut scaled,
                             ) {
-                                sink(CaptureEvent::Frame(RgbaFrame {
+                                let frame = RgbaFrame {
                                     width: dw,
                                     height: dh,
                                     data: std::mem::take(&mut scaled),
                                     captured_at: at,
-                                }));
+                                };
+                                sink(if p == Profile::P3 {
+                                    CaptureEvent::PreviewOnly(frame)
+                                } else {
+                                    CaptureEvent::Frame(frame)
+                                });
                             }
                         }
                         Ok(None) => {}

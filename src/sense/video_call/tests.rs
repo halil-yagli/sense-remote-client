@@ -632,3 +632,45 @@ fn sender_reports_a_lost_camera() {
     assert_eq!(s.lost, vec![CamError::None], "unplugged");
     assert!(!s.encoded.is_empty());
 }
+
+// ---- S15, Mac kamera: a camera that stops sending is lost ------------------------------------
+
+#[test]
+fn stalled_after_stall_timeout() {
+    let t = Instant::now();
+    assert!(!super::capture::stalled(t, t));
+    assert!(!super::capture::stalled(t, t + Duration::from_millis(4900)));
+    assert!(super::capture::stalled(t, t + super::capture::STALL_TIMEOUT));
+    // A clock that goes back never counts as stalled.
+    assert!(!super::capture::stalled(t + Duration::from_secs(9), t));
+}
+
+#[test]
+fn latency_floor_is_the_lowest_of_ten_seconds() {
+    use super::pace::LatencyFloor;
+    let t = Instant::now();
+    let mut f = LatencyFloor::default();
+    assert_eq!(f.floor(t), None);
+    f.push(132, t);
+    f.push(719, t + Duration::from_secs(2));
+    f.push(450, t + Duration::from_secs(4));
+    assert_eq!(f.floor(t + Duration::from_secs(4)), Some(132));
+    // 132 leaves the window after 10 s.
+    assert_eq!(f.floor(t + Duration::from_secs(11)), Some(450));
+    assert_eq!(f.floor(t + Duration::from_secs(30)), None);
+}
+
+/// S15 (Mac kamera): P3 sends nothing but the person still sees themselves.
+#[test]
+fn p3_keeps_the_local_preview_and_sends_nothing() {
+    let (sender, seen) = start_fake(None, CamError::None, Profile::P3);
+    let sender = sender.expect("fake camera opens");
+    std::thread::sleep(Duration::from_millis(800));
+    {
+        let s = seen.lock().unwrap();
+        assert!(s.previews.len() >= 3, "previews {}", s.previews.len());
+        assert!(s.previews.iter().all(|p| *p == (320, 180)), "preview at P2's size");
+        assert!(s.encoded.is_empty(), "nothing encoded, nothing sent");
+    }
+    sender.stop();
+}
