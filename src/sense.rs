@@ -857,6 +857,10 @@ pub mod mac_apply;
 // Sense Remote (S11 M4, M17): pure parts of these two are tested on every platform.
 #[allow(dead_code)]
 pub mod mac_perm;
+// Sense Remote (S15): which audio source a macOS process may open (no screen recording prompt
+// on a Controller's call); pure, tested on every platform.
+#[allow(dead_code)]
+pub mod mac_audio;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub mod mac_service_log;
 #[cfg(target_os = "macos")]
@@ -882,6 +886,12 @@ pub mod fav_hotkey;
 pub mod tokens;
 // Sense Remote (S9-b): ghost mode status notes instead of dialogs.
 pub mod privacy_note;
+// Sense Remote (#199): ghost mode black-frame diagnosis (measures and tells, never turns off).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod ghost_dark;
+// Sense Remote (#199, Sürüm 16): ghost mode capture fix (GDI under the curtain, safety net).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod ghost_capture;
 // Sense Remote (Sürüm 4, plan 2026-11-23 §2.6, D3-0): modules behind the new bridge functions.
 // Skeletons for now (valid empty JSON / `unsupported`); D3a–D3e fill them. Only the Flutter
 // bridge calls them, so elsewhere they are used by their tests alone.

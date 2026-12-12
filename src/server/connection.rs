@@ -6868,6 +6868,10 @@ impl Connection {
         match misc.union.as_ref() {
             Some(misc::Union::ChatMessage(_)) => true,
             Some(misc::Union::Option(option)) => Self::is_terminal_scoped_option(option),
+            // Sense Remote (S15, terminal girdi): the admin terminal ticket travels on the
+            // terminal connection itself. Only this one id passes the scope; the ticket check
+            // and the permission checks stay in `sense::peer_msg::on_host`.
+            Some(misc::Union::PluginRequest(p)) => p.id == crate::sense::peer_msg::TERM_ADMIN,
             _ => false,
         }
     }
@@ -8457,6 +8461,48 @@ mod test {
             assert_eq!(
                 Connection::authorized_message_scope_violation(conn_type, &msg),
                 expected
+            );
+        }
+    }
+
+    // Sense Remote (S15, terminal girdi): `sense.term-admin` reaches the Host on a terminal
+    // connection; no other plugin request does, and other session types are unchanged.
+    #[test]
+    fn terminal_scope_lets_only_the_term_admin_ticket_through() {
+        fn plugin(id: &str) -> Message {
+            misc_msg(|misc| {
+                let mut p = PluginRequest::new();
+                p.id = id.to_owned();
+                p.content = br#"{"ticket":"aaa.bbb.ccc"}"#.to_vec().into();
+                misc.set_plugin_request(p);
+            })
+        }
+        let term_admin = crate::sense::peer_msg::TERM_ADMIN;
+        assert_eq!(
+            Connection::authorized_message_scope_violation(AuthConnType::Terminal, &plugin(term_admin)),
+            None
+        );
+        for other in [
+            crate::sense::peer_msg::TERM_ADMIN_RESULT,
+            crate::sense::peer_msg::CM_CAPTURE,
+            "sense.term-admin2",
+            "sense.term",
+            "",
+        ] {
+            assert!(
+                Connection::authorized_message_scope_violation(AuthConnType::Terminal, &plugin(other))
+                    .is_some(),
+                "{other}"
+            );
+        }
+        for conn_type in [
+            AuthConnType::FileTransfer,
+            AuthConnType::PortForward,
+            AuthConnType::ViewCamera,
+        ] {
+            assert!(
+                Connection::authorized_message_scope_violation(conn_type, &plugin(term_admin))
+                    .is_some()
             );
         }
     }

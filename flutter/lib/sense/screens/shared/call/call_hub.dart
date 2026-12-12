@@ -13,9 +13,33 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 
+import '../../../diag_log.dart' show senseUiEvent;
 import '../chat/chat_controller.dart';
 import 'data/cam_source.dart';
 import 'data/cam_state.dart';
+
+/// Turns one tightly packed RGBA picture into an image. Throws (or fails the future) when the
+/// engine cannot make it.
+typedef SenseRgbaDecoder = Future<ui.Image> Function(Uint8List rgba, int width, int height);
+
+/// The default [SenseRgbaDecoder]. Unlike `ui.decodeImageFromPixels` (whose callback never runs
+/// when decoding fails), a failure here reaches the caller.
+Future<ui.Image> senseDecodeRgba(Uint8List rgba, int width, int height) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(rgba);
+  ui.ImageDescriptor? descriptor;
+  ui.Codec? codec;
+  try {
+    descriptor = ui.ImageDescriptor.raw(buffer,
+        width: width, height: height, pixelFormat: ui.PixelFormat.rgba8888);
+    codec = await descriptor.instantiateCodec();
+    final frame = await codec.getNextFrame();
+    return frame.image;
+  } finally {
+    codec?.dispose();
+    descriptor?.dispose();
+    buffer.dispose();
+  }
+}
 
 /// Hubs alive now, by connection key (Controller: session id; Host: `cm-<conn id>`).
 /// One hub owns a connection's camera: a second window of the same session does not
@@ -54,7 +78,8 @@ class SenseCallHub extends ChangeNotifier {
     this.stateEvery = const Duration(milliseconds: 250),
     this.frameEvery = const Duration(milliseconds: 66),
     this.pictures = true,
-  }) {
+    @visibleForTesting SenseRgbaDecoder? decode,
+  }) : _decode = decode ?? senseDecodeRgba {
     owner = SenseCallRegistry._claim(key, this);
     chat.addListener(_onChat);
     _onChat();
@@ -72,6 +97,12 @@ class SenseCallHub extends ChangeNotifier {
 
   /// Reads pictures (tests and goldens turn it off).
   final bool pictures;
+
+  final SenseRgbaDecoder _decode;
+
+  /// A failed decoding was written to the event record (once per hub: a broken stream would
+  /// otherwise write fifteen lines a second).
+  bool _decodeErrorLogged = false;
 
   /// This hub draws the pictures (the first one of the connection).
   late final bool owner;
@@ -139,12 +170,13 @@ class SenseCallHub extends ChangeNotifier {
 
   void _begin() {
     _running = true;
+    _decoding = false;
     _wide = false;
     _micOn = true;
     refresh();
     if (!owner) return;
     _stateTimer = Timer.periodic(stateEvery, (_) => refresh());
-    if (pictures) _frameTimer = Timer.periodic(frameEvery, (_) => _readPictures());
+    if (pictures) _frameTimer = Timer.periodic(frameEvery, (_) => unawaited(_readPictures()));
     unawaited(_firstCamera());
   }
 
@@ -190,7 +222,14 @@ class SenseCallHub extends ChangeNotifier {
 
   // ---- pictures ----
 
-  void _readPictures() {
+  /// One round of [frameEvery] now (tests).
+  @visibleForTesting
+  Future<void> readPicturesNow() => _readPictures();
+
+  /// Sürüm 15 (inceleme 2026-12-10, Bulgu 2): `_decoding` is cleared whatever happens. Before,
+  /// `ui.decodeImageFromPixels` never called back on a failure, so one failed picture left
+  /// `_decoding` set and no picture of either side was drawn again in this window.
+  Future<void> _readPictures() async {
     if (_decoding || !_running || _disposed) return;
     final wants = <(bool, Uint8List, SenseFrameSize?)>[];
     if (_state.peer == SenseCamStatus.on && !_state.peerGhost) {
@@ -201,22 +240,34 @@ class SenseCallHub extends ChangeNotifier {
     }
     if (wants.isEmpty) return;
     _decoding = true;
-    var left = 0;
-    for (final (me, bytes, known) in wants) {
-      final size = senseRgbaSize(bytes.length, known);
-      if (size == null) continue;
-      left++;
-      ui.decodeImageFromPixels(bytes, size.w, size.h, ui.PixelFormat.rgba8888, (img) {
-        if (_disposed || !_running) {
-          img.dispose();
-        } else {
-          _replace(me: me, image: img);
-          _changed();
-        }
-        if (--left == 0) _decoding = false;
-      });
+    try {
+      await Future.wait([
+        for (final (me, bytes, known) in wants)
+          if (senseRgbaSize(bytes.length, known) case final size?) _decodeOne(me, bytes, size),
+      ]);
+    } finally {
+      _decoding = false;
     }
-    if (left == 0) _decoding = false;
+  }
+
+  Future<void> _decodeOne(bool me, Uint8List bytes, SenseFrameSize size) async {
+    final ui.Image img;
+    try {
+      img = await _decode(bytes, size.w, size.h);
+    } catch (e) {
+      // The picture is skipped; the next one is tried again. Never the picture itself.
+      if (!_decodeErrorLogged) {
+        _decodeErrorLogged = true;
+        senseUiEvent('call_picture_error', {'who': me ? 'me' : 'peer', 'hata': '$e'});
+      }
+      return;
+    }
+    if (_disposed || !_running) {
+      img.dispose();
+      return;
+    }
+    _replace(me: me, image: img);
+    _changed();
   }
 
   void _replace({required bool me, required ui.Image? image}) {
