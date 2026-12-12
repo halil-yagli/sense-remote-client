@@ -376,19 +376,20 @@ fn status_of(response: &str) -> Option<u64> {
 }
 
 #[test]
-fn a_poll_after_the_proxy_closed_the_idle_connection_still_gets_its_answer() {
+fn every_poll_opens_a_new_connection_so_a_closed_idle_one_is_never_reused() {
     let (url, accepted) = proxy_like_server(vec![Conn::Answer]);
     for _ in 0..3 {
         let response = request(url.clone(), "{}".to_owned()).expect("the panel answers");
         assert_eq!(status_of(&response), Some(304));
-        // Longer than the idle limit: the connection of the last poll is closed by now.
+        // Longer than the idle limit: the connection of the last poll is closed by now and the
+        // next poll does not use it (one accepted connection per poll, counted below).
         std::thread::sleep(Duration::from_millis(600));
     }
     assert_eq!(accepted.load(std::sync::atomic::Ordering::SeqCst), 3);
 }
 
 #[test]
-fn a_connection_closed_without_an_answer_is_tried_again_at_once() {
+fn a_connection_closed_without_an_answer_is_tried_again_once_on_a_new_connection() {
     // 1st: a normal answer (the TLS setting of the URL is then known, so the request code does
     // not try again by itself); 2nd: closed without an answer; 3rd: the retry.
     let (url, accepted) = proxy_like_server(vec![Conn::Answer, Conn::Drop, Conn::Answer]);
