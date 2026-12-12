@@ -21,6 +21,11 @@ SenseCamStatus senseCamStatusOf(Object? v) => switch (v) {
       _ => SenseCamStatus.off,
     };
 
+/// Sürüm 16 (#205): this side's camera is open — on, or held for the link (`paused`: the
+/// light is on, nothing is sent). The Kamera button reads it as on and the end of the
+/// call closes it.
+bool senseOwnCamOpen(SenseCamStatus me) => me == SenseCamStatus.on || me == SenseCamStatus.paused;
+
 /// One picture size (RGBA, tightly packed).
 typedef SenseFrameSize = ({int w, int h});
 
@@ -184,7 +189,7 @@ SenseCamButtonLook senseCamButtonLook(SenseCamState s) {
   }
   return SenseCamButtonLook(
     shown: true,
-    on: s.me == SenseCamStatus.on,
+    on: senseOwnCamOpen(s.me),
     enabled: s.me != SenseCamStatus.blocked,
     opensSettings: s.me == SenseCamStatus.denied,
     status: switch (s.me) {
