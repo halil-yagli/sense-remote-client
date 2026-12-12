@@ -132,6 +132,13 @@ impl Probe {
     }
 }
 
+/// Whether a black verdict is told (record + note to the Controller). Only a DXGI capture can be
+/// masked by the curtain; on GDI plain black is the real screen (a dark exhibit, a screen saver),
+/// so nothing is told there. The `capture_summary` record is written either way.
+pub fn black_notice_due(gdi: bool) -> bool {
+    !gdi
+}
+
 /// Whether a black verdict for the ghost mode of `conn_id` is still to be reported: once per
 /// ghost mode owner, however many capture runs (screen switch, refresh) and screens follow.
 pub fn first_report(last_reported: &mut Option<i32>, conn_id: i32) -> bool {
@@ -458,7 +465,12 @@ mod win {
 
     /// Logs the verdict; a black one is also recorded and told to the ghost mode owner, once.
     /// Returns the note to send to `conn_id`, if any (the caller holds the service).
-    pub fn report(verdict: Verdict, conn_id: i32, display_idx: usize) -> Option<base::message_proto::Message> {
+    pub fn report(
+        verdict: Verdict,
+        conn_id: i32,
+        display_idx: usize,
+        gdi: bool,
+    ) -> Option<base::message_proto::Message> {
         let masked = scrap::dxgi::protected_content_masked_seen();
         match verdict {
             Verdict::Fine { frames } => {
@@ -467,6 +479,11 @@ mod win {
             }
             Verdict::NotSampled => {
                 log::info!("Sense ghost probe: display {display_idx}, texture frames, not sampled (masked {masked})");
+                None
+            }
+            Verdict::Black { frames } if !black_notice_due(gdi) => {
+                // Sense Remote (Sürüm 16): GDI shows the real screen; no record, no note.
+                log::info!("Sense ghost probe: display {display_idx}, {frames} plain black frame(s) on gdi, not told");
                 None
             }
             Verdict::Black { frames } => {
@@ -510,6 +527,12 @@ mod tests {
             }
         }
         v
+    }
+
+    #[test]
+    fn black_is_told_on_dxgi_only() {
+        assert!(black_notice_due(false));
+        assert!(!black_notice_due(true));
     }
 
     #[test]
