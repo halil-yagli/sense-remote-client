@@ -598,9 +598,22 @@ jobs:
         shell: bash
         run: bash .github/scripts/sense-apply-hbb-patches.sh
 
+      # Sense Remote: brew llvm kullanilmaz. Homebrew Intel (x86_64) icin bottle uretmiyor; llvm ve
+      # bagimliliklari kaynaktan derleniyordu (11 Aralik: 4+ saat) ve python@3.15 "brew link"
+      # cakismasi (idle3.15) adimi dusurdu. bindgen'in istedigi libclang Xcode'dan alinir (Intel ve
+      # Apple Silicon ayni yol; PR isindeki #211 ile ayni yontem). Homebrew yalniz pkg-config
+      # yoksa cagrilir; otomatik guncelleme ve bagimli yukseltme kapali.
       - name: Install build runtime
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
         run: |
-          brew install llvm
+          LIBCLANG_DIR="$(dirname "$(xcrun -f clang)")/../lib"
+          test -f "$LIBCLANG_DIR/libclang.dylib" || { echo "::error::Xcode libclang bulunamadi: $LIBCLANG_DIR"; exit 1; }
+          echo "LIBCLANG_PATH=$(cd "$LIBCLANG_DIR" && pwd)" >> "$GITHUB_ENV"
+          echo "uname -m: $(uname -m), clang: $(xcrun clang --version | head -1)"
           command -v pkg-config &>/dev/null || brew install pkg-config
 
       - name: Install NASM
@@ -633,9 +646,22 @@ jobs:
       - name: Patch RustDesk sources for Flutter 3.44 (arm64)
         if: ${{ matrix.job.arch == 'aarch64' }}
         shell: bash
+        # Betik GNU tarzi "sed -i" (son eksiz) kullanir. brew gnu-sed yerine (Intel'de kaynaktan
+        # derlenir) sistem sed'ine "-i ''" ekleyen kucuk bir sarmalayici yola konur. Betik sonucu
+        # kendisi dogrular (is_complete_patch_state); tutmazsa adim duser.
         run: |
-          brew install gnu-sed
-          export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
+          SHIM_DIR="$RUNNER_TEMP/sense-sed"
+          mkdir -p "$SHIM_DIR"
+          cat > "$SHIM_DIR/sed" <<'SHIM'
+          #!/bin/bash
+          args=()
+          for a in "$@"; do
+            if [ "$a" = "-i" ]; then args+=(-i ''); else args+=("$a"); fi
+          done
+          exec /usr/bin/sed "${args[@]}"
+          SHIM
+          chmod +x "$SHIM_DIR/sed"
+          export PATH="$SHIM_DIR:$PATH"
           bash .github/patches/apply_flutter_3.44_source_patches.sh
 
       - name: Install Rust toolchain

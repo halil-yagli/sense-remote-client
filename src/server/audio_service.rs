@@ -380,11 +380,15 @@ mod cpal_impl {
     #[cfg(feature = "screencapturekit")]
     fn get_device() -> ResultType<(Device, SupportedStreamConfig)> {
         let audio_input = super::get_audio_input();
-        if !audio_input.is_empty() {
+        // Sense Remote (S15, mac-kayit-izni-dongu): only the `--server` takes the system sound
+        // through ScreenCaptureKit; a Controller's call never asks for screen recording.
+        if crate::sense::mac_audio::source(
+            &audio_input,
+            crate::is_server(),
+            is_screen_capture_kit_available(),
+        ) != crate::sense::mac_audio::MacAudioSource::SystemDefault
+        {
             return get_audio_input(&audio_input);
-        }
-        if !is_screen_capture_kit_available() {
-            return get_audio_input("");
         }
         let device = HOST_SCREEN_CAPTURE_KIT
             .as_ref()?
@@ -436,8 +440,15 @@ mod cpal_impl {
 
     fn get_audio_input(audio_input: &str) -> ResultType<(Device, SupportedStreamConfig)> {
         let mut device = None;
+        // Sense Remote (S15, mac-kayit-izni-dongu): ScreenCaptureKit devices are listed only for
+        // a `Display <id>` name in the `--server`; listing them asks for screen recording.
         #[cfg(feature = "screencapturekit")]
-        if !audio_input.is_empty() && is_screen_capture_kit_available() {
+        if crate::sense::mac_audio::source(
+            audio_input,
+            crate::is_server(),
+            is_screen_capture_kit_available(),
+        ) == crate::sense::mac_audio::MacAudioSource::SystemNamed
+        {
             for d in HOST_SCREEN_CAPTURE_KIT
                 .as_ref()?
                 .devices()

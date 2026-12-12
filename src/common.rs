@@ -1979,8 +1979,8 @@ async fn get_http_response_async(
     danger_accept_invalid_cert: Option<bool>,
     original_danger_accept_invalid_cert: Option<bool>,
 ) -> ResultType<reqwest::Response> {
-    // Sense Remote (Sürüm 14, B4): the shared client of this thread when it asked for one (the
-    // grants poller, like the heartbeat); every other thread builds one per request, as upstream.
+    // Sense Remote (Sürüm 14, #191): the shared client of this thread when it asked for one (the
+    // heartbeat loop); every other thread builds one per request, as upstream.
     let http_client = sense_http_client(
         tls_type.unwrap_or(TlsType::Rustls),
         danger_accept_invalid_cert.unwrap_or(false),
@@ -2139,9 +2139,8 @@ pub async fn http_request_sync(
     http_request_async(url, method, body, header).await
 }
 
-/// Sense Remote (Sürüm 14, B4): `http_request_sync` without its own runtime, so a thread with one
-/// long-lived runtime and `sense_share_http_clients_on_this_thread` (the grants poller) keeps its
-/// connection between requests.
+/// Sense Remote (Sürüm 14, B4): `http_request_sync` without its own runtime, for a caller that
+/// already runs one.
 pub async fn http_request_async(
     url: String,
     method: String,

@@ -27,7 +27,7 @@ use super::{
     capture::{list_cameras, permission, CamError, Permission},
     decode::{CamDecoder, Decoded, Picture},
     encode::EncodedCam,
-    pace::{LinkGrade, Pacer, Profile},
+    pace::{LatencyFloor, LinkGrade, Pacer, Profile},
     wire::{self, CamState, Ctl},
     CamSender, RgbaFrame, SenderEvent, SenderSink,
 };
@@ -39,7 +39,7 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, OnceLock,
+        Arc, Condvar, Mutex, OnceLock,
     },
     time::{Duration, Instant},
 };
@@ -176,6 +176,8 @@ pub fn start_profile(relay: bool) -> Profile {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateView {
     pub me: &'static str,
+    /// S15: this side's camera is held by the link (previewed, not sent).
+    pub me_paused: bool,
     pub peer: &'static str,
     pub peer_mic: bool,
     pub peer_supported: bool,
@@ -193,6 +195,9 @@ impl StateView {
             "peer_supported": self.peer_supported,
             "peer_ghost": self.peer_ghost,
         });
+        if self.me_paused {
+            v["me_paused"] = json!(true);
+        }
         if self.me_size.0 > 0 && self.me_size.1 > 0 {
             v["me_w"] = json!(self.me_size.0);
             v["me_h"] = json!(self.me_size.1);
@@ -454,6 +459,26 @@ impl OwnCam {
         Some((lost, self.sender.take()))
     }
 
+    /// The word of `me` in the state answer. A camera held by the link (P3) stays `on`: its
+    /// preview goes on locally (S15, Mac kamera); `me_paused` says nothing is sent.
+    fn word(&self) -> &'static str {
+        self.state.as_str()
+    }
+
+    /// S15: the link holds this camera (P3): previewed here, not sent.
+    fn paused(&self) -> bool {
+        self.state == CamState::On && self.profile == Profile::P3
+    }
+
+    /// S15 (Mac kamera): a camera that opens again, or a new call, never starts held by the
+    /// link of before: P3 was sticky (the pacer moves only while the camera is on). P2 is
+    /// what an unmeasured link gets; the pacer goes on from there.
+    fn reset_profile(&mut self) {
+        if self.profile == Profile::P3 {
+            self.profile = Profile::P2;
+        }
+    }
+
     fn size(&self) -> (u32, u32) {
         if self.state == CamState::On {
             lock(&self.shared).size
@@ -491,12 +516,70 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Sense Remote (S15, Mac kamera): cameras of this process still closing. A camera opens only
+/// after they closed: "Kamerayı kapat" hands the old camera to a stop thread, and a quick
+/// "Kamerayı aç" opened a second capture session on the same device while the first one was
+/// still stopping (macOS: light on, no picture). PR #182 D-3 waited only for a switch.
+pub(crate) struct StopGate {
+    closing: Mutex<u32>,
+    cv: Condvar,
+}
+
+/// Leaves the gate when dropped (also when the stop thread could not start).
+pub(crate) struct StopGuard<'a>(&'a StopGate);
+
+impl Drop for StopGuard<'_> {
+    fn drop(&mut self) {
+        let mut n = lock(&self.0.closing);
+        *n = n.saturating_sub(1);
+        self.0.cv.notify_all();
+    }
+}
+
+impl StopGate {
+    pub(crate) const fn new() -> Self {
+        StopGate {
+            closing: Mutex::new(0),
+            cv: Condvar::new(),
+        }
+    }
+
+    pub(crate) fn enter(&self) -> StopGuard<'_> {
+        *lock(&self.closing) += 1;
+        StopGuard(self)
+    }
+
+    /// Waits until no camera is closing; false when `timeout` passed first.
+    pub(crate) fn wait(&self, timeout: Duration) -> bool {
+        let n = lock(&self.closing);
+        match self.cv.wait_timeout_while(n, timeout, |n| *n > 0) {
+            Ok((_, r)) => !r.timed_out(),
+            Err(_) => false,
+        }
+    }
+}
+
+static CLOSING: StopGate = StopGate::new();
+/// A start waits at most this for closing cameras (their stop gives up after `STOP_TIMEOUT`).
+const CLOSING_WAIT: Duration = Duration::from_secs(3);
+
+/// Before a camera opens: the cameras still closing in this process are closed.
+fn wait_closing(side: &str) {
+    if !CLOSING.wait(CLOSING_WAIT) {
+        log::info!("sense camera ({}): old camera still closing, opening anyway", side);
+    }
+}
+
 /// Stopping waits for the camera thread (at most 2 s): never on the caller's thread.
 fn stop_later(sender: Option<CamSender>) {
     if let Some(s) = sender {
+        let guard = CLOSING.enter();
         let _ = std::thread::Builder::new()
             .name("sense-camera-stop".to_owned())
-            .spawn(move || s.stop());
+            .spawn(move || {
+                s.stop();
+                drop(guard);
+            });
     }
 }
 
@@ -625,6 +708,8 @@ pub struct HostLink {
     allowed: bool,
     ghost: bool,
     pacer: Pacer,
+    /// S15: the camera's grade follows the lowest round trip of the last 10 s.
+    latency: LatencyFloor,
     drops: Drops,
 }
 
@@ -644,6 +729,7 @@ impl Default for HostLink {
             allowed: false,
             ghost: false,
             pacer: Pacer::new(Profile::P1),
+            latency: LatencyFloor::default(),
             drops: Drops::default(),
         }
     }
@@ -833,6 +919,13 @@ impl HostLink {
                     self.own_stopped = true;
                     self.own_size = (0, 0);
                 } else {
+                    // S15: the Host camera opened again: not held by the link of before (the
+                    // card opened it at P2 at worst, `cm_cam_start`).
+                    if cam == CamState::On && self.own != CamState::On
+                        && self.pacer.current() == Profile::P3
+                    {
+                        self.pacer = Pacer::new(Profile::P2);
+                    }
                     self.own = cam;
                     self.own_size = (w, h);
                 }
@@ -918,13 +1011,16 @@ impl HostLink {
     /// connection, relay from the Controller's hello); P3 pauses it and tells the Controller.
     pub fn tick(&mut self, latency_ms: Option<u32>, now: Instant) -> Vec<HostOut> {
         self.drops.flush(now, false);
+        if let Some(ms) = latency_ms {
+            self.latency.push(ms, now);
+        }
         let mut out = Vec::new();
         if !self.in_call() || self.own != CamState::On {
             return out;
         }
         let before = self.pacer.current();
         let p = self.pacer.update(
-            LinkGrade::from_latency_ms(latency_ms),
+            LinkGrade::from_latency_ms(self.latency.floor(now)),
             self.peer_relay,
             None,
             now,
@@ -984,7 +1080,7 @@ impl CmCall {
         if !self.allowed && self.own.state != CamState::On {
             CamState::Blocked.as_str()
         } else {
-            self.own.state.as_str()
+            self.own.word()
         }
     }
 }
@@ -1008,6 +1104,7 @@ pub fn cm_call(conn_id: i32, active: bool) {
         let c = calls.entry(conn_id).or_default();
         c.call = active;
         if active {
+            c.own.reset_profile();
             None
         } else {
             c.peer.end_call();
@@ -1111,6 +1208,8 @@ pub fn cm_cam_start(conn_id: i32, device_id: &str) -> String {
         if c.own.starting {
             return "busy".to_owned();
         }
+        // S15: the Host camera opens again at P2 at worst (`HostLink` resets its pacer too).
+        c.own.reset_profile();
         let (gen, live, shared, old) = c.own.begin();
         (gen, live, shared, c.own.profile, old)
     };
@@ -1119,6 +1218,7 @@ pub fn cm_cam_start(conn_id: i32, device_id: &str) -> String {
     if let Some(s) = old {
         s.stop();
     }
+    wait_closing("host card");
     let sink = make_sink(
         shared,
         live.clone(),
@@ -1230,6 +1330,7 @@ pub fn cm_state_json(conn_id: i32) -> String {
         let stop = c.own.check_lost().and_then(|(_, s)| s);
         let view = StateView {
             me: c.me_word(),
+            me_paused: c.own.paused(),
             peer: c.peer.word(),
             peer_mic: c.peer.mic,
             peer_supported: c.peer.supported,
@@ -1276,7 +1377,8 @@ struct CtrlCall {
     /// At most one encoded frame waits for the session (§3.2: a newer one replaces it).
     pending: Arc<Mutex<Option<EncodedCam>>>,
     peer: PeerView,
-    latency: Option<u32>,
+    /// S15: the Host's probes of the last 10 s; the camera follows the lowest.
+    latency: LatencyFloor,
     pacer: Pacer,
 }
 
@@ -1295,7 +1397,7 @@ impl CtrlCall {
             own: OwnCam::default(),
             pending: Arc::new(Mutex::new(None)),
             peer,
-            latency: None,
+            latency: LatencyFloor::default(),
             pacer: Pacer::new(Profile::P1),
         }
     }
@@ -1364,7 +1466,9 @@ pub fn ctrl_call(sid: Sid, active: bool) {
             c.call_since = Some(now);
             c.video = VideoClock::default();
             c.mic = true;
-            c.pacer = Pacer::new(c.pacer.current());
+            // S15: a new call never starts held by the last call's link (P3 was sticky).
+            c.own.reset_profile();
+            c.pacer = Pacer::new(c.own.profile);
             crate::sense::diag::kinds::call_start(c.peer.supported);
             None
         } else {
@@ -1468,7 +1572,7 @@ pub fn ctrl_pump(sid: Sid) -> Vec<Message> {
 /// The Host's delay probe (`TestDelay.last_delay`, ms).
 pub fn ctrl_on_delay(sid: Sid, ms: u32) {
     if let Some(c) = lock(ctrl_calls()).get_mut(&sid) {
-        c.latency = Some(ms);
+        c.latency.push(ms, Instant::now());
     }
 }
 
@@ -1492,7 +1596,9 @@ pub fn ctrl_tick(sid: Sid, direct: bool, fps: i32) -> Vec<Message> {
         return out;
     }
     let before = c.pacer.current();
-    let p = c.pacer.update(LinkGrade::from_latency_ms(c.latency), !direct, None, Instant::now());
+    let now = Instant::now();
+    let floor = c.latency.floor(now);
+    let p = c.pacer.update(LinkGrade::from_latency_ms(floor), !direct, None, now);
     if p != before {
         c.own.profile = p;
         if let Some(s) = &c.own.sender {
@@ -1540,6 +1646,11 @@ pub fn ctrl_cam_start(sid: Sid, device_id: &str) -> String {
         if c.own.starting {
             return "busy".to_owned();
         }
+        // S15: a camera that opens again starts at P2 at worst; the pacer goes on from there.
+        if c.own.profile == Profile::P3 || c.pacer.current() == Profile::P3 {
+            c.own.reset_profile();
+            c.pacer = Pacer::new(c.own.profile);
+        }
         let (gen, live, shared, old) = c.own.begin();
         (
             gen,
@@ -1554,6 +1665,7 @@ pub fn ctrl_cam_start(sid: Sid, device_id: &str) -> String {
     if let Some(s) = old {
         s.stop();
     }
+    wait_closing("controller");
     let tx_lost = tx.clone();
     let sink = make_sink(
         shared,
@@ -1649,7 +1761,8 @@ pub fn ctrl_state_json(sid: Sid) -> String {
         }
         let stop = c.own.check_lost().and_then(|(_, s)| s);
         let view = StateView {
-            me: c.own.state.as_str(),
+            me: c.own.word(),
+            me_paused: c.own.paused(),
             peer: c.peer.word(),
             peer_mic: c.peer.mic,
             peer_supported: c.peer.supported,

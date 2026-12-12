@@ -37,7 +37,6 @@ use hbb_common::{
 use serde_derive::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    cell::RefCell,
     sync::{Condvar, Mutex, OnceLock},
     time::{Duration, Instant},
 };
@@ -140,19 +139,29 @@ fn ui_visible() -> bool {
     pace().0.lock().unwrap_or_else(|e| e.into_inner()).visible
 }
 
-thread_local! {
-    /// The poller thread's own long-lived runtime: a pooled connection belongs to the runtime
-    /// that opened it (see `common::sense_share_http_clients_on_this_thread`).
-    static POLLER_RT: RefCell<Option<hbb_common::tokio::runtime::Runtime>> = const { RefCell::new(None) };
+/// One HTTP request, over a new client (and connection) every time.
+///
+/// Sense Remote (Sürüm 15, fix): Sürüm 14 B4 (#187) kept one client per poller thread so the
+/// connection stayed open between polls. It never could: the panel's front proxy closes an idle
+/// keep-alive connection after 5 s and the poll is 10 s at the shortest. The poller's runtime does
+/// not run between polls (the thread sleeps on a `Condvar`), so the pooled connection never saw
+/// that close; the next poll wrote into the dead connection and failed with
+/// `hyper::Error(IncompleteMessage)`, every second poll (2026-12-10, Sense Slayer). A connection
+/// error is now also tried again at once, on a new client: one broken connection does not cost a
+/// poll. A timeout is not (the 12 s wait would double, the focus refresh waits for it).
+fn request(url: String, header: String) -> hbb_common::ResultType<String> {
+    match crate::http_request_sync(url.clone(), "GET".to_owned(), None, header.clone()) {
+        Err(err) if retry_at_once(&err.to_string()) => {
+            log::debug!("Sense Remote: grants request failed ({err}), trying again at once");
+            crate::http_request_sync(url, "GET".to_owned(), None, header)
+        }
+        result => result,
+    }
 }
 
-/// One HTTP request: on the poller thread over its shared client (the connection stays open
-/// between polls, as the heartbeat's does); anywhere else as before (a client per request).
-fn request(url: String, header: String) -> hbb_common::ResultType<String> {
-    POLLER_RT.with(|rt| match rt.borrow().as_ref() {
-        Some(rt) => rt.block_on(crate::http_request_async(url, "GET".to_owned(), None, header)),
-        None => crate::http_request_sync(url, "GET".to_owned(), None, header),
-    })
+/// A failed request worth one more try right away: a broken or refused connection, not a timeout.
+pub(crate) fn retry_at_once(err: &str) -> bool {
+    !(err.contains("TimedOut") || err.to_ascii_lowercase().contains("timed out"))
 }
 
 const GRANTS_PATH: &str = "/api/sense/grants";
@@ -711,14 +720,6 @@ fn ensure_poller() {
         let spawned = std::thread::Builder::new()
             .name("sense-grants".to_owned())
             .spawn(|| {
-                match hbb_common::tokio::runtime::Builder::new_current_thread().enable_all().build() {
-                    Ok(rt) => {
-                        crate::common::sense_share_http_clients_on_this_thread();
-                        POLLER_RT.with(|cell| *cell.borrow_mut() = Some(rt));
-                    }
-                    // No runtime: every request builds its own, as before.
-                    Err(err) => log::warn!("Sense Remote: grants poll runtime: {err}"),
-                }
                 let mut failures = 0u32;
                 loop {
                     match refresh(false) {

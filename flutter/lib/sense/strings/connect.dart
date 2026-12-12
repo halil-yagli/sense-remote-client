@@ -75,6 +75,15 @@ abstract final class SenseConnectStrings {
   static const String deniedBody = 'Karşı taraf bağlantıyı reddetti.';
   static const String noPermissionTitle = 'Yetkin yok';
   static const String noPermissionBody = 'Bu bilgisayara bu türde bağlanma yetkin yok. Panelden yetki iste.';
+  // Sürüm 15 (#200, #201): the remote computer's own permission for this kind of window is off
+  // (its panel policy; Host answer "No permission of …"). [permission] is the panel's label of
+  // that permission, word for word (panel `policy/tr.ts`): Terminal, Tünel, Dosya aktarımı, Kamera.
+  static String noPermissionPolicyBody(String name, String permission) =>
+      '$name için "$permission" izni kapalı. Panelde bu bilgisayarın "$permission" iznini açtır.';
+  static const String permTerminal = 'Terminal';
+  static const String permTunnel = 'Tünel';
+  static const String permFile = 'Dosya aktarımı';
+  static const String permCamera = 'Kamera';
   // Sürüm 14 (GUV-Ç K-1, G2): `sense_refused {"neden": …}`. [local] = this Controller's own gate.
   static (String, String) refused(String code, {required bool local, required String name}) {
     if (local) {
