@@ -30,7 +30,9 @@ pub const BLACK_MAX: u8 = 8;
 pub const NOTE_BLACK_FRAMES: &str = "black_frames";
 
 /// Whether a 32-bit frame (BGRA or RGBA, `stride` bytes per row) is plain black on a
-/// [`GRID`]×[`GRID`] sample; `None` when the buffer cannot be sampled.
+/// [`GRID`]×[`GRID`] sample; `None` when the buffer cannot be sampled. The capture reads
+/// [`grid_stats_32bpp`] now (same answer, [`GridStats::plain_black`]); kept as the reference.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn is_black_32bpp(data: &[u8], width: usize, height: usize, stride: usize) -> Option<bool> {
     if width == 0 || height == 0 || stride < width * 4 {
         return None;
@@ -51,6 +53,63 @@ pub fn is_black_32bpp(data: &[u8], width: usize, height: usize, stride: usize) -
         }
     }
     Some(true)
+}
+
+/// Sense Remote (2026-12-14): the [`GRID`]×[`GRID`] sample of a 32-bit frame in numbers, so the
+/// Host's capture and the Controller's drawn picture (`ghost_view`) can be compared: how many
+/// points are dark (every colour channel ≤ [`BLACK_MAX`]), the mean of the colour channels and
+/// the 4th byte (alpha) range. Channel order (BGRA / RGBA) does not matter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GridStats {
+    pub points: u16,
+    pub dark: u16,
+    /// Mean of R, G and B over the points (0–255).
+    pub mean: u8,
+    pub alpha_min: u8,
+    pub alpha_max: u8,
+}
+
+impl GridStats {
+    /// Same answer as [`is_black_32bpp`]: every point dark.
+    #[inline]
+    pub fn plain_black(&self) -> bool {
+        self.points > 0 && self.dark == self.points
+    }
+}
+
+/// [`GridStats`] of a 32-bit frame (`stride` bytes per row); `None` when it cannot be sampled.
+pub fn grid_stats_32bpp(data: &[u8], width: usize, height: usize, stride: usize) -> Option<GridStats> {
+    if width == 0 || height == 0 || stride < width * 4 {
+        return None;
+    }
+    let last = (height - 1) * stride + width * 4;
+    if data.len() < last {
+        return None;
+    }
+    let (mut dark, mut sum) = (0u16, 0u32);
+    let (mut amin, mut amax) = (u8::MAX, u8::MIN);
+    for gy in 0..GRID {
+        let y = (gy * 2 + 1) * height / (GRID * 2);
+        for gx in 0..GRID {
+            let x = (gx * 2 + 1) * width / (GRID * 2);
+            let i = y * stride + x * 4;
+            let (a, b, c) = (data[i], data[i + 1], data[i + 2]);
+            if a <= BLACK_MAX && b <= BLACK_MAX && c <= BLACK_MAX {
+                dark += 1;
+            }
+            sum += a as u32 + b as u32 + c as u32;
+            amin = amin.min(data[i + 3]);
+            amax = amax.max(data[i + 3]);
+        }
+    }
+    let points = (GRID * GRID) as u16;
+    Some(GridStats {
+        points,
+        dark,
+        mean: (sum / (points as u32 * 3)) as u8,
+        alpha_min: amin,
+        alpha_max: amax,
+    })
 }
 
 /// What the first frames of a ghost mode capture run looked like.
@@ -180,6 +239,10 @@ pub struct CaptureCounts {
     pub bytes_max: Option<u64>,
     pub bytes_total: u64,
     pub bytes_count: u32,
+    /// Sense Remote (2026-12-14): of the frames looked at, the most dark grid points and the
+    /// lowest mean ([`GridStats`]); compared with the Controller's `ghost/view_sample`.
+    pub dark_max: Option<u16>,
+    pub mean_min: Option<u8>,
 }
 
 /// The counting of one run; does nothing unless armed (ghost mode on at the run start).
@@ -227,6 +290,20 @@ impl CaptureSummary {
                 }
             }
         }
+    }
+
+    /// The numbers of one frame looked at (`None` = could not be); [`Self::on_sample`] counts it.
+    #[inline]
+    pub fn on_stats(&mut self, stats: Option<GridStats>) {
+        if !self.armed {
+            return;
+        }
+        if let Some(st) = stats {
+            let c = &mut self.counts;
+            c.dark_max = Some(c.dark_max.map_or(st.dark, |d| d.max(st.dark)));
+            c.mean_min = Some(c.mean_min.map_or(st.mean, |m| m.min(st.mean)));
+        }
+        self.on_sample(stats.map(|st| st.plain_black()));
     }
 
     /// The size of one encoded video message, when known. A plain black HEVC frame is a few
@@ -311,7 +388,7 @@ pub fn format_name(format: u32) -> &'static str {
 }
 
 #[cfg(windows)]
-pub use win::{is_black_frame, report, SummaryRun};
+pub use win::{frame_stats, report, SummaryRun};
 
 #[cfg(windows)]
 mod win {
@@ -322,15 +399,16 @@ mod win {
 
     static REPORTED: Mutex<Option<i32>> = Mutex::new(None);
 
-    /// Whether a captured frame is plain black: memory frames on the [`GRID`] sample, GPU
-    /// textures (VRAM path, Sürüm 16) on a [`GRID`]×[`GRID`] read back. `None` = not readable.
-    pub fn is_black_frame(frame: &scrap::Frame) -> Option<bool> {
+    /// The [`GridStats`] of a captured frame: memory frames on the [`GRID`] sample, GPU textures
+    /// (VRAM path, Sürüm 16) on a [`GRID`]×[`GRID`] read back. `None` = not readable. Plain black
+    /// ([`GridStats::plain_black`]) is the old `is_black_frame` answer.
+    pub fn frame_stats(frame: &scrap::Frame) -> Option<GridStats> {
         use scrap::TraitPixelBuffer;
         match frame {
             scrap::Frame::PixelBuffer(f)
                 if matches!(f.pixfmt(), scrap::Pixfmt::BGRA | scrap::Pixfmt::RGBA) =>
             {
-                is_black_32bpp(
+                grid_stats_32bpp(
                     f.data(),
                     f.width(),
                     f.height(),
@@ -340,7 +418,7 @@ mod win {
             scrap::Frame::Texture((texture, _)) => {
                 // SAFETY: the texture of the frame just captured on this thread.
                 let v = unsafe { scrap::dxgi::sense_texture_sample(*texture, GRID as u32) }?;
-                is_black_32bpp(&v, GRID, GRID, GRID * 4)
+                grid_stats_32bpp(&v, GRID, GRID, GRID * 4)
             }
             _ => None,
         }
@@ -374,9 +452,10 @@ mod win {
         pub fn on_frame(&mut self, now: Instant, texture: bool) {
             self.sum.on_frame(now, texture);
         }
+        /// One frame looked at: counted, and its grid numbers kept (2026-12-14).
         #[inline]
-        pub fn on_sample(&mut self, black: Option<bool>) {
-            self.sum.on_sample(black);
+        pub fn on_stats(&mut self, stats: Option<GridStats>) {
+            self.sum.on_stats(stats);
         }
         /// Whether the run captures with GDI now (asked once per loop).
         #[inline]
@@ -450,6 +529,10 @@ mod win {
                     "bayt_en_cok": c.bytes_max,
                     "bayt_toplam": c.bytes_total,
                     "bayt_adet": c.bytes_count,
+                    // 2026-12-14: same grid as the Controller's `ghost/view_sample`.
+                    "koyu_nokta_en_cok": c.dark_max,
+                    "nokta": GRID * GRID,
+                    "parlaklik_en_az": c.mean_min,
                 }),
             );
         }
@@ -553,6 +636,29 @@ mod tests {
         let (x, y) = (64 / 32, 48 / 32); // first grid point
         f[y * 256 + x * 4 + 1] = 200;
         assert_eq!(is_black_32bpp(&f, 64, 48, 256), Some(false));
+    }
+
+    #[test]
+    fn grid_stats_agree_with_the_black_check_and_count_the_dark_points() {
+        let f = frame(64, 48, 256, [0, 0, 0, 0]);
+        let s = grid_stats_32bpp(&f, 64, 48, 256).unwrap();
+        assert_eq!((s.points, s.dark, s.mean, s.alpha_min, s.alpha_max), (256, 256, 0, 0, 0));
+        assert!(s.plain_black());
+        assert_eq!(is_black_32bpp(&f, 64, 48, 256), Some(s.plain_black()));
+        // One lit point: not plain black, but 255 of 256 points are dark.
+        let mut f = frame(64, 48, 256, [0, 0, 0, 255]);
+        let (x, y) = (64 / 32, 48 / 32);
+        f[y * 256 + x * 4 + 1] = 200;
+        let s = grid_stats_32bpp(&f, 64, 48, 256).unwrap();
+        assert_eq!((s.dark, s.alpha_min, s.alpha_max), (255, 255, 255));
+        assert!(!s.plain_black());
+        assert_eq!(is_black_32bpp(&f, 64, 48, 256), Some(false));
+        // A grey desktop: no dark point, mean 128.
+        let f = frame(64, 48, 256, [120, 128, 136, 255]);
+        let s = grid_stats_32bpp(&f, 64, 48, 256).unwrap();
+        assert_eq!((s.dark, s.mean), (0, 128));
+        assert_eq!(grid_stats_32bpp(&[], 0, 0, 0), None);
+        assert_eq!(grid_stats_32bpp(&f[..100], 64, 48, 256), None);
     }
 
     #[test]
@@ -681,16 +787,19 @@ mod tests {
         let mut s = CaptureSummary::new(true, t);
         s.on_frame(t, true);
         s.on_frame(t, true);
+        let st = |dark, mean| Some(GridStats { points: 256, dark, mean, alpha_min: 0, alpha_max: 0 });
+        s.on_stats(st(256, 0));
+        s.on_stats(st(250, 3));
         s.on_sample(Some(true));
-        s.on_sample(Some(true));
-        s.on_sample(None); // not readable: not counted
+        s.on_stats(None); // not readable: not counted
         s.on_bytes(Some(420));
         s.on_bytes(None);
         s.on_bytes(Some(180));
         s.on_bytes(Some(300));
         let (c, _) = s.take(t + SUMMARY_WINDOW, false).unwrap();
         assert_eq!((c.frames, c.texture_frames), (2, 2));
-        assert_eq!((c.sampled, c.black), (2, 2));
+        assert_eq!((c.sampled, c.black), (3, 2));
+        assert_eq!((c.dark_max, c.mean_min), (Some(256), Some(0)));
         assert_eq!((c.bytes_min, c.bytes_max, c.bytes_total, c.bytes_count), (Some(180), Some(420), 900, 3));
     }
 
