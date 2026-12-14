@@ -895,6 +895,9 @@ pub mod ghost_dark;
 // Sense Remote (#199, Sürüm 16): ghost mode capture fix (GDI under the curtain, safety net).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod ghost_capture;
+// Sense Remote (#199, 2026-12-14): what the Controller draws in ghost mode (`ghost/view_sample`),
+// one decoder rebuild when it is plain black.
+pub mod ghost_view;
 // Sense Remote (Sürüm 4, plan 2026-11-23 §2.6, D3-0): modules behind the new bridge functions.
 // Skeletons for now (valid empty JSON / `unsupported`); D3a–D3e fill them. Only the Flutter
 // bridge calls them, so elsewhere they are used by their tests alone.

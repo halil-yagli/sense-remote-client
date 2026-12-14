@@ -1000,8 +1000,10 @@ fn run(vs: VideoService) -> ResultType<()> {
                     #[cfg(windows)]
                     if sense_ghost_dark.wants_frame() || sense_ghost_fallback.wants_frame() {
                         // Sense Remote (Sürüm 16): texture (VRAM) frames are sampled too.
-                        let black = crate::sense::ghost_dark::is_black_frame(&frame);
-                        sense_ghost_cap.on_sample(black);
+                        // 2026-12-14: with the grid numbers (`koyu_nokta_en_cok`, `parlaklik_en_az`).
+                        let stats = crate::sense::ghost_dark::frame_stats(&frame);
+                        let black = stats.map(|s| s.plain_black());
+                        sense_ghost_cap.on_stats(stats);
                         if sense_ghost_dark.wants_frame() {
                             if let Some(v) = sense_ghost_dark.on_sample(black, now) {
                                 sense_ghost_dark_report(&sp, v, sense_privacy_id, display_idx, sense_gdi);

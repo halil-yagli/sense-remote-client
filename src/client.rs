@@ -4286,6 +4286,45 @@ pub fn sense_record_key<T: InvokeUiSession>(session: &Session<T>, id: &str) -> S
     scrap::record::sense_record_key(id, Arc::as_ptr(&session.lc) as *const () as usize)
 }
 
+/// Sense Remote (#199, 2026-12-14): one `ghost_view` check of a decoded frame; true when the
+/// decoder was rebuilt and a key frame is to be asked for.
+fn sense_ghost_view_check<T: InvokeUiSession>(
+    session: &Session<T>,
+    watch: &mut crate::sense::ghost_view::ViewWatch,
+    handler: &mut VideoHandler,
+    display: usize,
+    pixelbuffer: bool,
+) -> bool {
+    use crate::sense::ghost_view as gv;
+    let now = std::time::Instant::now();
+    let ghost = session.lc.read().unwrap().get_toggle_option("privacy-mode");
+    let (stats, size) = if pixelbuffer {
+        let rgb = &handler.rgb;
+        (gv::image_stats(&rgb.raw, rgb.w, rgb.h), (rgb.w, rgb.h))
+    } else {
+        (None, (handler.texture.w, handler.texture.h))
+    };
+    let step = watch.check(now, ghost, stats.map(|s| s.plain_black()));
+    let codec = format!("{:?}", handler.decoder.format());
+    if let Some(why) = step.record {
+        gv::record_sample(gv::sample_fields(
+            display,
+            ghost,
+            watch.ghost_ms(now),
+            why,
+            stats,
+            size,
+            &codec,
+            pixelbuffer,
+        ));
+    }
+    if step.recover {
+        gv::record_recover(display, watch.ghost_ms(now), &codec);
+        handler.reset(None);
+    }
+    step.recover
+}
+
 /// Start video thread.
 ///
 /// # Arguments
@@ -4316,6 +4355,8 @@ pub fn start_video_thread<F, T>(
         sync_cpu_usage();
         get_hwcodec_config();
         let mut video_handler: Option<VideoHandler> = None;
+        // Sense Remote (#199, 2026-12-14): what this display draws in ghost mode (`ghost_view`).
+        let mut sense_view = crate::sense::ghost_view::ViewWatch::new();
         let mut count = 0;
         let mut duration = std::time::Duration::ZERO;
         let mut skip_beginning = 0;
@@ -4394,6 +4435,13 @@ pub fn start_video_thread<F, T>(
                                     // reach no texture start the safety net too.
                                     if session.sense_draw_tick(display) {
                                         session.refresh_video(display as _);
+                                    }
+                                    // Sense Remote (#199, 2026-12-14): the drawn picture in
+                                    // ghost mode, measured; plain black → one decoder rebuild.
+                                    if !is_view_camera && sense_view.due(std::time::Instant::now()) {
+                                        if sense_ghost_view_check(&session, &mut sense_view, handler, display, pixelbuffer) {
+                                            session.refresh_video(display as _);
+                                        }
                                     }
 
                                     // chroma
