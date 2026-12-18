@@ -43,8 +43,8 @@
 //! (older panel) gets session records as before.
 //!
 //! Logs can still hold customer computer details (names, addresses): the panel stores them
-//! encrypted, shows them to the system administrator only (hidden developer page) and deletes
-//! them after 30 days. Nothing here logs a log line, a key or a path of another user.
+//! encrypted and deletes them after 30 days. Günlükler panel yöneticisine ve otomasyon tanılama
+//! anahtarına açıktır (karar #84, 2026-12-18). Nothing here logs a log line, a key or a path of another user.
 
 use hbb_common::{
     base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _},

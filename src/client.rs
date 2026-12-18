@@ -1537,6 +1537,12 @@ impl Client {
             if connect_timeout < MIN {
                 connect_timeout = MIN;
             }
+            // Sense Remote (Sürüm 18): over the internet the direct try may take 18 s before the
+            // relay is asked; with a relay to fall back on it gets at most 4 s.
+            connect_timeout = crate::sense::conn_setup::wan_direct_timeout_ms(
+                connect_timeout,
+                !relay_server.is_empty(),
+            );
         }
         log::info!("peer address: {}, timeout: {}", peer, connect_timeout);
         let start = std::time::Instant::now();
