@@ -31,6 +31,16 @@ pub fn wan_direct_timeout_ms(stock_ms: u64, relay_available: bool) -> u64 {
     }
 }
 
+/// Codex İ1: the relay failed after a capped direct try. TCP tries again with what is left of
+/// the stock time (`elapsed_ms` since the direct try started), at least 1 s; `None` when the
+/// direct try was not capped (it already had its full time).
+pub fn direct_retry_ms(stock_ms: u64, tried_ms: u64, elapsed_ms: u64) -> Option<u64> {
+    if stock_ms <= tried_ms {
+        return None;
+    }
+    Some(stock_ms.saturating_sub(elapsed_ms).max(1_000))
+}
+
 /// How long a new round waits for the file clipboard channel of its peer before it goes on
 /// with a channel of its own (file copy and paste is then off for this round only).
 pub const CLIP_LOCK_WAIT_MS: u64 = 3_000;
@@ -82,8 +92,10 @@ impl SetupClock {
     }
 }
 
-/// `conn/setup` fields: `ms` start → first frame, `baglanti_ms` start → transport up,
-/// `giris_ms` start → login, `yol` `direct` | `relay`, `akis` the transport (`TCP`, `Relay` …).
+/// `conn/setup` fields: `ms` start → first video packet received (`olcu: ilk_paket`; not yet
+/// decoded or drawn — the picture on screen is `ui/first_image`, Codex İ3), `baglanti_ms`
+/// start → transport up, `giris_ms` start → login, `yol` `direct` | `relay`, `akis` the
+/// transport (`TCP`, `Relay` …).
 pub fn setup_fields(
     total_ms: u64,
     transport_ms: Option<u64>,
@@ -92,6 +104,7 @@ pub fn setup_fields(
 ) -> Value {
     json!({
         "ms": total_ms,
+        "olcu": "ilk_paket",
         "baglanti_ms": transport_ms,
         "giris_ms": login_ms,
         "yol": path.map(|(direct, _)| if *direct { "direct" } else { "relay" }),
@@ -122,6 +135,17 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_relay_gives_tcp_the_rest_of_the_stock_time() {
+        // Capped at 4 s, the relay failed at 4.5 s: 13.5 s more of the stock 18 s.
+        assert_eq!(direct_retry_ms(18_000, 4_000, 4_500), Some(13_500));
+        // The relay took longer than the stock time: still one short try.
+        assert_eq!(direct_retry_ms(18_000, 4_000, 25_000), Some(1_000));
+        // Not capped: the direct try already had its time.
+        assert_eq!(direct_retry_ms(4_000, 4_000, 4_500), None);
+        assert_eq!(direct_retry_ms(1_000, 1_000, 2_000), None);
+    }
+
+    #[test]
     fn the_clipboard_wait_is_short_but_not_zero() {
         assert!(CLIP_LOCK_WAIT_MS > 0 && CLIP_LOCK_WAIT_MS <= 5_000);
     }
@@ -137,6 +161,7 @@ mod tests {
         let v = c.first_frame().expect("first frame after start");
         assert_eq!(v["yol"], "relay");
         assert_eq!(v["akis"], "Relay");
+        assert_eq!(v["olcu"], "ilk_paket");
         assert!(v["ms"].as_u64().is_some());
         assert!(v["baglanti_ms"].as_u64().unwrap() <= v["ms"].as_u64().unwrap());
         assert!(v["giris_ms"].as_u64().unwrap() <= v["ms"].as_u64().unwrap());

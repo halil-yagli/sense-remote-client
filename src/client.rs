@@ -1537,14 +1537,17 @@ impl Client {
             if connect_timeout < MIN {
                 connect_timeout = MIN;
             }
-            // Sense Remote (Sürüm 18): over the internet the direct try may take 18 s before the
-            // relay is asked; with a relay to fall back on it gets at most 4 s.
-            connect_timeout = crate::sense::conn_setup::wan_direct_timeout_ms(
-                connect_timeout,
-                !relay_server.is_empty(),
-            );
         }
-        log::info!("peer address: {}, timeout: {}", peer, connect_timeout);
+        // Sense Remote (Sürüm 18): over the internet the direct TCP try may take 18 s before the
+        // relay is asked; with a relay to fall back on it gets at most 4 s. UDP / IPv6 keep the
+        // stock timeout (Codex K3). If the relay then fails, TCP tries again with the rest of the
+        // stock time (below, Codex İ1).
+        let tcp_timeout = if is_local || peer_nat_type == NatType::SYMMETRIC {
+            connect_timeout
+        } else {
+            crate::sense::conn_setup::wan_direct_timeout_ms(connect_timeout, !relay_server.is_empty())
+        };
+        log::info!("peer address: {}, timeout: {}, tcp: {}", peer, connect_timeout, tcp_timeout);
         let start = std::time::Instant::now();
 
         // Each attempt carries whether its path is direct (4th field). TCP/UDP/IPv6 punch are
@@ -1553,7 +1556,7 @@ impl Client {
         if allow_tcp_punch {
             // Sense Remote (#121): a peer on the same network gets a second try after a short
             // pause (`link_quality::direct_tcp_attempts`); any other peer the stock single try.
-            let attempts = crate::sense::link_quality::direct_tcp_attempts(is_local, connect_timeout);
+            let attempts = crate::sense::link_quality::direct_tcp_attempts(is_local, tcp_timeout);
             direct_futures.push(
                 async move {
                     let mut last_err = None;
@@ -1643,7 +1646,7 @@ impl Client {
                 "direct",
                 serde_json::json!({
                     "hedef": if is_local { "lan" } else { "wan" },
-                    "sure_ms": connect_timeout,
+                    "sure_ms": tcp_timeout,
                     "ms": start.elapsed().as_millis() as u64,
                     "sonuc": crate::sense::link_quality::direct_result_name(err.as_deref()),
                     "hata": err,
@@ -1664,6 +1667,8 @@ impl Client {
         // policy the pc was built with Relay-only ICE (TURN configured), which already honors
         // the relay requirement, and under ws-forced relay a direct full-ICE connection is the
         // preferred outcome, not a violation.
+        // Sense Remote (Sürüm 18): the direct try failed by itself (not skipped for a forced relay).
+        let sense_direct_failed = conn.is_err() && !interface.is_force_relay();
         if (interface.is_force_relay() && typ != "WebRTC") || conn.is_err() {
             if !relay_server.is_empty() {
                 // Sense Remote (Sürüm 11, SRV): with several listed relays the lowest
@@ -1683,12 +1688,51 @@ impl Client {
                 )
                 .await;
                 if let Err(e) = conn {
-                    // this direct is mainly used by on_establish_connection_error, so we update it here before bail
-                    interface.update_direct(Some(false));
-                    bail!("Failed to connect via relay server: {}", e);
+                    // Sense Remote (Sürüm 18, Codex İ1): the direct try was cut short for the
+                    // relay; the relay failed too, so TCP gets the rest of the stock time.
+                    let retry_ms = if sense_direct_failed && allow_tcp_punch {
+                        crate::sense::conn_setup::direct_retry_ms(
+                            connect_timeout,
+                            tcp_timeout,
+                            start.elapsed().as_millis() as u64,
+                        )
+                    } else {
+                        None
+                    };
+                    let mut retried = None;
+                    if let Some(ms) = retry_ms {
+                        log::info!("Sense Remote: relay failed ({e}), direct try again for {ms} ms");
+                        let t = std::time::Instant::now();
+                        let r = connect_tcp_local(peer, Some(local_addr), ms).await;
+                        let err = r.as_ref().err().map(|x| x.to_string());
+                        crate::sense::diag::event(
+                            "conn",
+                            "direct_retry",
+                            serde_json::json!({
+                                "sure_ms": ms,
+                                "ms": t.elapsed().as_millis() as u64,
+                                "sonuc": crate::sense::link_quality::direct_result_name(err.as_deref()),
+                                "hata": err,
+                            }),
+                        );
+                        retried = r.ok();
+                    }
+                    match retried {
+                        Some(stream) => {
+                            conn = Ok(stream);
+                            typ = "TCP";
+                            direct = true;
+                        }
+                        None => {
+                            // this direct is mainly used by on_establish_connection_error, so we update it here before bail
+                            interface.update_direct(Some(false));
+                            bail!("Failed to connect via relay server: {}", e);
+                        }
+                    }
+                } else {
+                    typ = "Relay";
+                    direct = false;
                 }
-                typ = "Relay";
-                direct = false;
             } else {
                 bail!("Failed to make direct connection to remote desktop");
             }
