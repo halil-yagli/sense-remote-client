@@ -190,6 +190,27 @@ impl Drop for SenseClipChannel {
     }
 }
 
+/// Sense Remote (Sürüm 20, Codex K1 second look): locks a receiver taken from the register only
+/// if it is still registered once locked. An older round removes its record before it lets the
+/// lock go, so a receiver whose record went between the lookup and the lock (sender gone) is
+/// found here and refused; the caller looks up again (a fresh channel then).
+#[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+fn sense_try_take_clip(
+    conn_id: i32,
+    rx: Arc<TokioMutex<mpsc::UnboundedReceiver<clipboard::ClipboardFile>>>,
+) -> Option<SenseClipChannel> {
+    let guard = rx.clone().try_lock_owned().ok()?;
+    if !clipboard::is_channel_registered(conn_id, &rx) {
+        return None;
+    }
+    Some(SenseClipChannel {
+        conn_id,
+        rx,
+        guard,
+        own_tx: None,
+    })
+}
+
 /// Sense Remote (Sürüm 18): the channel is per peer id and its receiver is a lock a connection
 /// loop holds for its whole life, so a reconnect could wait on the older round of the session
 /// (2026-12-17: 24 s, the Host was never answered). The lock is taken here, where it is found
@@ -203,13 +224,8 @@ async fn sense_clip_channel(peer_id: &str) -> SenseClipChannel {
     let deadline = Instant::now() + wait;
     loop {
         let (conn_id, rx) = clipboard::get_rx_cliprdr_client(peer_id);
-        if let Ok(guard) = rx.clone().try_lock_owned() {
-            return SenseClipChannel {
-                conn_id,
-                rx,
-                guard,
-                own_tx: None,
-            };
+        if let Some(clip) = sense_try_take_clip(conn_id, rx) {
+            return clip;
         }
         if Instant::now() >= deadline {
             log::warn!("Sense Remote: file clipboard channel still held by an older round, using an own one");
@@ -3881,6 +3897,22 @@ mod sense_clip_channel_tests {
         ));
         drop(new);
         assert_eq!(clipboard::get_client_conn_id("s20-race"), None, "removed at its end");
+    }
+
+    // Sürüm 20 (Codex K1 second look): the exact order — a new round has looked the old
+    // receiver up, the old round then removes its record and lets the lock go, the new round
+    // locks it. The lock is refused (its sender is gone); the next look-up gives a live channel.
+    #[test]
+    fn a_receiver_whose_record_went_is_refused() {
+        let (old_id, old_rx) = clipboard::get_rx_cliprdr_client("s20-lookup");
+        assert!(clipboard::remove_channel_if_owned(old_id, &old_rx));
+        assert!(sense_try_take_clip(old_id, old_rx).is_none());
+        let (id, rx) = clipboard::get_rx_cliprdr_client("s20-lookup");
+        assert_ne!(id, old_id);
+        let clip = sense_try_take_clip(id, rx).expect("a registered, free channel");
+        assert_eq!(clip.conn_id, id);
+        drop(clip);
+        assert_eq!(clipboard::get_client_conn_id("s20-lookup"), None);
     }
 
     // Sürüm 20 (Codex K1): an old round that ends after its record was replaced removes nothing.

@@ -7,7 +7,10 @@
 //! loop spun on it (CPU load, file clipboard dead). Now:
 //! - the record is removed while the round still holds the lock, and only if it is still this
 //!   round's record ([`clipboard::remove_channel_if_owned`], `io_loop.rs` `SenseClipChannel`);
-//! - a closed receiver is not polled again ([`ClipRxGate`]), noted once in the event record.
+//! - a new round keeps a receiver it locked only if it is still registered then
+//!   ([`clipboard::is_channel_registered`], `io_loop.rs` `sense_try_take_clip`);
+//! - a closed receiver is not polled again ([`ClipRxGate`]), noted once in the event record
+//!   (a last guard: the file clipboard stays off for that round, the rest of it goes on).
 
 /// Whether the connection loop still polls its file clipboard receiver.
 #[derive(Debug)]
@@ -59,35 +62,28 @@ mod tests {
         assert!(!g.on_recv::<i32>(&None));
     }
 
-    /// The loop's shape: a closed receiver beside a ticking timer. Over 200 ms the clipboard
-    /// branch runs once, not over and over.
-    async fn clip_branch_runs(gated: bool) -> u32 {
+    /// The loop's shape: a closed receiver beside a ticking timer. Over five ticks the clipboard
+    /// branch runs once, not over and over (counted by ticks, not by time: no timing in it).
+    #[tokio::test]
+    async fn a_closed_receiver_does_not_spin_the_loop() {
         let (tx, mut rx) = mpsc::unbounded_channel::<i32>();
         drop(tx);
         let mut gate = ClipRxGate::default();
-        let mut tick = time::interval(Duration::from_millis(10));
-        let end = time::Instant::now() + Duration::from_millis(200);
-        let mut runs = 0u32;
-        while time::Instant::now() < end && runs < 100_000 {
+        let mut tick = time::interval(Duration::from_millis(5));
+        let (mut runs, mut ticks, mut noted) = (0u32, 0u32, 0u32);
+        while ticks < 5 || runs == 0 {
             tokio::select! {
-                m = rx.recv(), if !gated || gate.is_open() => {
+                m = rx.recv(), if gate.is_open() => {
                     runs += 1;
-                    gate.on_recv(&m);
+                    if gate.on_recv(&m) {
+                        noted += 1;
+                    }
                 }
-                _ = tick.tick() => {}
+                _ = tick.tick() => ticks += 1,
             }
         }
-        runs
-    }
-
-    #[tokio::test]
-    async fn a_closed_receiver_does_not_spin_the_loop() {
-        assert_eq!(clip_branch_runs(true).await, 1);
-    }
-
-    #[tokio::test]
-    async fn without_the_gate_it_spins() {
-        assert!(clip_branch_runs(false).await > 100);
+        assert_eq!(runs, 1);
+        assert_eq!(noted, 1);
     }
 
     /// The race: a round's record must not be removed by an older round that ended later.
