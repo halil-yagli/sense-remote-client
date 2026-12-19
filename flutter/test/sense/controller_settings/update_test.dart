@@ -509,6 +509,26 @@ void main() {
       expect(find.text('Güncellendi: Sürüm 5'), findsOneWidget);
     });
 
+    testWidgets('S19: a hidden notice (signed out) is not counted as seen',
+        (tester) async {
+      final b = _FakeBackend({
+        'current': 4,
+        'last_result': {'state': 'installed', 'from': 3, 'to': 4, 'at': 9}
+      });
+      await _pump(
+          tester,
+          SenseUpdateWatch(
+            backend: b,
+            interval: const Duration(hours: 1),
+            showSplash: false,
+            builder: (_, strip) => const Text('hidden'),
+          ));
+      expect(b.seen, '');
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, _watch(b));
+      expect(find.text('Güncellendi: Sürüm 4'), findsOneWidget);
+    });
+
     testWidgets('macOS: the warning is the second step of the strip; Vazgeç does not update',
         (tester) async {
       final b =

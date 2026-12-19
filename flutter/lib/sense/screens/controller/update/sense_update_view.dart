@@ -166,7 +166,6 @@ class _SenseUpdateWatchState extends State<SenseUpdateWatch> {
       }
       _status = next;
     });
-    _rememberNoticeShown(next);
     widget.onStatus?.call(next);
   }
 
@@ -203,12 +202,14 @@ class _SenseUpdateWatchState extends State<SenseUpdateWatch> {
     await _poll();
   }
 
-  /// The notice is shown once: store its key as soon as it is on screen.
-  void _rememberNoticeShown(SenseUpdateStatus s) {
-    final key = senseInstalledNoticeKey(s);
+  /// The notice is shown once: its key is stored once the strip is really on
+  /// screen (see [_ShownOnce]). A failed write is tried again next time.
+  void _rememberNoticeShown() {
+    final key = senseInstalledNoticeKey(_status);
     if (key == null || key == _storedSeen) return;
-    _storedSeen = key;
-    widget.backend.setSeenInstalled(key).catchError((_) {});
+    widget.backend.setSeenInstalled(key).then((_) {
+      _storedSeen = key;
+    }).catchError((_) {});
   }
 
   void _close() {
@@ -284,15 +285,17 @@ class _SenseUpdateWatchState extends State<SenseUpdateWatch> {
       final cb = widget.onLayoutChanged;
       if (cb != null) WidgetsBinding.instance.addPostFrameCallback((_) => cb());
     }
-    final child = widget.builder(
-        context,
-        strip == null
-            ? null
-            : SenseUpdateStripView(
-                strip: strip,
-                progressPct:
-                    _status.state == SenseUpdateState.downloading ? _status.progressPct : null,
-                onAction: _on));
+    Widget? stripView = strip == null
+        ? null
+        : SenseUpdateStripView(
+            strip: strip,
+            progressPct:
+                _status.state == SenseUpdateState.downloading ? _status.progressPct : null,
+            onAction: _on);
+    if (stripView != null && strip!.done) {
+      stripView = _ShownOnce(onShown: _rememberNoticeShown, child: stripView);
+    }
+    final child = widget.builder(context, stripView);
     final installing = _status.state == SenseUpdateState.installing && _status.target != null;
     if (!widget.showSplash || !installing) return child;
     return Stack(children: [
@@ -300,6 +303,30 @@ class _SenseUpdateWatchState extends State<SenseUpdateWatch> {
       Positioned.fill(child: SenseSplash(updatingToVersion: _status.target)),
     ]);
   }
+}
+
+/// Tells once, after its first frame, that [child] is really in the tree.
+class _ShownOnce extends StatefulWidget {
+  const _ShownOnce({required this.onShown, required this.child});
+
+  final VoidCallback onShown;
+  final Widget child;
+
+  @override
+  State<_ShownOnce> createState() => _ShownOnceState();
+}
+
+class _ShownOnceState extends State<_ShownOnce> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onShown();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// Pure strip (`.aupd`): text on the left, buttons on the right; text above
