@@ -112,8 +112,9 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
-    // The orphan grace (10 s) and the idle policy load (30 s) leave timers: let them run out.
-    await tester.pump(const Duration(seconds: 31));
+    // The orphan grace (10 s) and the idle policy load (5 retries, 30 s apart, no panel in the
+    // test) leave timers: let them run out.
+    await tester.pump(const Duration(seconds: 200));
   }
 
   /// Peer info came, the picture not yet: the waiting phase with its `emptyOverlay()`.
@@ -126,11 +127,20 @@ void main() {
     return ffi;
   }
 
-  /// The first image arrives; [ghost]: privacy mode toggled at that moment, as
-  /// `_autoGhostOnImage` does ("start in ghost mode").
+  /// The first image arrives through the model's own path (`onEvent2UIRgba`); [ghost]: privacy
+  /// mode toggled the moment `waitForFirstImage` turns false, as the `ever` worker of
+  /// `_autoGhostOnImage` does ("start in ghost mode"), before the page builds again.
   Future<void> firstImage(WidgetTester tester, FFI ffi, {required bool ghost}) async {
-    if (ghost) togglePrivacyModeTime = DateTime.now();
-    ffi.ffiModel.waitForFirstImage.value = false;
+    final worker = ever<bool>(ffi.ffiModel.waitForFirstImage, (waiting) {
+      if (!waiting && ghost) togglePrivacyModeTime = DateTime.now();
+    });
+    await tester.runAsync(() => ffi.onEvent2UIRgba());
+    worker.dispose();
+    expect(ffi.ffiModel.waitForFirstImage.value, isFalse);
+    if (ghost) {
+      expect(DateTime.now().difference(togglePrivacyModeTime), lessThan(const Duration(seconds: 3)),
+          reason: 'the page builds inside the 3 s of the ghost toggle');
+    }
     await tester.pump(const Duration(milliseconds: 100));
   }
 

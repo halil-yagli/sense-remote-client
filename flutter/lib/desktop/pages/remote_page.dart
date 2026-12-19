@@ -913,8 +913,9 @@ class _RemotePageState extends State<RemotePage>
           // here, Flutter moves that Overlay up with its first entries (a transparent box), so
           // the picture, the cards and the session layers are never shown: a black page until a
           // later rebuild (a display or resolution change). Ghost mode at session start toggles
-          // privacy mode on the first image, inside the 3 s. The old Overlay goes away with its
-          // dialogs, so they are dismissed as on the stock path.
+          // privacy mode on the first image, inside the 3 s. `onEvent2UIRgba` dismissed the
+          // dialogs on that image already; one opened since then lived in the old Overlay, which
+          // goes away now, so it is dismissed too rather than left without a place.
           if (senseRefreshBodyOverlay(
               firstShown: firstShown,
               sincePrivacyToggle:
