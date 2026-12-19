@@ -196,13 +196,13 @@ class SenseCallHub extends ChangeNotifier {
     final gen = _callGen;
     bool current() => _running && !_disposed && gen == _callGen;
     await loadCameras();
-    final waited = Stopwatch()..start();
+    // Counted steps, not the clock: a clock change cannot stretch or cut the wait.
+    final steps = firstCameraWait.inMilliseconds ~/ _firstCameraStep.inMilliseconds;
     var known = false;
-    while (current() && waited.elapsed < firstCameraWait) {
+    for (var i = 0; current() && i <= steps; i++) {
       refresh();
       known = _state.available;
-      if (known) break;
-      await Future<void>.delayed(_firstCameraStep);
+      if (known || i == steps || !await _waitStep()) break;
     }
     // Past the wait the camera stays off (the Kamera button still works).
     if (!current() || !known) return;
@@ -211,7 +211,32 @@ class SenseCallHub extends ChangeNotifier {
     await chooseCamera(_camId.isNotEmpty ? _camId : _cams.first.id);
   }
 
+  Timer? _stepTimer;
+  Completer<bool>? _step;
+
+  /// One [_firstCameraStep]; false when the call ended or the hub went meanwhile (the timer
+  /// is cancelled then, so no timer outlives the hub).
+  Future<bool> _waitStep() {
+    final done = Completer<bool>();
+    _step = done;
+    _stepTimer = Timer(_firstCameraStep, () {
+      _stepTimer = null;
+      _step = null;
+      done.complete(true);
+    });
+    return done.future;
+  }
+
+  void _cancelStep() {
+    _stepTimer?.cancel();
+    _stepTimer = null;
+    final s = _step;
+    _step = null;
+    if (s != null && !s.isCompleted) s.complete(false);
+  }
+
   void _finish() {
+    _cancelStep();
     _running = false;
     _stateTimer?.cancel();
     _frameTimer?.cancel();
@@ -382,6 +407,7 @@ class SenseCallHub extends ChangeNotifier {
   @override
   void dispose() {
     chat.removeListener(_onChat);
+    _cancelStep();
     if (_running) {
       _running = false;
       _stateTimer?.cancel();
