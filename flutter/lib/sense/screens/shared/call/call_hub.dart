@@ -168,7 +168,11 @@ class SenseCallHub extends ChangeNotifier {
     }
   }
 
+  /// Sürüm 19: which accepted call this is; a first-camera wait of an earlier call stops.
+  int _callGen = 0;
+
   void _begin() {
+    _callGen++;
     _running = true;
     _decoding = false;
     _wide = false;
@@ -189,14 +193,19 @@ class SenseCallHub extends ChangeNotifier {
   /// once (Windows opens every camera first), so a call the core had not registered yet was
   /// taken for "no video" and the camera never started.
   Future<void> _firstCamera() async {
+    final gen = _callGen;
+    bool current() => _running && !_disposed && gen == _callGen;
     await loadCameras();
-    final until = DateTime.now().add(firstCameraWait);
-    while (_running && !_disposed) {
+    final waited = Stopwatch()..start();
+    var known = false;
+    while (current() && waited.elapsed < firstCameraWait) {
       refresh();
-      if (_state.available || !DateTime.now().isBefore(until)) break;
+      known = _state.available;
+      if (known) break;
       await Future<void>.delayed(_firstCameraStep);
     }
-    if (!_running || _disposed) return;
+    // Past the wait the camera stays off (the Kamera button still works).
+    if (!current() || !known) return;
     final s = _state;
     if (!s.videoCall || s.me != SenseCamStatus.off || _cams.isEmpty) return;
     await chooseCamera(_camId.isNotEmpty ? _camId : _cams.first.id);

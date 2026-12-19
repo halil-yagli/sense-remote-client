@@ -195,6 +195,19 @@ void main() {
       hub.dispose();
     });
 
+    test('Sürüm 19: a call ended while waiting does not start the next call\'s camera twice', () async {
+      final src = FakeCamSource(available: false);
+      final hub = activeHub(src);
+      await settle();
+      await hub.chat.endCall();
+      hub.chat.setPhase(SenseCallPhase.active);
+      await settle();
+      src.available = true;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(src.starts, ['cam1']);
+      hub.dispose();
+    });
+
     test('older other side, blocked or no permission: the camera is not started', () async {
       for (final src in [
         FakeCamSource(peerSupported: false),
