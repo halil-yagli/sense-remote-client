@@ -125,6 +125,11 @@ class _SenseUpdateWatchState extends State<SenseUpdateWatch> {
   /// goes on to the connection question instead of a plain request.
   bool _nowAfterMac = false;
 
+  /// What is stored as seen. The "Güncellendi" notice counts as seen the
+  /// moment it is shown once (not only when Tamam is pressed), so it never
+  /// comes back at the next start; this session keeps showing it until Tamam.
+  String? _storedSeen;
+
   @override
   void initState() {
     super.initState();
@@ -134,6 +139,7 @@ class _SenseUpdateWatchState extends State<SenseUpdateWatch> {
     } catch (_) {}
     _ui = SenseUpdateUiState(
         seenInstalled: seen.isEmpty ? null : seen, canCancel: widget.backend.canCancel);
+    _storedSeen = _ui.seenInstalled;
     _poll();
     _timer = Timer.periodic(widget.interval, (_) => _poll());
   }
@@ -196,10 +202,21 @@ class _SenseUpdateWatchState extends State<SenseUpdateWatch> {
     await _poll();
   }
 
+  /// The notice is shown once: its key is stored once the strip is really on
+  /// screen (see [_ShownOnce]). A failed write is tried again next time.
+  void _rememberNoticeShown() {
+    final key = senseInstalledNoticeKey(_status);
+    if (key == null || key == _storedSeen) return;
+    widget.backend.setSeenInstalled(key).then((_) {
+      _storedSeen = key;
+    }).catchError((_) {});
+  }
+
   void _close() {
     final key = senseInstalledNoticeKey(_status);
     if (key == null) return;
     setState(() => _ui = _ui.copyWith(seenInstalled: key));
+    _storedSeen = key;
     widget.backend.setSeenInstalled(key).catchError((_) {});
   }
 
@@ -268,15 +285,17 @@ class _SenseUpdateWatchState extends State<SenseUpdateWatch> {
       final cb = widget.onLayoutChanged;
       if (cb != null) WidgetsBinding.instance.addPostFrameCallback((_) => cb());
     }
-    final child = widget.builder(
-        context,
-        strip == null
-            ? null
-            : SenseUpdateStripView(
-                strip: strip,
-                progressPct:
-                    _status.state == SenseUpdateState.downloading ? _status.progressPct : null,
-                onAction: _on));
+    Widget? stripView = strip == null
+        ? null
+        : SenseUpdateStripView(
+            strip: strip,
+            progressPct:
+                _status.state == SenseUpdateState.downloading ? _status.progressPct : null,
+            onAction: _on);
+    if (stripView != null && strip!.done) {
+      stripView = _ShownOnce(onShown: _rememberNoticeShown, child: stripView);
+    }
+    final child = widget.builder(context, stripView);
     final installing = _status.state == SenseUpdateState.installing && _status.target != null;
     if (!widget.showSplash || !installing) return child;
     return Stack(children: [
@@ -284,6 +303,30 @@ class _SenseUpdateWatchState extends State<SenseUpdateWatch> {
       Positioned.fill(child: SenseSplash(updatingToVersion: _status.target)),
     ]);
   }
+}
+
+/// Tells once, after its first frame, that [child] is really in the tree.
+class _ShownOnce extends StatefulWidget {
+  const _ShownOnce({required this.onShown, required this.child});
+
+  final VoidCallback onShown;
+  final Widget child;
+
+  @override
+  State<_ShownOnce> createState() => _ShownOnceState();
+}
+
+class _ShownOnceState extends State<_ShownOnce> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onShown();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// Pure strip (`.aupd`): text on the left, buttons on the right; text above
