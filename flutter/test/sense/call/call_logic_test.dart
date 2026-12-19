@@ -170,6 +170,44 @@ void main() {
       hub.dispose();
     });
 
+    test('Sürüm 19: the core knows the call a moment after the screen (Mac) — the camera still starts',
+        () async {
+      // The camera list answers at once (macOS); the core registers the call a little later.
+      final src = FakeCamSource(available: false);
+      final hub = activeHub(src);
+      await settle();
+      await settle();
+      expect(src.starts, isEmpty);
+      src.available = true;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      expect(src.starts, ['cam1']);
+      expect(hub.state.me, SenseCamStatus.on);
+      hub.dispose();
+    });
+
+    test('Sürüm 19: a core that never knows the call — no camera after the wait', () async {
+      final src = FakeCamSource(available: false);
+      final hub = activeHub(src);
+      await Future<void>.delayed(SenseCallHub.firstCameraWait + const Duration(milliseconds: 300));
+      src.available = true;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      expect(src.starts, isEmpty);
+      hub.dispose();
+    });
+
+    test('Sürüm 19: a call ended while waiting does not start the next call\'s camera twice', () async {
+      final src = FakeCamSource(available: false);
+      final hub = activeHub(src);
+      await settle();
+      await hub.chat.endCall();
+      hub.chat.setPhase(SenseCallPhase.active);
+      await settle();
+      src.available = true;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(src.starts, ['cam1']);
+      hub.dispose();
+    });
+
     test('older other side, blocked or no permission: the camera is not started', () async {
       for (final src in [
         FakeCamSource(peerSupported: false),

@@ -1651,9 +1651,11 @@ impl<T: InvokeUiSession> Remote<T> {
                         peer.send(&crate::client::new_voice_call_response(ts, true))
                             .await
                     );
-                    self.handler.on_voice_call_started();
+                    // Sense Remote (Sürüm 19, kamera): the call link is registered before the
+                    // UI hears of the call, so its first state read already sees the call.
                     self.stop_voice_call_sender = self.start_voice_call();
                     self.sense_cam_call_changed(); // Sense Remote (GÖR-B)
+                    self.handler.on_voice_call_started();
                     return true;
                 }
                 let msg = new_voice_call_request(true);
@@ -3027,9 +3029,11 @@ impl<T: InvokeUiSession> Remote<T> {
                         } else {
                             if response.accepted {
                                 // The peer accepted the voice call.
-                                self.handler.on_voice_call_started();
+                                // Sense Remote (Sürüm 19, kamera): link first, then the UI
+                                // (the Host card does the same, `ui_cm_interface.rs`).
                                 self.stop_voice_call_sender = self.start_voice_call();
                                 self.sense_cam_call_changed(); // Sense Remote (GÖR-B)
+                                self.handler.on_voice_call_started();
                             } else {
                                 // The peer refused the voice call.
                                 self.handler.on_voice_call_closed("");
