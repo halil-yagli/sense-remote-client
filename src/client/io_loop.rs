@@ -148,11 +148,46 @@ impl ParsedPeerInfo {
 struct SenseClipChannel {
     /// The registered channel's id; 0 = an own channel (file copy and paste off this round).
     conn_id: i32,
+    /// The registered receiver (Sürüm 20: its record is removed only if it is still this one).
+    rx: Arc<TokioMutex<mpsc::UnboundedReceiver<clipboard::ClipboardFile>>>,
     /// The receiver's lock, held for the loop.
     guard: hbb_common::tokio::sync::OwnedMutexGuard<mpsc::UnboundedReceiver<clipboard::ClipboardFile>>,
     /// With an own channel its sender: it must live as long as the loop (a closed channel
     /// would make the loop spin).
+    #[allow(dead_code)]
     own_tx: Option<mpsc::UnboundedSender<clipboard::ClipboardFile>>,
+}
+
+#[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+impl SenseClipChannel {
+    /// A channel in no register (`conn_id` 0); its end removes nothing.
+    fn own() -> Self {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let rx = Arc::new(TokioMutex::new(rx));
+        let guard = rx.clone().try_lock_owned().expect("a new lock is free");
+        Self {
+            conn_id: 0,
+            rx,
+            guard,
+            own_tx: Some(tx),
+        }
+    }
+
+    async fn recv(&mut self) -> Option<clipboard::ClipboardFile> {
+        self.guard.recv().await
+    }
+}
+
+/// Sense Remote (Sürüm 20, Codex K1): the record goes while the lock is still held (fields drop
+/// after this), so no newer round can take the receiver between the two and lose its sender;
+/// and only if the record is still this round's.
+#[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+impl Drop for SenseClipChannel {
+    fn drop(&mut self) {
+        if self.conn_id != 0 {
+            clipboard::remove_channel_if_owned(self.conn_id, &self.rx);
+        }
+    }
 }
 
 /// Sense Remote (Sürüm 18): the channel is per peer id and its receiver is a lock a connection
@@ -168,9 +203,10 @@ async fn sense_clip_channel(peer_id: &str) -> SenseClipChannel {
     let deadline = Instant::now() + wait;
     loop {
         let (conn_id, rx) = clipboard::get_rx_cliprdr_client(peer_id);
-        if let Ok(guard) = rx.try_lock_owned() {
+        if let Ok(guard) = rx.clone().try_lock_owned() {
             return SenseClipChannel {
                 conn_id,
+                rx,
                 guard,
                 own_tx: None,
             };
@@ -182,15 +218,7 @@ async fn sense_clip_channel(peer_id: &str) -> SenseClipChannel {
                 "clip_wait",
                 serde_json::json!({ "ms": wait.as_millis() as u64 }),
             );
-            let (tx, rx) = mpsc::unbounded_channel();
-            let guard = Arc::new(TokioMutex::new(rx))
-                .try_lock_owned()
-                .expect("a new lock is free");
-            return SenseClipChannel {
-                conn_id: 0,
-                guard,
-                own_tx: Some(tx),
-            };
+            return SenseClipChannel::own();
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -353,44 +381,20 @@ impl<T: InvokeUiSession> Remote<T> {
                 #[cfg(not(any(target_os = "windows", feature = "unix-file-copy-paste")))]
                 let (_tx_holder, mut rx_clip_client) = mpsc::unbounded_channel::<i32>();
 
-                #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
-                let (_tx_holder, rx) = mpsc::unbounded_channel();
-                #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
-                let mut rx_clip_client_holder = (Arc::new(TokioMutex::new(rx)), None);
-                // Sense Remote (Sürüm 18): the sender of this round's own clipboard channel, kept
-                // open for the loop (`sense_clip_channel`).
-                #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
-                let mut _sense_own_clip_tx = None;
                 // Sense Remote (Sürüm 18): the lock is taken where it is found free (no second
-                // wait after the check, Codex K1).
+                // wait after the check, Codex K1). Sürüm 20 (Codex K1): the channel removes its
+                // own record at its end, while it still holds the lock (`SenseClipChannel`).
                 #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
-                let mut sense_clip_guard = None;
-                #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
-                {
-                    if self.handler.is_default() {
-                        let clip = sense_clip_channel(&self.handler.get_id()).await;
-                        self.client_conn_id = clip.conn_id;
-                        sense_clip_guard = Some(clip.guard);
-                        _sense_own_clip_tx = clip.own_tx;
-                        log::debug!("get cliprdr client for conn_id {}", self.client_conn_id);
-                        // An own channel is in no register: nothing of another round to remove
-                        // (Codex K2).
-                        if self.client_conn_id != 0 {
-                            let client_conn_id = self.client_conn_id;
-                            rx_clip_client_holder.1 = Some(crate::SimpleCallOnReturn {
-                                b: true,
-                                f: Box::new(move || {
-                                    clipboard::remove_channel_by_conn_id(client_conn_id);
-                                }),
-                            });
-                        }
-                    };
-                }
-                #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
-                let mut rx_clip_client = match sense_clip_guard {
-                    Some(guard) => guard,
-                    None => rx_clip_client_holder.0.clone().lock_owned().await,
+                let mut rx_clip_client = if self.handler.is_default() {
+                    let clip = sense_clip_channel(&self.handler.get_id()).await;
+                    self.client_conn_id = clip.conn_id;
+                    log::debug!("get cliprdr client for conn_id {}", self.client_conn_id);
+                    clip
+                } else {
+                    SenseClipChannel::own()
                 };
+                // Sense Remote (Sürüm 20, Codex K1): a closed clipboard receiver is not polled again.
+                let mut sense_clip_gate = crate::sense::clip_channel::ClipRxGate::default();
 
                 let mut status_timer =
                     crate::rustdesk_interval(time::interval(Duration::new(1, 0)));
@@ -446,7 +450,11 @@ impl<T: InvokeUiSession> Remote<T> {
                                 }
                             }
                         }
-                        _msg = rx_clip_client.recv() => {
+                        _msg = rx_clip_client.recv(), if sense_clip_gate.is_open() => {
+                            if sense_clip_gate.on_recv(&_msg) {
+                                log::warn!("Sense Remote: file clipboard channel closed, no longer polled");
+                                crate::sense::diag::event("conn", "clip_closed", serde_json::json!({}));
+                            }
                             #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
                             self.handle_local_clipboard_msg(&mut peer, _msg).await;
                         }
@@ -3822,11 +3830,12 @@ mod sense_clip_channel_tests {
     async fn the_old_round_leaving_gives_a_fresh_channel() {
         let (old_id, old_rx) = clipboard::get_rx_cliprdr_client("s18-leaves");
         let guard = old_rx.clone().lock_owned().await;
-        // The old round leaves after 300 ms: its channel goes with it.
+        // The old round leaves after 300 ms: its channel goes with it (Sürüm 20: the record
+        // first, then the lock, as `SenseClipChannel` drops).
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(300)).await;
-            drop(guard);
             clipboard::remove_channel_by_conn_id(old_id);
+            drop(guard);
         });
         let clip = sense_clip_channel("s18-leaves").await;
         assert!(clip.own_tx.is_none());
@@ -3848,5 +3857,41 @@ mod sense_clip_channel_tests {
         assert!(clip.guard.try_recv().is_err());
         assert!(!tx.is_closed());
         clipboard::remove_channel_by_conn_id(old_id);
+    }
+
+    // Sürüm 20 (Codex K1): an old round's end removes its record before it lets the lock go,
+    // so the round waiting on it gets a fresh channel whose sender is alive.
+    #[tokio::test]
+    async fn an_old_round_ending_leaves_the_new_one_a_live_channel() {
+        let old = sense_clip_channel("s20-race").await;
+        let old_id = old.conn_id;
+        assert_ne!(old_id, 0);
+        let waiting = tokio::spawn(sense_clip_channel("s20-race"));
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        drop(old);
+        let mut new = waiting.await.expect("the new round");
+        assert!(new.own_tx.is_none());
+        assert_ne!(new.conn_id, old_id);
+        assert_eq!(clipboard::get_client_conn_id("s20-race"), Some(new.conn_id));
+        clipboard::send_data(new.conn_id, clipboard::ClipboardFile::MonitorReady)
+            .expect("the new round's sender is registered");
+        assert!(matches!(
+            new.guard.try_recv(),
+            Ok(clipboard::ClipboardFile::MonitorReady)
+        ));
+        drop(new);
+        assert_eq!(clipboard::get_client_conn_id("s20-race"), None, "removed at its end");
+    }
+
+    // Sürüm 20 (Codex K1): an old round that ends after its record was replaced removes nothing.
+    #[tokio::test]
+    async fn an_old_round_does_not_remove_a_newer_record() {
+        let old = sense_clip_channel("s20-stale").await;
+        let old_id = old.conn_id;
+        clipboard::remove_channel_by_conn_id(old_id);
+        let (fresh_id, _fresh_rx) = clipboard::get_rx_cliprdr_client("s20-stale");
+        drop(old);
+        assert_eq!(clipboard::get_client_conn_id("s20-stale"), Some(fresh_id));
+        clipboard::remove_channel_by_conn_id(fresh_id);
     }
 }

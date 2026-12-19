@@ -880,6 +880,8 @@ pub mod single_conn;
 pub mod link_quality;
 // Sense Remote (Sürüm 18): connection setup time, the internet direct try's cap.
 pub mod conn_setup;
+// Sense Remote (Sürüm 20, Codex K1): the file clipboard channel's end without a spin.
+pub mod clip_channel;
 // Sense Remote (Sürüm 12, U168c): frame rate ceiling on direct connections.
 pub mod fps_policy;
 // Sense Remote (S12): Ctrl+Alt+Shift+1-9 favorites chord for the rdev shortcut matcher.
