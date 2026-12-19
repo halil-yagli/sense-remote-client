@@ -139,6 +139,8 @@ class _RemotePageState extends State<RemotePage>
   final _uniqueKey = UniqueKey();
 
   var _blockableOverlayState = BlockableOverlayState();
+  // Sense Remote (S19, black first picture): the body showed the picture at its last build.
+  bool _senseImageShown = false;
 
   final FocusNode _rawKeyFocusNode = FocusNode(debugLabel: "rawkeyFocusNode");
 
@@ -901,11 +903,23 @@ class _RemotePageState extends State<RemotePage>
       body: Obx(() {
         final imageReady = _ffi.ffiModel.pi.isSet.isTrue &&
             _ffi.ffiModel.waitForFirstImage.isFalse;
+        final firstShown = imageReady && !_senseImageShown;
+        _senseImageShown = imageReady;
         if (imageReady) {
           // If the privacy mode(disable physical displays) is switched,
           // we should not dismiss the dialog immediately.
-          if (DateTime.now().difference(togglePrivacyModeTime) >
-              const Duration(milliseconds: 3000)) {
+          // Sense Remote (S19, black first picture): except on the build that first shows the
+          // picture. The waiting phase's `emptyOverlay()` holds this state's GlobalKey; reused
+          // here, Flutter moves that Overlay up with its first entries (a transparent box), so
+          // the picture, the cards and the session layers are never shown: a black page until a
+          // later rebuild (a display or resolution change). Ghost mode at session start toggles
+          // privacy mode on the first image, inside the 3 s. `onEvent2UIRgba` dismissed the
+          // dialogs on that image already; one opened since then lived in the old Overlay, which
+          // goes away now, so it is dismissed too rather than left without a place.
+          if (senseRefreshBodyOverlay(
+              firstShown: firstShown,
+              sincePrivacyToggle:
+                  DateTime.now().difference(togglePrivacyModeTime))) {
             // `dismissAll()` is to ensure that the state is clean.
             // It's ok to call dismissAll() here.
             _ffi.dialogManager.dismissAll();
@@ -1611,3 +1625,11 @@ class CursorPaint extends StatelessWidget {
     );
   }
 }
+
+/// Sense Remote (S19, black first picture): whether the body is shown with a fresh
+/// [BlockableOverlayState] (after `dismissAll()`). Stock: when no privacy-mode toggle is in
+/// its last 3 s. Always on the build that first shows the picture (see the call site).
+@visibleForTesting
+bool senseRefreshBodyOverlay(
+        {required bool firstShown, required Duration sincePrivacyToggle}) =>
+    firstShown || sincePrivacyToggle > const Duration(milliseconds: 3000);
