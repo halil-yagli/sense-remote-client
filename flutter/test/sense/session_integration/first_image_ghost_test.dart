@@ -7,7 +7,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart' show MethodChannel, StandardMessageCodec;
 import 'package:flutter_hbb/common.dart' as common show isTest;
 import 'package:flutter_hbb/common.dart' show MyTheme, SessionID;
 import 'package:flutter_hbb/common/widgets/toolbar.dart' show togglePrivacyModeTime;
@@ -78,6 +78,12 @@ void main() {
         const MethodChannel('texture_rgba_renderer'), (call) async => null);
     addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('texture_rgba_renderer'), null));
+    // The picture keeps the screen awake (WakelockManager): answer the plugin's channel.
+    const wakelock = 'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMessageHandler(
+        wakelock, (_) async => const StandardMessageCodec().encodeMessage(<Object?>[null]));
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMessageHandler(wakelock, null));
     final controller = DesktopTabController(tabType: DesktopTabType.remoteScreen);
     controller.add(TabInfo(
       key: id,
@@ -106,7 +112,8 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
-    await tester.pump(const Duration(seconds: 3));
+    // The orphan grace (10 s) and the idle policy load (30 s) leave timers: let them run out.
+    await tester.pump(const Duration(seconds: 31));
   }
 
   /// Peer info came, the picture not yet: the waiting phase with its `emptyOverlay()`.
