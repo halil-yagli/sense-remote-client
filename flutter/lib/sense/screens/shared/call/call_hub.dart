@@ -180,8 +180,22 @@ class SenseCallHub extends ChangeNotifier {
     unawaited(_firstCamera());
   }
 
+  /// Sürüm 19 (kamera): how long the first camera waits for the core to know the call.
+  static const Duration firstCameraWait = Duration(seconds: 3);
+  static const Duration _firstCameraStep = Duration(milliseconds: 100);
+
+  /// Sürüm 19: the state is read again until the core knows the call (or [firstCameraWait]
+  /// passed). Before, it was read once at the start: on a Mac the camera list comes back at
+  /// once (Windows opens every camera first), so a call the core had not registered yet was
+  /// taken for "no video" and the camera never started.
   Future<void> _firstCamera() async {
     await loadCameras();
+    final until = DateTime.now().add(firstCameraWait);
+    while (_running && !_disposed) {
+      refresh();
+      if (_state.available || !DateTime.now().isBefore(until)) break;
+      await Future<void>.delayed(_firstCameraStep);
+    }
     if (!_running || _disposed) return;
     final s = _state;
     if (!s.videoCall || s.me != SenseCamStatus.off || _cams.isEmpty) return;
