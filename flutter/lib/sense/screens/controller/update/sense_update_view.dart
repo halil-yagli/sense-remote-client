@@ -125,6 +125,11 @@ class _SenseUpdateWatchState extends State<SenseUpdateWatch> {
   /// goes on to the connection question instead of a plain request.
   bool _nowAfterMac = false;
 
+  /// What is stored as seen. The "Güncellendi" notice counts as seen the
+  /// moment it is shown once (not only when Tamam is pressed), so it never
+  /// comes back at the next start; this session keeps showing it until Tamam.
+  String? _storedSeen;
+
   @override
   void initState() {
     super.initState();
@@ -134,6 +139,7 @@ class _SenseUpdateWatchState extends State<SenseUpdateWatch> {
     } catch (_) {}
     _ui = SenseUpdateUiState(
         seenInstalled: seen.isEmpty ? null : seen, canCancel: widget.backend.canCancel);
+    _storedSeen = _ui.seenInstalled;
     _poll();
     _timer = Timer.periodic(widget.interval, (_) => _poll());
   }
@@ -160,6 +166,7 @@ class _SenseUpdateWatchState extends State<SenseUpdateWatch> {
       }
       _status = next;
     });
+    _rememberNoticeShown(next);
     widget.onStatus?.call(next);
   }
 
@@ -196,10 +203,19 @@ class _SenseUpdateWatchState extends State<SenseUpdateWatch> {
     await _poll();
   }
 
+  /// The notice is shown once: store its key as soon as it is on screen.
+  void _rememberNoticeShown(SenseUpdateStatus s) {
+    final key = senseInstalledNoticeKey(s);
+    if (key == null || key == _storedSeen) return;
+    _storedSeen = key;
+    widget.backend.setSeenInstalled(key).catchError((_) {});
+  }
+
   void _close() {
     final key = senseInstalledNoticeKey(_status);
     if (key == null) return;
     setState(() => _ui = _ui.copyWith(seenInstalled: key));
+    _storedSeen = key;
     widget.backend.setSeenInstalled(key).catchError((_) {});
   }
 

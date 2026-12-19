@@ -483,6 +483,32 @@ void main() {
       expect(find.byKey(const Key('none')), findsOneWidget);
     });
 
+    testWidgets('S19: "Güncellendi" shows once even when Tamam is never pressed',
+        (tester) async {
+      final b = _FakeBackend({
+        'current': 4,
+        'last_result': {'state': 'installed', 'from': 3, 'to': 4, 'at': 9}
+      });
+      await _pump(tester, _watch(b));
+      // First start: shown, and stored as seen at once.
+      expect(find.text('Güncellendi: Sürüm 4'), findsOneWidget);
+      expect(b.seen, '4:9');
+      // Next starts, no Tamam in between: gone.
+      for (var i = 0; i < 2; i++) {
+        await tester.pumpWidget(const SizedBox());
+        await _pump(tester, _watch(b));
+        expect(find.byKey(const Key('none')), findsOneWidget);
+      }
+      // A newer update shows its own notice once more.
+      b.json = {
+        'current': 5,
+        'last_result': {'state': 'installed', 'from': 4, 'to': 5, 'at': 20}
+      };
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, _watch(b));
+      expect(find.text('Güncellendi: Sürüm 5'), findsOneWidget);
+    });
+
     testWidgets('macOS: the warning is the second step of the strip; Vazgeç does not update',
         (tester) async {
       final b =
