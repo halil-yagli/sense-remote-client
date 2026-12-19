@@ -102,6 +102,8 @@ pub struct Remote<T: InvokeUiSession> {
     sense_login_at: Option<Instant>,
     sense_login_display: i32,
     sense_no_frame: crate::sense::link_quality::NoFrameWatch,
+    // Sense Remote (Sürüm 18): start → transport → login → first frame of this round.
+    sense_setup: crate::sense::conn_setup::SetupClock,
     #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
     client_conn_id: i32, // used for file clipboard
     data_count: Arc<AtomicUsize>,
@@ -141,6 +143,59 @@ impl ParsedPeerInfo {
     }
 }
 
+/// Sense Remote (Sürüm 18): this round's file clipboard channel, locked.
+#[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+struct SenseClipChannel {
+    /// The registered channel's id; 0 = an own channel (file copy and paste off this round).
+    conn_id: i32,
+    /// The receiver's lock, held for the loop.
+    guard: hbb_common::tokio::sync::OwnedMutexGuard<mpsc::UnboundedReceiver<clipboard::ClipboardFile>>,
+    /// With an own channel its sender: it must live as long as the loop (a closed channel
+    /// would make the loop spin).
+    own_tx: Option<mpsc::UnboundedSender<clipboard::ClipboardFile>>,
+}
+
+/// Sense Remote (Sürüm 18): the channel is per peer id and its receiver is a lock a connection
+/// loop holds for its whole life, so a reconnect could wait on the older round of the session
+/// (2026-12-17: 24 s, the Host was never answered). The lock is taken here, where it is found
+/// free (no gap between the check and the lock). Asked again every 100 ms (a round that left
+/// took its channel away; a fresh one comes then). After
+/// [`CLIP_LOCK_WAIT_MS`](crate::sense::conn_setup::CLIP_LOCK_WAIT_MS) the round goes on with an
+/// own channel that is in no register (`conn_id` 0): its end removes nothing of the other round.
+#[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+async fn sense_clip_channel(peer_id: &str) -> SenseClipChannel {
+    let wait = Duration::from_millis(crate::sense::conn_setup::CLIP_LOCK_WAIT_MS);
+    let deadline = Instant::now() + wait;
+    loop {
+        let (conn_id, rx) = clipboard::get_rx_cliprdr_client(peer_id);
+        if let Ok(guard) = rx.try_lock_owned() {
+            return SenseClipChannel {
+                conn_id,
+                guard,
+                own_tx: None,
+            };
+        }
+        if Instant::now() >= deadline {
+            log::warn!("Sense Remote: file clipboard channel still held by an older round, using an own one");
+            crate::sense::diag::event(
+                "conn",
+                "clip_wait",
+                serde_json::json!({ "ms": wait.as_millis() as u64 }),
+            );
+            let (tx, rx) = mpsc::unbounded_channel();
+            let guard = Arc::new(TokioMutex::new(rx))
+                .try_lock_owned()
+                .expect("a new lock is free");
+            return SenseClipChannel {
+                conn_id: 0,
+                guard,
+                own_tx: Some(tx),
+            };
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 impl<T: InvokeUiSession> Remote<T> {
     pub fn new(
         handler: Session<T>,
@@ -167,6 +222,7 @@ impl<T: InvokeUiSession> Remote<T> {
             sense_login_at: None,
             sense_login_display: 0,
             sense_no_frame: Default::default(),
+            sense_setup: Default::default(),
             #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
             client_conn_id: 0,
             data_count: Arc::new(AtomicUsize::new(0)),
@@ -227,6 +283,7 @@ impl<T: InvokeUiSession> Remote<T> {
         self.sense_got_frame = false;
         self.sense_login_at = None;
         self.sense_no_frame = Default::default();
+        self.sense_setup.start();
         if self.handler.is_default() {
             let sid = crate::sense::log_upload::controller_started(&self.handler.get_id());
             *self.sense_sid.lock().unwrap_or_else(|e| e.into_inner()) = sid;
@@ -272,6 +329,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 } else {
                     stream_type
                 };
+                self.sense_setup.transport(direct, stream_type); // Sense Remote (Sürüm 18)
                 self.handler
                     .set_connection_type(is_secured, direct, stream_type); // flutter -> connection_ready
                 if !is_secured
@@ -299,23 +357,40 @@ impl<T: InvokeUiSession> Remote<T> {
                 let (_tx_holder, rx) = mpsc::unbounded_channel();
                 #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
                 let mut rx_clip_client_holder = (Arc::new(TokioMutex::new(rx)), None);
+                // Sense Remote (Sürüm 18): the sender of this round's own clipboard channel, kept
+                // open for the loop (`sense_clip_channel`).
+                #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+                let mut _sense_own_clip_tx = None;
+                // Sense Remote (Sürüm 18): the lock is taken where it is found free (no second
+                // wait after the check, Codex K1).
+                #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+                let mut sense_clip_guard = None;
                 #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
                 {
                     if self.handler.is_default() {
-                        (self.client_conn_id, rx_clip_client_holder.0) =
-                            clipboard::get_rx_cliprdr_client(&self.handler.get_id());
+                        let clip = sense_clip_channel(&self.handler.get_id()).await;
+                        self.client_conn_id = clip.conn_id;
+                        sense_clip_guard = Some(clip.guard);
+                        _sense_own_clip_tx = clip.own_tx;
                         log::debug!("get cliprdr client for conn_id {}", self.client_conn_id);
-                        let client_conn_id = self.client_conn_id;
-                        rx_clip_client_holder.1 = Some(crate::SimpleCallOnReturn {
-                            b: true,
-                            f: Box::new(move || {
-                                clipboard::remove_channel_by_conn_id(client_conn_id);
-                            }),
-                        });
+                        // An own channel is in no register: nothing of another round to remove
+                        // (Codex K2).
+                        if self.client_conn_id != 0 {
+                            let client_conn_id = self.client_conn_id;
+                            rx_clip_client_holder.1 = Some(crate::SimpleCallOnReturn {
+                                b: true,
+                                f: Box::new(move || {
+                                    clipboard::remove_channel_by_conn_id(client_conn_id);
+                                }),
+                            });
+                        }
                     };
                 }
                 #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
-                let mut rx_clip_client = rx_clip_client_holder.0.lock().await;
+                let mut rx_clip_client = match sense_clip_guard {
+                    Some(guard) => guard,
+                    None => rx_clip_client_holder.0.clone().lock_owned().await,
+                };
 
                 let mut status_timer =
                     crate::rustdesk_interval(time::interval(Duration::new(1, 0)));
@@ -392,6 +467,14 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
                         }
                         _ = status_timer.tick() => {
+                            // Sense Remote (Sürüm 18): a newer round of this session started
+                            // (reconnect); this one leaves now instead of holding the session's
+                            // shared parts until its own 30 s timeout.
+                            if self.handler.connection_round_state.lock().unwrap().is_round_gt(round) {
+                                log::info!("Sense Remote: a newer connection round started, round {round} leaves");
+                                crate::sense::diag::kinds::conn_drop("yeni_tur", None);
+                                break;
+                            }
                             if self.handler.is_restarting_remote_device()
                                 && last_recv_time.elapsed() >= RESTART_REMOTE_DEVICE_NO_DATA_TIMEOUT
                             {
@@ -675,7 +758,8 @@ impl<T: InvokeUiSession> Remote<T> {
         }
 
         #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
-        if self.handler.is_default() && _set_disconnected_ok {
+        // Sense Remote (Sürüm 18): 0 = this round ran on an own channel (`sense_clip_channel`).
+        if self.handler.is_default() && _set_disconnected_ok && self.client_conn_id != 0 {
             // Linux client cleanup runs synchronously in try_stop_clipboard() before FUSE is
             // unmounted. Keep this async path for other file-clipboard platforms.
             crate::clipboard::try_empty_clipboard_files(ClipboardSide::Client, self.client_conn_id);
@@ -1981,6 +2065,12 @@ impl<T: InvokeUiSession> Remote<T> {
                         );
                     }
                     self.sense_got_frame = true;
+                    // Sense Remote (Sürüm 18): how long this round took to show a picture.
+                    if self.handler.is_default() {
+                        if let Some(fields) = self.sense_setup.first_frame() {
+                            crate::sense::diag::event("conn", "setup", fields);
+                        }
+                    }
                     if !self.first_frame {
                         self.first_frame = true;
                         self.handler.close_success();
@@ -2042,6 +2132,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     Some(login_response::Union::PeerInfo(pi)) => {
                         self.sense_logged_in = true;
                         self.sense_login_at = Some(Instant::now()); // Sense Remote (#121)
+                        self.sense_setup.login(); // Sense Remote (Sürüm 18)
                         self.sense_login_display = pi.current_display;
                         // Sense Remote (#103): the Host's platform, version and display sizes.
                         crate::sense::diag::kinds::peer_info(&pi);
@@ -3692,5 +3783,66 @@ mod kept_cursor_tests {
         let mut bomb = compressed(4, 4);
         bomb.colors = hbb_common::compress::compress(&vec![0u8; 1 << 20]).into();
         assert!(kept_cursor_rgba(bomb).is_err(), "more pixels than its size");
+    }
+}
+
+// Sense Remote (Sürüm 18): a reconnect is not held up by the older round's clipboard channel.
+#[cfg(test)]
+#[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+mod sense_clip_channel_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_free_channel_is_taken_locked() {
+        let clip = sense_clip_channel("s18-free").await;
+        assert!(clip.own_tx.is_none());
+        assert_ne!(clip.conn_id, 0);
+        assert_eq!(clipboard::get_client_conn_id("s18-free"), Some(clip.conn_id));
+        // Held: a second taker does not get it (Codex K1).
+        let (_, rx) = clipboard::get_rx_cliprdr_client("s18-free");
+        assert!(rx.try_lock().is_err());
+        clipboard::remove_channel_by_conn_id(clip.conn_id);
+    }
+
+    #[tokio::test]
+    async fn two_rounds_at_once_never_both_wait_unbounded() {
+        let (a, b) = tokio::join!(sense_clip_channel("s18-both"), sense_clip_channel("s18-both"));
+        // One has the registered channel; the other, after the wait, an own one (Codex K1).
+        let owns = [a.own_tx.is_some(), b.own_tx.is_some()];
+        assert_eq!(owns.iter().filter(|o| **o).count(), 1);
+        let registered = if a.own_tx.is_none() { &a } else { &b };
+        clipboard::remove_channel_by_conn_id(registered.conn_id);
+    }
+
+    #[tokio::test]
+    async fn the_old_round_leaving_gives_a_fresh_channel() {
+        let (old_id, old_rx) = clipboard::get_rx_cliprdr_client("s18-leaves");
+        let guard = old_rx.clone().lock_owned().await;
+        // The old round leaves after 300 ms: its channel goes with it.
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            drop(guard);
+            clipboard::remove_channel_by_conn_id(old_id);
+        });
+        let clip = sense_clip_channel("s18-leaves").await;
+        assert!(clip.own_tx.is_none());
+        assert_ne!(clip.conn_id, old_id);
+        clipboard::remove_channel_by_conn_id(clip.conn_id);
+    }
+
+    #[tokio::test]
+    async fn a_held_channel_gives_an_own_one_that_removes_nothing() {
+        let (old_id, old_rx) = clipboard::get_rx_cliprdr_client("s18-held");
+        let _guard = old_rx.clone().lock_owned().await;
+        let started = Instant::now();
+        let mut clip = sense_clip_channel("s18-held").await;
+        assert!(started.elapsed() >= Duration::from_millis(crate::sense::conn_setup::CLIP_LOCK_WAIT_MS));
+        // Its own channel, in no register: the old round's entry stays (Codex K2).
+        assert_eq!(clip.conn_id, 0);
+        assert_eq!(clipboard::get_client_conn_id("s18-held"), Some(old_id));
+        let tx = clip.own_tx.take().expect("an own channel");
+        assert!(clip.guard.try_recv().is_err());
+        assert!(!tx.is_closed());
+        clipboard::remove_channel_by_conn_id(old_id);
     }
 }

@@ -878,6 +878,8 @@ pub mod curtain_mac;
 pub mod single_conn;
 // Sense Remote (S10): connection quality the app shows (last frame age, loss estimate).
 pub mod link_quality;
+// Sense Remote (Sürüm 18): connection setup time, the internet direct try's cap.
+pub mod conn_setup;
 // Sense Remote (Sürüm 12, U168c): frame rate ceiling on direct connections.
 pub mod fps_policy;
 // Sense Remote (S12): Ctrl+Alt+Shift+1-9 favorites chord for the rdev shortcut matcher.
