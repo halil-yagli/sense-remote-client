@@ -233,6 +233,37 @@ pub fn remove_channel_by_conn_id(conn_id: i32) {
     }
 }
 
+/// Sense Remote (Sürüm 20, Codex K1): whether the channel of `conn_id` is still registered with
+/// `receiver` (a receiver taken from the register may have lost its record, and its sender, since).
+pub fn is_channel_registered(
+    conn_id: i32,
+    receiver: &Arc<TokioMutex<UnboundedReceiver<ClipboardFile>>>,
+) -> bool {
+    VEC_MSG_CHANNEL
+        .read()
+        .unwrap()
+        .iter()
+        .any(|x| x.conn_id == conn_id && Arc::ptr_eq(&x.receiver, receiver))
+}
+
+/// Sense Remote (Sürüm 20, Codex K1): removes the channel of `conn_id` only if it is still the
+/// one whose receiver is `receiver` (the caller's own record). Returns whether it removed it.
+pub fn remove_channel_if_owned(
+    conn_id: i32,
+    receiver: &Arc<TokioMutex<UnboundedReceiver<ClipboardFile>>>,
+) -> bool {
+    let mut lock = VEC_MSG_CHANNEL.write().unwrap();
+    if let Some(index) = lock
+        .iter()
+        .position(|x| x.conn_id == conn_id && Arc::ptr_eq(&x.receiver, receiver))
+    {
+        lock.remove(index);
+        true
+    } else {
+        false
+    }
+}
+
 #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
 #[inline]
 pub fn send_data(conn_id: i32, data: ClipboardFile) -> Result<(), CliprdrError> {
