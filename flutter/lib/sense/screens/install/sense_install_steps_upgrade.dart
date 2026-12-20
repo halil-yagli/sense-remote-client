@@ -35,6 +35,59 @@ SenseUpgradeMode senseUpgradeMode(
       : SenseUpgradeMode.upgrade;
 }
 
+/// Sense Remote (Sürüm 20): what the setup page reads about this computer's role.
+/// [coreRole] = the core's installed role (`crate::sense::installed_role()`: Windows HKLM
+/// `Role`, macOS the root-owned state file). The three locks are the hard settings at start
+/// (`src/sense.rs` `role_settings`); since Sürüm 14 they are on without a role as well (closed
+/// default), so they never say whether a role is installed.
+class SenseInstallRoleSignals {
+  const SenseInstallRoleSignals(
+      {required this.coreRole,
+      required this.incomingOnly,
+      required this.outgoingOnly,
+      required this.settingsDisabled});
+
+  final bool coreRole;
+  final bool incomingOnly;
+  final bool outgoingOnly;
+  final bool settingsDisabled;
+
+  /// Host side of the installed role (shown on the upgrade screen).
+  bool get host => !outgoingOnly;
+
+  /// Controller side of the installed role (shown on the upgrade screen).
+  bool get controller => !incomingOnly;
+}
+
+/// Pure: whether the setup page treats this computer as one with an installed Sense role.
+bool senseInstallRoleInstalled(SenseInstallRoleSignals role) =>
+    role.incomingOnly || role.outgoingOnly || role.settingsDisabled;
+
+/// Pure (Windows): [senseUpgradeMode] for the signals the setup page read.
+SenseUpgradeMode senseInstallUpgradeMode(
+        {required SenseInstallRoleSignals role,
+        required int installed,
+        required int current}) =>
+    senseUpgradeMode(
+        roleInstalled: senseInstallRoleInstalled(role),
+        installed: installed,
+        current: current);
+
+/// Pure (macOS start-up): the setup page opens instead of the main window when no role is
+/// installed (the wizard), or when the new app was dragged over an installed one and the move
+/// is not finished ([needsMove], "Geçişi tamamla").
+bool senseMacBootOpensSetup(
+        {required SenseInstallRoleSignals role, required bool needsMove}) =>
+    !senseInstallRoleInstalled(role) || needsMove;
+
+/// Pure (macOS setup page): the upgrade ("Geçişi tamamla") instead of the wizard only on a
+/// computer with an installed role whose bundle still has to be moved.
+bool senseMacOffersUpgrade(
+        {required SenseInstallRoleSignals role,
+        required int current,
+        required bool needsMove}) =>
+    senseInstallRoleInstalled(role) && current > 0 && needsMove;
+
 /// Pure (macOS): output of `stat -f '%u %Lp'` for the paths root executes. Trusted when every
 /// one of the `expected` lines is owned by uid 0 and not writable by group or others (the rule
 /// of `bundle_file_trusted` in `src/sense/identity/mac_script.rs`). Anything unreadable counts
