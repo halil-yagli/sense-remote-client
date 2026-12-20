@@ -59,9 +59,10 @@ class SenseInstallRoleSignals {
   bool get controller => !incomingOnly;
 }
 
-/// Pure: whether the setup page treats this computer as one with an installed Sense role.
-bool senseInstallRoleInstalled(SenseInstallRoleSignals role) =>
-    role.incomingOnly || role.outgoingOnly || role.settingsDisabled;
+/// Pure: whether the setup page treats this computer as one with an installed Sense role. Only
+/// the core answers; the locks are on without a role too (Sürüm 20: they opened the upgrade
+/// screen on a computer that never had Sense Remote).
+bool senseInstallRoleInstalled(SenseInstallRoleSignals role) => role.coreRole;
 
 /// Pure (Windows): [senseUpgradeMode] for the signals the setup page read.
 SenseUpgradeMode senseInstallUpgradeMode(
@@ -73,8 +74,9 @@ SenseUpgradeMode senseInstallUpgradeMode(
         installed: installed,
         current: current);
 
-/// Pure (macOS start-up): the setup page opens instead of the main window when no role is
-/// installed (the wizard), or when the new app was dragged over an installed one and the move
+/// Pure (macOS start-up): on macOS the app itself is the setup file, so the setup page opens
+/// instead of the main window when no role is installed (the wizard; Windows gets there with the
+/// `--install` argument of the setup exe), or when the new app was dragged over an installed one and the move
 /// is not finished ([needsMove], "Geçişi tamamla").
 bool senseMacBootOpensSetup(
         {required SenseInstallRoleSignals role, required bool needsMove}) =>

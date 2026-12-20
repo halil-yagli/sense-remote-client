@@ -30,11 +30,6 @@ const int kSenseRetryAfterSeconds = 60;
 /// are macOS only; `upgrade` replaces the whole flow on a computer with an older version.
 enum SenseInstallStep { upgrade, applications, account, role, info, summary, permissions, done }
 
-/// Pure: on macOS the app itself is the setup file, so a launch without an installed role
-/// opens the wizard (Windows gets there with the `--install` argument of the setup exe).
-bool senseMacNeedsSetup({required bool isMac, required bool roleInstalled}) =>
-    isMac && !roleInstalled;
-
 /// What the employee can do about a refused registration (panel `EnrollErrorCode`).
 enum SenseEnrollAction { retry, relogin, edit, wait, none }
 

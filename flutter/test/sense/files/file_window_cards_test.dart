@@ -18,6 +18,6 @@ void main() {
     expect(src, isNot(contains("showLoading(translate('Connecting...')")));
     final i = src.indexOf("translate('Connecting...')");
     expect(i, isNonNegative, reason: 'the stock fallback stays (nothing deleted)');
-    expect(src.substring(src.lastIndexOf('\n', i - 120), i), contains('!senseRoleInstalled()'));
+    expect(src.substring(src.lastIndexOf('\n', i - 120), i), contains('!senseUiActive()'));
   });
 }

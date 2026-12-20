@@ -295,6 +295,7 @@ final Map<String, Object? Function()> kBindDefaults = {
   'mainSenseGrants': () => Future<String>.value(''),
   'mainSenseGrantsRefresh': () => Future<void>.value(),
   'mainSenseUiVisible': () => Future<void>.value(),
+  'mainSenseRoleInstalled': () => false,
   'mainSenseRoleStatus': () => Future<String>.value(''),
   'mainSenseRoleChangeBegin': () => Future<String>.value(''),
   'mainSenseRoleChangeStatus': () => Future<String>.value(''),

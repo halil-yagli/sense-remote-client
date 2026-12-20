@@ -2737,6 +2737,13 @@ pub fn main_sense_ui_visible(visible: bool) {
     crate::sense::grants::set_ui_visible(visible)
 }
 
+// Sense Remote (Sürüm 20): whether a Sense role is installed (Windows HKLM `Role`, macOS the
+// state file); read only. The role locks (`is_outgoing_only`, `is_disable_settings`) are on
+// without a role as well (closed default) and never answer this.
+pub fn main_sense_role_installed() -> SyncReturn<bool> {
+    SyncReturn(crate::sense::role_installed())
+}
+
 // S4 / H2 (D3b): changing this computer's role from the app.
 pub fn main_sense_role_status() -> String {
     crate::sense::role_change::ffi_role_status()

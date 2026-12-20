@@ -165,7 +165,26 @@ pub fn apply_role(role: Option<SenseRole>) {
 /// a role that can not be read is `None` here, and `None` is closed everywhere (`role_settings`,
 /// `conn_policy`), so both readings lock the same way.
 pub fn installed_role() -> Option<SenseRole> {
-    match installed_role_state() {
+    role_or_closed(installed_role_state())
+}
+
+/// Sense Remote (Sürüm 20): whether a Sense role is installed on this computer, the only answer
+/// to that question for the UI (`main_sense_role_installed`). Read only. Not the role locks:
+/// `role_settings(None)` turns them on without a role too (closed default), so a computer that
+/// never had Sense Remote looked installed to the setup page.
+pub fn role_installed() -> bool {
+    role_installed_from(installed_role_state())
+}
+
+/// Pure part of `role_installed`: a role that can not be read or is not valid is not installed
+/// (same as `installed_role`; the core treats it as no role).
+fn role_installed_from(state: Result<Option<SenseRole>, String>) -> bool {
+    matches!(state, Ok(Some(_)))
+}
+
+/// Pure part of `installed_role`: a role that can not be read is `None` (closed).
+fn role_or_closed(state: Result<Option<SenseRole>, String>) -> Option<SenseRole> {
+    match state {
         Ok(role) => role,
         Err(err) => {
             hbb_common::throttled_log!(
@@ -1293,6 +1312,32 @@ mod tests {
         assert!(hard.contains(&("disable-ab", "Y")));
         assert!(builtin.iter().all(|(k, _)| *k != CLI));
         assert!(hard.iter().all(|(k, _)| ROLE_HARD_KEYS.contains(k)));
+    }
+
+    #[test]
+    fn role_installed_only_with_a_readable_role() {
+        // Sürüm 20: a computer that never had Sense Remote (no `Role`) runs with the closed
+        // default locks, but it is not installed; the setup page must show the wizard.
+        let none = role_state_from(Ok(None));
+        assert!(!role_installed_from(none.clone()));
+        let (hard, _) = role_settings(role_or_closed(none));
+        assert!(hard.contains(&("conn-type", "outgoing")));
+        assert!(hard.contains(&("disable-settings", "Y")));
+        for raw in ["host", "controller", "both"] {
+            let state = role_state_from(Ok(Some(raw.to_owned())));
+            assert!(role_installed_from(state.clone()), "{raw}");
+            assert_eq!(role_installed_from(state.clone()), role_or_closed(state).is_some());
+        }
+        for raw in [
+            Ok(Some("Host".to_owned())),
+            Ok(Some(String::new())),
+            Ok(Some("garbage".to_owned())),
+            Err("access denied".to_owned()),
+        ] {
+            let state = role_state_from(raw.clone());
+            assert!(!role_installed_from(state.clone()), "{raw:?}");
+            assert_eq!(role_or_closed(state), None, "{raw:?}");
+        }
     }
 
     #[test]
