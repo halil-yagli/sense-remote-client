@@ -450,12 +450,9 @@ jobs:
         shell: bash
         run: |
           FEATURES=$(python3 ./build.py --portable --flutter --skip-portable-pack --hwcodec --vram --print-features)
-          # Intel koşucuda aarch64 test ikilisi çalışmaz (Rosetta yalnız x86_64 çalıştırır): derlenir, koşmaz.
-          if [ "$(uname -m)" = "x86_64" ]; then
-            cargo test --locked --release --lib --no-run --features "$FEATURES"
-          else
-            cargo test --locked --release --lib --features "$FEATURES"
-          fi
+          # Kosulsuz: Windows kosucusu her zaman x86_64'tur ve testler burada KOSAR. Betik gecen
+          # test sayisini da denetler (derlenip kosmayan testler adimi dusurur).
+          bash .github/scripts/sense-rust-tests.sh run "$FEATURES"
 
       - name: Build self-extracted executable
         shell: bash
@@ -737,10 +734,12 @@ jobs:
         run: |
           FEATURES=$(./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }} --print-features)
           # Intel kosucuda (CARGO_BUILD_TARGET=aarch64-apple-darwin) test ikilisi calismaz: derlenir, kosmaz.
+          # Bu durum sessiz kalmaz: kosu ozetinde uyari gorunur.
           if [ "$(uname -m)" = "x86_64" ]; then
             cargo test --locked --release --lib --no-run --features "$FEATURES"
+            echo "::warning title=Mac Rust testleri kosmadi::Intel kosucuda Apple Silicon test ikilisi calismaz; testler yalniz derlendi. Yayin icin Apple Silicon kosucu kullanin (SENSE_MACOS_RUNNER)."
           else
-            cargo test --locked --release --lib --features "$FEATURES"
+            bash .github/scripts/sense-rust-tests.sh run "$FEATURES"
           fi
 
   # Sense Remote: Mac uygulama imzasi + dmg. Uygulamayi imzalamak icin p12 sirlari ("imza" ortami)
