@@ -52,7 +52,7 @@ import 'package:flutter_hbb/utils/scale.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/data/session_hub.dart';
 // Sense Remote (Sürüm 12, #162, #164, #159): Sense cards and dialogs instead of stock boxes.
 import 'package:flutter_hbb/sense/screens/session/layers/connect_cards.dart'
-    show SenseConnectCards;
+    show SenseConnectCards, senseWindowsSessionsFrom;
 import 'package:flutter_hbb/sense/components/sense_dialog.dart';
 import 'package:flutter_hbb/sense/components/button.dart' show SenseButtonKind;
 import 'package:flutter_hbb/sense/strings/connect.dart';

@@ -10,7 +10,6 @@ import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../../../common.dart' show connect, gFFI;
-import '../../../../models/group_model.dart' show senseIsStale;
 import '../../../../models/platform_model.dart' show bind;
 import '../../../diag_log.dart';
 import '../../../sense.dart';
@@ -126,9 +125,7 @@ class _SenseComputersPageState extends State<SenseComputersPage> with WindowList
       if (!mounted) return;
       _backoff.looked(now, answered: r.status != 0);
       // Without a pull the "list is old" line still comes on time.
-      if (r.status == 0 && senseIsStale(gFFI.groupModel.senseLastOkAt, DateTime.now())) {
-        gFFI.groupModel.senseStale.value = true;
-      }
+      if (r.status == 0) gFFI.groupModel.senseMarkPull(ok: false, startedAt: now, now: DateTime.now());
       if (force || (front && r.status != 0) || senseNeedsPull(r, knownEtag: _etag, lastPullAt: _lastPullAt, now: now)) {
         final before = gFFI.groupModel.senseLastOkAt;
         await gFFI.groupModel.pull(force: true, quiet: true);
