@@ -12,6 +12,22 @@ class _ThrowingRole extends FakeRole {
   Future<String> begin(String target) async => throw StateError('bridge');
 }
 
+/// The bridge after the role was stored: the new roles, and still "restarting" (it stays so until
+/// the process ends).
+class _StuckRestart extends FakeRole {
+  bool stored = false;
+  @override
+  Future<String> changeStatus() async {
+    stored = true;
+    return '{"stage":"restarting"}';
+  }
+
+  @override
+  Future<String> status() async => stored
+      ? '{"roles":["host","controller"],"pending":{"target":"both","stage":"restarting"},"error":null}'
+      : await super.status();
+}
+
 void main() {
   test('applying for too long: gives up with a message and a way back (Vazgeç)', () async {
     var t = kNow;
@@ -51,6 +67,34 @@ void main() {
     await c.tick();
     expect(c.stage, SenseRoleStage.restarting);
     expect(restarted, 1);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(c.stage, SenseRoleStage.idle);
+    expect(c.error, SenseHostStrings.roleErrReopen);
+    c.dispose();
+  });
+
+  test('reopen fails while the bridge still says "restarting": the message stays, the roles are read', () async {
+    final fake = _StuckRestart();
+    final c = SenseRoleController(fake,
+        interval: const Duration(days: 1), now: () => kNow, reopenWait: const Duration(milliseconds: 30));
+    await c.load();
+    c.toggle(SenseRole.controller);
+    await c.verify();
+    await c.tick();
+    expect(c.stage, SenseRoleStage.restarting);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(c.stage, SenseRoleStage.idle);
+    expect(c.error, SenseHostStrings.roleErrReopen);
+    expect(c.current, {SenseRole.host, SenseRole.controller});
+    c.dispose();
+  });
+
+  test('the page opened again during a hanging reopen gets out as well', () async {
+    final fake = _StuckRestart()..stored = true;
+    final c = SenseRoleController(fake,
+        interval: const Duration(days: 1), now: () => kNow, reopenWait: const Duration(milliseconds: 30));
+    await c.load();
+    expect(c.stage, SenseRoleStage.restarting);
     await Future<void>.delayed(const Duration(milliseconds: 80));
     expect(c.stage, SenseRoleStage.idle);
     expect(c.error, SenseHostStrings.roleErrReopen);

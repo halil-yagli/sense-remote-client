@@ -19,8 +19,9 @@
 //! `roll_back` (§5.2): new bundle → `*.failed-update`, `prev` → `/Applications` (`ditto`),
 //! `chown -R root:wheel` + `chmod -R go-w`, daemon and agents `kickstart -k`,
 //! `State=rolled_back`. The `*.failed-update` copy is removed after a good rollback: upstream
-//! refuses every later update while it exists. A rollback that fails writes `State=failed` +
-//! `rollback_failed` (the guard then stops instead of trying again every minute).
+//! refuses every later update while it exists. Sense Remote (Sürüm 21, KG-5): a rollback that fails
+//! keeps the state and only notes `rollback_failed`, so the guard tries again a minute later (as on
+//! Windows).
 //!
 //! `self_check` (§5.3), at the start of the daemon when `State=installing` and `Target` is this
 //! build's version: a role is installed, the RustDesk ID equals `FromId`, the device key hash
@@ -48,6 +49,10 @@ pub const PREV_DIR_NAME: &str = "prev";
 pub const DOWNLOAD_DIR_NAME: &str = "dl";
 /// Suffix of the bundle that failed (upstream's name for the same thing).
 pub const FAILED_SUFFIX: &str = ".failed-update";
+/// Suffix of the old bundle while the update script runs (upstream's name).
+pub const BACKUP_SUFFIX: &str = ".bak";
+/// Suffix of the old version's copy until it takes the app's place in a rollback.
+pub const RESTORE_SUFFIX: &str = ".sense-restore";
 
 /// Where downloads go (the privileged folder), path only: no file system work. `None` outside
 /// macOS.
@@ -220,8 +225,9 @@ pub fn self_check_verdict(
     Some(next)
 }
 
-/// The record after a rollback: `rolled_back` with the reason the new version failed, or
-/// `failed` + `rollback_failed`.
+/// The record after a rollback: `rolled_back` with the reason the new version failed. After a
+/// failed one the state stays (`installing` / `unhealthy`: `guard::decide` rolls back again) and
+/// only `last_error` says `rollback_failed`.
 pub fn rolled_back_record(stored: Option<&Persisted>, ok: bool) -> Persisted {
     let mut next = stored.cloned().unwrap_or(Persisted {
         state: StoredState::Idle,
@@ -237,20 +243,55 @@ pub fn rolled_back_record(stored: Option<&Persisted>, ok: bool) -> Persisted {
         healthy_at: None,
     });
     if ok {
+        let unhealthy = next.state == StoredState::Unhealthy;
         next.state = StoredState::RolledBack;
-        if next.last_error.is_none() {
-            next.last_error = Some(UpdateError::HealthTimeout);
+        // A reason noted by an earlier failed try is not why the new version failed.
+        if matches!(next.last_error, None | Some(UpdateError::RollbackFailed)) {
+            next.last_error = Some(if unhealthy {
+                UpdateError::IdentityChanged
+            } else {
+                UpdateError::HealthTimeout
+            });
         }
     } else {
-        next.state = StoredState::Failed;
         next.last_error = Some(UpdateError::RollbackFailed);
     }
     next
 }
 
-/// File part of the rollback: `app` → `app.failed-update`, `prev_app` → `app` (`ditto`), the
-/// failed copy removed. When the copy back fails the failed bundle is put back, so the
-/// computer keeps a whole app. `prev_app` stays for a later try.
+/// Pure (Sürüm 21, KG-3): a bundle left next to the app by an interrupted update may be removed
+/// only when it is a real directory of root's (the update script moves only root-owned bundles).
+pub fn leftover_removable(is_symlink: bool, is_dir: bool, uid: u32) -> bool {
+    !is_symlink && is_dir && uid == 0
+}
+
+/// Sense Remote (Sürüm 21, KG-3): removes what an interrupted update left next to `app`; upstream
+/// refuses every later update while it exists. Called only once `prev` holds a copy of the running
+/// version. `Err` = something there is not ours: left alone, the update does not start.
+#[cfg(unix)]
+pub fn clear_leftovers(app: &Path, removable: impl Fn(bool, bool, u32) -> bool) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    for suffix in [BACKUP_SUFFIX, FAILED_SUFFIX] {
+        let path = PathBuf::from(format!("{}{suffix}", app.display()));
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(format!("stat {suffix}: {err}")),
+        };
+        let kind = meta.file_type();
+        if !removable(kind.is_symlink(), kind.is_dir(), meta.uid()) {
+            return Err(format!("{suffix} is not a leftover of an update"));
+        }
+        std::fs::remove_dir_all(&path).map_err(|err| format!("remove {suffix}: {err}"))?;
+        hbb_common::log::info!("Sense Remote: leftover {suffix} of an earlier update removed");
+    }
+    Ok(())
+}
+
+/// File part of the rollback: `prev_app` → `app.sense-restore` (`ditto`), then `app` →
+/// `app.failed-update` and the copy → `app`; the failed bundle removed. Sense Remote (Sürüm 21,
+/// KG-5): the copy is complete before the app is touched, so a failed copy (disk full) leaves
+/// the computer with the app it had. `prev_app` stays for a later try.
 #[cfg(target_os = "macos")]
 pub fn swap_back(app: &Path, prev_app: &Path) -> Result<(), String> {
     let failed = PathBuf::from(format!("{}{FAILED_SUFFIX}", app.display()));
@@ -258,7 +299,20 @@ pub fn swap_back(app: &Path, prev_app: &Path) -> Result<(), String> {
     if !prev_meta.is_dir() {
         return Err("prev is not a directory".to_owned());
     }
-    // Left by an earlier failed rollback.
+    let restore = PathBuf::from(format!("{}{RESTORE_SUFFIX}", app.display()));
+    // Left by an earlier rollback that did not finish.
+    if std::fs::symlink_metadata(&restore).is_ok() {
+        std::fs::remove_dir_all(&restore).map_err(|err| format!("remove restore: {err}"))?;
+    }
+    let copied = run(
+        "/usr/bin/ditto",
+        &[&*prev_app.to_string_lossy(), &*restore.to_string_lossy()],
+    );
+    if let Err(err) = copied {
+        let _ = std::fs::remove_dir_all(&restore);
+        return Err(err);
+    }
+    // The whole copy is there now, so nothing is lost with it.
     if std::fs::symlink_metadata(&failed).is_ok() {
         std::fs::remove_dir_all(&failed).map_err(|err| format!("remove failed: {err}"))?;
     }
@@ -270,16 +324,11 @@ pub fn swap_back(app: &Path, prev_app: &Path) -> Result<(), String> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
         Err(err) => return Err(format!("stat app: {err}")),
     };
-    let copied = run(
-        "/usr/bin/ditto",
-        &[&*prev_app.to_string_lossy(), &*app.to_string_lossy()],
-    );
-    if let Err(err) = copied {
-        let _ = std::fs::remove_dir_all(app);
+    if let Err(err) = std::fs::rename(&restore, app) {
         if moved {
             let _ = std::fs::rename(&failed, app);
         }
-        return Err(err);
+        return Err(format!("move old: {err}"));
     }
     if moved {
         if let Err(err) = std::fs::remove_dir_all(&failed) {

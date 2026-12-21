@@ -70,7 +70,10 @@ fn client() -> reqwest::Client {
 }
 
 async fn get(request: &Request, limit: Duration) -> Result<PathBuf, UpdateError> {
-    fetch_with(&client(), request, limit, &|_| {}).await
+    fetch_with(&client(), request, limit, &|_| {}).await.map_err(|err| match err {
+        FetchError::Failed(error) => error,
+        FetchError::Unreachable => panic!("server not reached"),
+    })
 }
 
 fn leftovers(dir: &Path) -> Vec<String> {
@@ -133,6 +136,30 @@ async fn refuses_wrong_size_cut_body_wrong_hash_and_errors() {
         assert!(leftovers(&dir).is_empty(), "{name}: nothing is left behind");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+// Sense Remote (Sürüm 21, KG-2): no server at the address, or no such address: the download never
+// started, which is not a failed attempt.
+#[tokio::test]
+async fn a_server_that_is_not_reached_is_not_a_failed_download() {
+    let dir = temp_dir("unreachable");
+    let closed = {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap()
+    };
+    for base in [format!("http://{closed}"), "http://sense-remote.invalid".to_owned()] {
+        let request = request(&base, &dir, b"x", 1);
+        let result = fetch_with(&client(), &request, Duration::from_secs(50), &|_| {}).await;
+        assert_eq!(result, Err(FetchError::Unreachable), "{base}");
+        assert!(leftovers(&dir).is_empty());
+    }
+    use crate::sense::update::engine::Event;
+    assert_eq!(FetchError::Unreachable.event(), Event::Unreachable);
+    assert_eq!(
+        FetchError::Failed(UpdateError::HashMismatch).event(),
+        Event::Failed(UpdateError::HashMismatch)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]

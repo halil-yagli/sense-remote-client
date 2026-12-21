@@ -62,6 +62,12 @@ pub fn install(job: &InstallJob) -> Result<(), UpdateError> {
         UpdateError::InstallFailed
     })?;
     let started = backup_and_guard().and_then(|()| {
+        // Sense Remote (Sürüm 21, KG-3): the running version is copied now; what an interrupted
+        // update left behind would stop this one.
+        clear_leftovers(&app_bundle(), leftover_removable).map_err(|err| {
+            log::error!("Sense Remote: leftover of an earlier update: {err}");
+            UpdateError::InstallFailed
+        })?;
         let file = job.file.to_string_lossy();
         let version = job.version;
         crate::platform::macos::sense_update_from_dmg_as_root(
@@ -182,8 +188,11 @@ pub fn roll_back() -> Result<(), UpdateError> {
             false
         }
     };
-    if let Err(err) = store::write(&rolled_back_record(stored.as_ref(), ok)) {
-        log::error!("Sense Remote: update state not written after rollback: {err}");
+    // A failed rollback without a readable record writes nothing: the guard needs the one there.
+    if ok || stored.is_some() {
+        if let Err(err) = store::write(&rolled_back_record(stored.as_ref(), ok)) {
+            log::error!("Sense Remote: update state not written after rollback: {err}");
+        }
     }
     if !ok {
         return Err(UpdateError::RollbackFailed);

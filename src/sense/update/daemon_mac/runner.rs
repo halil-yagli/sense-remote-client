@@ -191,6 +191,7 @@ impl Daemon {
             connected: self.idle_since.is_none(),
             free_bytes,
             jitter_s: hbb_common::rand::random::<u64>() % (MAX_JITTER_S + 1),
+            panel_fresh: engine::panel_fresh(self.checked_at, now),
         }
     }
 
@@ -337,7 +338,7 @@ fn perform(job: Job) {
                 });
                 match result {
                     Some(Ok(_)) => step(Event::Downloaded),
-                    Some(Err(err)) => step(Event::Failed(err)),
+                    Some(Err(err)) => step(err.event()),
                     None => {}
                 }
             });

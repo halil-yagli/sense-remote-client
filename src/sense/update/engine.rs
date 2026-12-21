@@ -59,6 +59,12 @@ pub const MAX_JITTER_S: u64 = 15 * 60;
 pub const MAX_ATTEMPTS: u8 = 3;
 /// Wait after the first, second and third failed attempt.
 pub const RETRY_AFTER_S: [i64; 3] = [30 * 60, 2 * 3600, 6 * 3600];
+/// Sense Remote (Sürüm 21, KG-2): waits while the download can not even start (no connection, the
+/// address does not resolve); the last one repeats. These do not use up an attempt.
+pub const UNREACHABLE_RETRY_AFTER_S: [i64; 4] = [60, 5 * 60, 15 * 60, 30 * 60];
+/// Sense Remote (Sürüm 21, KG-2): a download starts by itself only this long after the last panel
+/// answer (a heartbeat goes every 15 s): a computer that just woke up waits for its network.
+pub const PANEL_FRESH_S: i64 = 60;
 /// `MAX_ATTEMPTS` count within this period, from the first attempt.
 pub const ATTEMPT_PERIOD_S: i64 = 24 * 3600;
 /// Downloaded file + verified copy + backup.
@@ -116,6 +122,10 @@ pub struct State {
     /// Sense Remote (#134): the user confirmed "Kapat ve kur": this job waits for nothing and
     /// closes the open sessions before the installer. Memory only; ends with the job.
     pub local_now: bool,
+    /// Sense Remote (Sürüm 21, KG-2): downloads in a row that could not start. Memory only.
+    pub unreachable: u8,
+    /// Sense Remote (Sürüm 21, KG-2): `scheduled` waits for a panel answer (for the log).
+    pub waits_panel: bool,
 }
 
 impl Default for State {
@@ -141,6 +151,8 @@ impl Default for State {
             stored_oid: None,
             last_result: None,
             local_now: false,
+            unreachable: 0,
+            waits_panel: false,
         }
     }
 }
@@ -169,6 +181,8 @@ pub enum Event {
     /// Download, verification or the platform installation failed. `Busy` from verification
     /// or installation means a connection started: back to `scheduled`, the file is kept.
     Failed(UpdateError),
+    /// Sense Remote (Sürüm 21, KG-2): the download did not start, the server was not reached.
+    Unreachable,
     /// A heartbeat carrying `installed` / `rolled_back` was answered (§3.6).
     Reported,
 }
@@ -191,6 +205,14 @@ pub struct Ctx {
     pub free_bytes: Option<u64>,
     /// This step's random delay for a panel order, 0..=`MAX_JITTER_S`.
     pub jitter_s: u64,
+    /// Sense Remote (Sürüm 21, KG-2): the panel answered lately (`panel_fresh`).
+    pub panel_fresh: bool,
+}
+
+/// Pure: whether the last panel answer (`checked_at`) is recent. An answer "from the future" (clock
+/// set back) does not count; the next one does.
+pub fn panel_fresh(checked_at: Option<i64>, now_s: i64) -> bool {
+    checked_at.is_some_and(|t| (0..=PANEL_FRESH_S).contains(&(now_s - t)))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -243,6 +265,7 @@ pub fn next(mut state: State, event: Event, ctx: &Ctx) -> (State, Vec<Action>) {
         Event::DownloadProgress(pct) => {
             if s.phase == UpdateState::Downloading {
                 s.progress_pct = Some(pct.min(100));
+                s.unreachable = 0;
             }
         }
         Event::Downloaded => {
@@ -273,6 +296,11 @@ pub fn next(mut state: State, event: Event, ctx: &Ctx) -> (State, Vec<Action>) {
             }
             _ => {}
         },
+        Event::Unreachable => {
+            if s.phase == UpdateState::Downloading {
+                unreachable(s, ctx);
+            }
+        }
         Event::Reported => match s.phase {
             UpdateState::Installed => {
                 s.phase = UpdateState::Idle;
@@ -355,9 +383,11 @@ fn on_install(s: &mut State, version: u32, now: bool, ctx: &Ctx, actions: &mut V
     s.source = Some(UpdateSource::Local);
     s.local_now = now;
     s.not_before_s = None;
+    s.unreachable = 0;
     s.phase = UpdateState::Scheduled;
     clear_error(s);
-    try_start(s, ctx, actions);
+    // The person at the computer asked: tried at once, also without a recent panel answer.
+    try_start(s, &Ctx { panel_fresh: true, ..*ctx }, actions);
 }
 
 /// Whether "Vazgeç" is taken now; `Err` is the FFI's answer. Only the user's own download
@@ -704,6 +734,7 @@ fn on_order(s: &mut State, order: Order, ctx: &Ctx, actions: &mut Vec<Action>) {
     }
     s.source = Some(UpdateSource::Panel);
     s.local_now = false;
+    s.unreachable = 0;
     clear_error(s);
     // Sense Remote (`now`): the operator wants it at once, no random delay.
     let jitter = if s.window() == Window::Now {
@@ -754,6 +785,7 @@ fn on_rollback(s: &mut State, release: Release, order: Order, ctx: &Ctx, actions
     s.order = Some(order);
     s.source = Some(UpdateSource::Panel);
     s.local_now = false;
+    s.unreachable = 0;
     s.blocked = None;
     clear_error(s);
     let jitter = if s.window() == Window::Now {
@@ -873,6 +905,7 @@ fn tick(s: &mut State, ctx: &Ctx, actions: &mut Vec<Action>) {
 }
 
 fn try_start(s: &mut State, ctx: &Ctx, actions: &mut Vec<Action>) {
+    s.waits_panel = false;
     let Some((newer, size)) = s
         .release
         .as_ref()
@@ -903,6 +936,12 @@ fn try_start(s: &mut State, ctx: &Ctx, actions: &mut Vec<Action>) {
         actions.push(Action::Verify);
         return;
     }
+    if !ctx.panel_fresh {
+        // Sense Remote (Sürüm 21, KG-2): no network yet, or just woke up: the next tick asks again.
+        s.phase = UpdateState::Scheduled;
+        s.waits_panel = true;
+        return;
+    }
     if s.first_attempt_s.is_some_and(|t| ctx.now_s - t >= ATTEMPT_PERIOD_S) {
         s.attempts = 0;
         s.first_attempt_s = None;
@@ -924,6 +963,26 @@ fn try_start(s: &mut State, ctx: &Ctx, actions: &mut Vec<Action>) {
     s.phase = UpdateState::Downloading;
     s.progress_pct = Some(0);
     actions.push(Action::Download);
+}
+
+/// Sense Remote (Sürüm 21, KG-2): the download did not start. The attempt is given back and the
+/// next try waits longer each time (`UNREACHABLE_RETRY_AFTER_S`); the order's or notice's expiry
+/// ends it.
+fn unreachable(s: &mut State, ctx: &Ctx) {
+    let index = usize::from(s.unreachable).min(UNREACHABLE_RETRY_AFTER_S.len() - 1);
+    s.unreachable = s.unreachable.saturating_add(1);
+    s.attempts = s.attempts.saturating_sub(1);
+    if s.attempts == 0 {
+        s.first_attempt_s = None;
+    }
+    s.error = Some(UpdateError::DownloadFailed);
+    s.error_detail = None;
+    s.progress_pct = None;
+    s.blocked = None;
+    // As `fail`: a confirmed "Kapat ve kur" was for this try only.
+    s.local_now = false;
+    s.not_before_s = Some(ctx.now_s + UNREACHABLE_RETRY_AFTER_S[index]);
+    s.phase = UpdateState::Available;
 }
 
 fn fail(s: &mut State, error: UpdateError, ctx: &Ctx, actions: &mut Vec<Action>) {

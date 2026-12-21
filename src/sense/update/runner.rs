@@ -163,6 +163,7 @@ impl Runner {
             connected: !idle,
             free_bytes,
             jitter_s: hbb_common::rand::random::<u64>() % (MAX_JITTER_S + 1),
+            panel_fresh: engine::panel_fresh(self.checked_at, now),
         }
     }
 
@@ -295,7 +296,7 @@ fn perform(job: Job) {
                 let progress = |pct: u8| step(Event::DownloadProgress(pct));
                 let event = match download::fetch(&request, &progress).await {
                     Ok(_) => Event::Downloaded,
-                    Err(err) => Event::Failed(err),
+                    Err(err) => err.event(),
                 };
                 step(event);
             });
