@@ -472,6 +472,14 @@ jobs:
         shell: bash
         run: cargo test --locked --release -p rustdesk-portable-packer
 
+      # Sense Remote (Surum 21): ilk kurulum. Paketlenmis KURULUM DOSYASI, Sense Remote'un hic
+      # kurulmadigi kosucuda acilir; normal sihirbazi actigini kendisi bildirmelidir. Bildirim
+      # gelmezse adim duser ve release-draft calismaz. "Startup smoke test"ten ONCE kalmali: o adim
+      # kayda rol yazar.
+      - name: First install smoke test (setup file on a clean machine)
+        shell: powershell
+        run: ./tools/smoke/ilk-kurulum-dumani.ps1 -Kurulum "./out/SenseRemote-Kurulum-$env:SENSE_VERSION.exe" -OutDir smoke-out/ilk-kurulum
+
       # Sense Remote: acilis duman testi. Paketlenmis SenseRemote.exe kurulmadan baslatilir;
       # ana pencerenin cizildigi (siyah olmadigi) ve ciktida EXCEPTION CAUGHT / Unhandled
       # bulunmadigi dogrulanir. Golden testler gercek sarmalayiciyi calistirmaz (S4 siyah ekran).
@@ -893,6 +901,23 @@ jobs:
           path: out/*.dmg
           if-no-files-found: error
           retention-days: 1
+
+      # Sense Remote (Surum 21): ilk kurulum. dmg'deki uygulama, Sense Remote'un hic kurulmadigi
+      # kosucuda /Applications'a kopyalanip acilir; kurulum sihirbazini actigini bildirmelidir.
+      # Yuklemeden SONRA: derlenen uygulama acilir ama yuklenmis dmg'ye dokunamaz. Duserse is
+      # duser; macos-notarize ve release-draft calismaz.
+      - name: First install smoke test (dmg on a clean machine)
+        shell: bash
+        run: bash tools/smoke/ilk-kurulum-dumani.sh "./out/SenseRemote-$SENSE_VERSION.dmg" ./smoke-out
+
+      - name: Upload first install smoke test output
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sense-remote-macos-smoke
+          path: smoke-out/
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Sense Remote: dmg imzasi + notarization + zimba (yalniz developer_id). Sir tutan TEK is bu:
   # "imza" ortami (p12 + notarization kimligi) yalniz burada ve yalniz notarize adiminda. Yeni,

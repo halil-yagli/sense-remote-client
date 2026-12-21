@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' show isMacOS; // Sense Remote (Mac M3)
 import 'package:flutter_hbb/common/sense_theme.dart' show senseRoleInstalled; // Sense Remote (U7)
 import 'package:flutter_hbb/sense/screens/controller/sense_home_strings.dart' show senseVersionFrom, kSenseVersionDefine, kSenseVersionOption; // Sense Remote
+import 'package:flutter_hbb/sense/diag_log.dart' show senseUiEvent; // Sense Remote (Sürüm 21)
 import 'package:flutter_hbb/sense/screens/install/data/install_bridge.dart';
 import 'package:flutter_hbb/sense/screens/install/sense_install_wizard.dart';
 import 'package:flutter_hbb/sense/sense.dart' show SenseColors, senseTheme;
@@ -90,6 +91,9 @@ class _SenseInstallPageState extends State<SenseInstallPage>
       _upgrade = upgrade;
       _upgradeRead = true;
     });
+    // Sense Remote (Sürüm 21): after the frame that shows the screen, so a frame that was never
+    // drawn is not reported.
+    WidgetsBinding.instance.addPostFrameCallback((_) => senseReportInstallRoute(upgrade));
   }
 
   Future<String?> _pickPath(String current) async {
@@ -128,6 +132,25 @@ class _SenseInstallPageState extends State<SenseInstallPage>
     );
   }
 }
+
+/// Sense Remote (Sürüm 21): which screen the setup page opened: `wizard` (new installation),
+/// `upgrade`, or `current` (this version or a newer one is installed).
+String senseInstallRoute(SenseUpgrade? upgrade) {
+  switch (upgrade?.mode) {
+    case SenseUpgradeMode.upgrade:
+      return 'upgrade';
+    case SenseUpgradeMode.current:
+      return 'current';
+    case SenseUpgradeMode.none:
+    case null:
+      return 'wizard';
+  }
+}
+
+/// Sense Remote (Sürüm 21): `ui/install_route` in the event record. The first-install smoke test
+/// (tools/smoke/ilk-kurulum-dumani.*) reads it: name, field and values are its contract.
+void senseReportInstallRoute(SenseUpgrade? upgrade) =>
+    senseUiEvent('install_route', {'route': senseInstallRoute(upgrade)});
 
 /// What the window close does on the setup page (Sürüm 14 #190, YH K5).
 enum SenseInstallClose { ignore, finish, quit }
