@@ -78,6 +78,17 @@ const ENROLL_ERRORS: [&str; 12] = [
     "reinstall_not_allowed",
 ];
 
+/// Sense Remote (Sürüm 21, KG-1): local option with the Unix seconds of this computer's last
+/// registration, for the macOS start-up (`senseMacBootOpensSetup`): a computer registered a moment
+/// ago that waits for its first envelope is not sent back to the setup page. Not a permission.
+const OPTION_REGISTERED_AT: &str = "sense-registered-at";
+
+/// A new installation is not registered until `enroll` says so.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn forget_registration() {
+    LocalConfig::set_option(OPTION_REGISTERED_AT.to_owned(), String::new());
+}
+
 /// Role installed by this process (`sense::install`); registration sends this one, not what
 /// the screen sends later.
 static INSTALLED_ROLE: Mutex<Option<SenseRole>> = Mutex::new(None);
@@ -691,6 +702,10 @@ pub fn enroll(input_json: &str) -> String {
     match parse_enroll_answer(status, &answer) {
         Ok(answer) => {
             log::info!("Sense Remote: computer registered with the panel");
+            LocalConfig::set_option(
+                OPTION_REGISTERED_AT.to_owned(),
+                (hbb_common::get_time() / 1000).to_string(),
+            );
             if keeps_sign_in(role, answer.token_revoked) {
                 save_sign_in(&token);
             } else {

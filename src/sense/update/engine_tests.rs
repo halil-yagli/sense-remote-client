@@ -60,6 +60,7 @@ fn ctx() -> Ctx {
         connected: false,
         free_bytes: Some(1 << 40),
         jitter_s: 0,
+        panel_fresh: true,
     }
 }
 
@@ -441,6 +442,75 @@ fn three_attempts_with_growing_waits_then_failed() {
     let (retry, _) = next(failed, Event::Order(Ok(order(OID2, 4, Window::Idle))), &c);
     assert_eq!(retry.phase, UpdateState::Downloading);
     assert_eq!(retry.attempts, 1);
+}
+
+// Sense Remote (Sürüm 21, KG-2): a download that can not start uses up no attempt; it is tried
+// again after 1, 5, 15 and then every 30 minutes, and starts when the network is there.
+#[test]
+fn an_unreachable_server_uses_up_no_attempt() {
+    let (mut state, _) = next(available(4), Event::Order(Ok(order(OID, 4, Window::Idle))), &ctx());
+    let mut now = NOW;
+    for round in 0..10usize {
+        let c = Ctx { now_s: now, ..ctx() };
+        assert_eq!(state.phase, UpdateState::Downloading, "{round}");
+        let (waiting, _) = next(state, Event::Unreachable, &c);
+        assert_eq!(waiting.phase, UpdateState::Available, "{round}");
+        assert_eq!((waiting.attempts, waiting.first_attempt_s), (0, None), "{round}");
+        assert_eq!(waiting.error, Some(UpdateError::DownloadFailed));
+        let wait = [60, 300, 900].get(round).copied().unwrap_or(1800);
+        assert_eq!(waiting.gui_status(3, None).retry_at, Some(now + wait), "{round}");
+        let early = Ctx { now_s: now + wait - 1, ..ctx() };
+        let (still, actions) = next(waiting, Event::Tick, &early);
+        assert_eq!(still.phase, UpdateState::Available);
+        assert!(actions.is_empty());
+        now += wait;
+        state = next(still, Event::Tick, &Ctx { now_s: now, ..ctx() }).0;
+    }
+    // The server is reached: the short waits start over, and a bad file counts as before.
+    let c = Ctx { now_s: now, ..ctx() };
+    let (state, _) = next(state, Event::DownloadProgress(0), &c);
+    assert_eq!((state.unreachable, state.attempts), (0, 1));
+    let (failed, _) = next(state, Event::Failed(UpdateError::HashMismatch), &c);
+    assert_eq!((failed.attempts, failed.not_before_s), (1, Some(now + RETRY_AFTER_S[0])));
+}
+
+// Sense Remote (Sürüm 21, KG-2): attempts already used stay used.
+#[test]
+fn an_unreachable_server_keeps_the_real_failures() {
+    let (state, _) = next(available(4), Event::Order(Ok(order(OID, 4, Window::Idle))), &ctx());
+    let (state, _) = next(state, Event::Failed(UpdateError::HashMismatch), &ctx());
+    let c = Ctx { now_s: NOW + RETRY_AFTER_S[0], ..ctx() };
+    let (state, _) = next(state, Event::Tick, &c);
+    assert_eq!((state.phase, state.attempts), (UpdateState::Downloading, 2));
+    let (state, _) = next(state, Event::Unreachable, &c);
+    assert_eq!((state.attempts, state.first_attempt_s), (1, Some(NOW)));
+}
+
+// Sense Remote (Sürüm 21, KG-2): a computer that just woke up has no recent panel answer: nothing
+// is downloaded until the panel answered; a file already here and the user's press do not wait.
+#[test]
+fn a_download_starts_by_itself_only_after_a_recent_panel_answer() {
+    assert!(!panel_fresh(None, NOW));
+    assert!(panel_fresh(Some(NOW), NOW));
+    assert!(panel_fresh(Some(NOW - PANEL_FRESH_S), NOW));
+    assert!(!panel_fresh(Some(NOW - PANEL_FRESH_S - 1), NOW));
+    assert!(!panel_fresh(Some(NOW + 1), NOW));
+
+    let delayed = Ctx { jitter_s: 60, ..ctx() };
+    let (waiting, _) = next(available(4), Event::Order(Ok(order(OID, 4, Window::Idle))), &delayed);
+    let woke = Ctx { now_s: NOW + 1500, panel_fresh: false, ..ctx() };
+    let (state, actions) = next(waiting, Event::Tick, &woke);
+    assert_eq!((state.phase, state.attempts), (UpdateState::Scheduled, 0));
+    assert!(state.waits_panel && !actions.contains(&Action::Download));
+    let (state, actions) = next(state, Event::Tick, &Ctx { panel_fresh: true, ..woke });
+    assert_eq!(state.phase, UpdateState::Downloading);
+    assert!(!state.waits_panel && actions.contains(&Action::Download));
+
+    let (pressed, _) = next(available(4), Event::InstallRequested { version: 4 }, &woke);
+    assert_eq!(pressed.phase, UpdateState::Downloading);
+
+    let kept = State { phase: UpdateState::Scheduled, downloaded: true, ..state };
+    assert_eq!(next(kept, Event::Tick, &woke).0.phase, UpdateState::Verifying);
 }
 
 // Sense Remote (#134, D2, K-U2): three failures, then the user's "Tekrar dene" starts a new

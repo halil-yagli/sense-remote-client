@@ -129,6 +129,8 @@ class SenseRoleController extends ChangeNotifier {
         _start();
       case 'restarting':
         stage = SenseRoleStage.restarting;
+        // Sürüm 21: the page opened again while the reopen hangs: the same way out as [tick].
+        _armReopen();
       default:
         break;
     }
@@ -232,15 +234,19 @@ class SenseRoleController extends ChangeNotifier {
         _stop();
         stage = SenseRoleStage.restarting;
         onRestart?.call();
-        // Sürüm 14 (#34, 7b A4): still here after the helper should have ended the process = the
-        // reopen failed; the screen says so instead of staying on "Açılıyor…" forever.
-        _reopenTimer?.cancel();
-        _reopenTimer = Timer(reopenWait, _reopenFailed);
+        _armReopen();
       }
     } finally {
       _ticking = false;
       _notify();
     }
+  }
+
+  /// Sürüm 14 (#34, 7b A4): still here after the helper should have ended the process = the
+  /// reopen failed; the screen says so instead of staying on "Açılıyor…" forever.
+  void _armReopen() {
+    _reopenTimer?.cancel();
+    _reopenTimer = Timer(reopenWait, _reopenFailed);
   }
 
   void _reopenFailed() {
@@ -249,7 +255,16 @@ class SenseRoleController extends ChangeNotifier {
     _target = null;
     error = senseRoleErrorText('reopen_failed');
     _notify();
-    unawaited(load().catchError((_) {})); // the stored role is the current one now
+    unawaited(_readRoles().catchError((_) {})); // the stored role is the current one now
+  }
+
+  /// Only the installed roles. The bridge still says "restarting" after a failed reopen
+  /// (Sürüm 21): [load] would put the card back on "Açılıyor…" and hide the error.
+  Future<void> _readRoles() async {
+    final s = SenseRoleStatus.parse(await backend.status());
+    if (_disposed) return;
+    current = s.roles;
+    _notify();
   }
 
   /// Vazgeç while waiting for the approval: the sign-in is dropped, the chosen

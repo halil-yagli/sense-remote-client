@@ -34,6 +34,9 @@ class GroupModel {
   int _userRetryStep = 0;
   bool _pullOk = false;
   DateTime? senseLastOkAt;
+  // Sürüm 21: first refresh since the start or sign-in; a list from the cache that was never
+  // refreshed counts its age from here.
+  DateTime? _firstPullAt;
   final RxBool senseStale = false.obs;
 
   final Map<String, VoidCallback> _peerIdUpdateListeners = {};
@@ -80,6 +83,7 @@ class GroupModel {
       groupLoadError.value = "";
     }
     _pullOk = false;
+    final startedAt = DateTime.now();
     try {
       await _pull();
       _tryHandlePullError();
@@ -87,13 +91,10 @@ class GroupModel {
       print("pull accessibles error: $e");
     }
     // Sense Remote (#188): the screen says so when the list stays stale.
-    final nowAt = DateTime.now();
-    if (_pullOk && _statusCode == 200) {
-      senseLastOkAt = nowAt;
-      senseStale.value = false;
-    } else if (senseIsStale(senseLastOkAt, nowAt)) {
-      senseStale.value = true;
-    }
+    senseMarkPull(
+        ok: _pullOk && _statusCode == 200,
+        startedAt: startedAt,
+        now: DateTime.now());
     groupLoading.value = false;
     initialized = true;
     platformFFI.tryHandle({'name': LoadEvent.group});
@@ -101,6 +102,19 @@ class GroupModel {
       gFFI.userModel.reset(resetOther: true);
     } else {
       _saveCache();
+    }
+  }
+
+  /// Sense Remote: the outcome of one refresh of the list → [senseStale].
+  @visibleForTesting
+  void senseMarkPull(
+      {required bool ok, required DateTime startedAt, required DateTime now}) {
+    _firstPullAt ??= startedAt;
+    if (ok) {
+      senseLastOkAt = now;
+      senseStale.value = false;
+    } else if (senseIsStale(senseLastOkAt ?? _firstPullAt, now)) {
+      senseStale.value = true;
     }
   }
 
@@ -408,6 +422,7 @@ class GroupModel {
   reset() async {
     initialized = false;
     senseOrder = null; // Sense Remote
+    _firstPullAt = null; // Sense Remote
     groupLoadError.value = '';
     deviceGroups.clear();
     users.clear();
@@ -450,8 +465,8 @@ const Duration kSenseStaleAfter = Duration(seconds: 60);
 /// Whether the last "who is online" answer ([at]) is still fresh at [now].
 bool senseOnlinesFresh(DateTime? at, DateTime now) => at != null && now.difference(at) < kSenseOnlinesTrust;
 
-/// Whether a list last refreshed at [lastOk] is stale at [now] (never refreshed = not stale yet:
-/// the loading and error boxes cover that).
+/// Whether a list last refreshed at [lastOk] is stale at [now] (null = not stale yet; a list that
+/// was never refreshed is measured from its first try, [GroupModel.senseMarkPull]).
 bool senseIsStale(DateTime? lastOk, DateTime now) => lastOk != null && now.difference(lastOk) > kSenseStaleAfter;
 
 /// Wait before the [step]-th retry of the user refresh: 30 s, 60 s, 2 min, then 5 min.
