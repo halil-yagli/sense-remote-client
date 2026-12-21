@@ -1639,8 +1639,12 @@ impl Connection {
         let impl_key = privacy_mode::get_cur_impl_key().unwrap_or_default();
         match privacy_mode::get_privacy_mode_conn_id().filter(|id| *id != 0) {
             Some(owner) if owner == old => {
-                if let Some(Err(err)) = privacy_mode::turn_off_privacy(old, None) {
-                    log::error!("Sense Remote: curtain not taken over: {err}");
+                let turned_off = privacy_mode::turn_off_privacy(old, None);
+                if matches!(turned_off, Some(Err(_))) {
+                    // Still up, with the lost connection: the Controller is told.
+                    log::error!("Sense Remote: curtain not taken over");
+                    let msg_out = Self::turn_off_privacy_result_to_msg(turned_off, impl_key);
+                    self.send(msg_out).await;
                     return;
                 }
             }

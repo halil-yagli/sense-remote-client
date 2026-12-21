@@ -709,6 +709,10 @@ mod tests {
             admission.find("sense_single_conn_admits()").unwrap()
                 < admission.find("check_privacy_mode_on()").unwrap()
         );
+        // A curtain that could not be taken over is told to the Controller.
+        let start = conn.find("async fn sense_take_over_curtain(").unwrap();
+        let take = &conn[start..start + conn[start..].find("None => {}").unwrap()];
+        assert!(take.contains("Self::turn_off_privacy_result_to_msg(turned_off, impl_key)"));
         // A permission switched off undoes the lock; every way a lock is set is remembered.
         assert_eq!(conn.matches("conn.sense_release_input_lock();").count(), 2);
         assert_eq!(conn.matches("send(MessageInput::BlockOn)").count(), 1);
