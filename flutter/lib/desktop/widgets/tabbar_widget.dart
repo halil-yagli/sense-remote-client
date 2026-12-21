@@ -13,7 +13,7 @@ import 'package:flutter_hbb/desktop/pages/view_camera_page.dart';
 import 'package:flutter_hbb/main.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
-import 'package:flutter_hbb/common/sense_theme.dart' show senseUiActive;
+import 'package:flutter_hbb/common/sense_theme.dart' show senseRoleInstalled;
 import 'package:flutter_hbb/sense/screens/shared/aux_window/aux_label.dart';
 import 'package:flutter_hbb/sense/platform/main_window_closed.dart'; // Sense Remote (#193, A3)
 import 'package:get/get.dart';
@@ -290,7 +290,7 @@ class DesktopTab extends StatefulWidget {
   static RxString tablabelGetter(String peerId) {
     // Sense Remote (ST 16): tabs and window titles show the computer's name,
     // never its ID ("id@hostname" stays only without a Sense role).
-    if (senseUiActive()) return RxString(senseAuxPeerLabel(peerId));
+    if (senseRoleInstalled()) return RxString(senseAuxPeerLabel(peerId));
     final alias = bind.mainGetPeerOptionSync(id: peerId, key: 'alias');
     return RxString(getDesktopTabLabel(peerId, alias));
   }

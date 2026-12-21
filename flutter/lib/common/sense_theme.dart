@@ -13,43 +13,24 @@ import '../sense/tokens/sense_tokens.dart';
 /// Bundled font family (flutter/assets/fonts, SIL OFL 1.1).
 const kSenseFont = 'Poppins';
 
-/// Pure: the Sense role settings are applied as hard settings at start
+/// Pure: an installed Sense role is applied as hard settings at start
 /// (`src/sense.rs` role settings): Host = incoming only, Controller = outgoing
-/// only, Host + Controller = locked settings. Sürüm 20: since Sürüm 14 a
-/// computer without a role has them too (closed default: outgoing only, locked
-/// settings), so this means "the Sense app runs with its locks" (theme, Sense
-/// windows), never "a role is installed" (that is [senseRoleInstalled]).
-bool senseUiActiveFrom(
+/// only, Host + Controller = locked settings.
+bool senseRoleInstalledFrom(
         {required bool incomingOnly,
         required bool outgoingOnly,
         required bool settingsDisabled}) =>
     incomingOnly || outgoingOnly || settingsDisabled;
 
-/// Reads the role settings of this computer (see [senseUiActiveFrom]).
-bool senseUiActive() {
+/// Reads the role settings of this computer.
+bool senseRoleInstalled() {
   try {
-    return senseUiActiveFrom(
+    return senseRoleInstalledFrom(
         incomingOnly: bind.isIncomingOnly(),
         outgoingOnly: bind.isOutgoingOnly(),
         settingsDisabled: bind.isDisableSettings());
   } catch (_) {
     // Before the native side is ready: keep the stock behaviour.
-    return false;
-  }
-}
-
-bool _senseRoleInstalledSeen = false;
-
-/// Sense Remote (Sürüm 20): whether a Sense role is installed on this computer,
-/// from the core (`crate::sense::installed_role()`: Windows HKLM `Role`, macOS
-/// the state file), the one source the updater also uses. A role, once seen,
-/// stays for the process (it only goes with an uninstall; a role change
-/// restarts the app). `false` before the native side is ready.
-bool senseRoleInstalled() {
-  if (_senseRoleInstalledSeen) return true;
-  try {
-    return _senseRoleInstalledSeen = bind.mainSenseRoleInstalled();
-  } catch (_) {
     return false;
   }
 }
@@ -167,10 +148,9 @@ ThemeData senseDarkTheme(ThemeData base) {
   );
 }
 
-/// Dark theme of the app windows: the Sense theme whenever the Sense locks are
-/// on (an installed role, and since Sürüm 14 also the closed default without a
-/// role), RustDesk's dark theme otherwise.
-ThemeData senseAppDarkTheme() => senseUiActive()
+/// Dark theme of the app windows: the Sense theme on an installed computer,
+/// RustDesk's dark theme otherwise.
+ThemeData senseAppDarkTheme() => senseRoleInstalled()
     ? senseDarkTheme(MyTheme.darkTheme)
     : MyTheme.darkTheme;
 

@@ -53,21 +53,21 @@ void main() {
   });
 
   group('Sense theme', () {
-    test('the Sense locks (a role or the closed default) switch to it', () {
+    test('only an installed role switches to it', () {
       expect(
-          senseUiActiveFrom(
+          senseRoleInstalledFrom(
               incomingOnly: false, outgoingOnly: false, settingsDisabled: false),
           isFalse);
       expect(
-          senseUiActiveFrom(
+          senseRoleInstalledFrom(
               incomingOnly: true, outgoingOnly: false, settingsDisabled: true),
           isTrue);
       expect(
-          senseUiActiveFrom(
+          senseRoleInstalledFrom(
               incomingOnly: false, outgoingOnly: true, settingsDisabled: false),
           isTrue);
       expect(
-          senseUiActiveFrom(
+          senseRoleInstalledFrom(
               incomingOnly: false, outgoingOnly: false, settingsDisabled: true),
           isTrue);
     });

@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../../../../common.dart' show kUseCompatibleUiMode;
-import '../../../../common/sense_theme.dart' show senseUiActive;
+import '../../../../common/sense_theme.dart' show senseRoleInstalled;
 import '../../../../models/platform_model.dart';
 import '../../../strings/common.dart';
 import '../../../strings/files.dart';
@@ -34,8 +34,8 @@ String senseAuxLabelFrom({required String alias, required String peerJson}) {
   return SenseAuxStrings.unnamedComputer;
 }
 
-/// Whether the secondary windows draw the Sense frame (Sense locks on, desktop).
-bool senseAuxFrameOn() => senseUiActive() && !kUseCompatibleUiMode;
+/// Whether the secondary windows draw the Sense frame (role installed, desktop).
+bool senseAuxFrameOn() => senseRoleInstalled() && !kUseCompatibleUiMode;
 
 /// Window title for Alt+Tab / taskbar: "Uzak dosyalar · Giriş Salonu PC-2 — Sense Remote".
 String senseAuxWindowTitle(String kind, String peerId) =>

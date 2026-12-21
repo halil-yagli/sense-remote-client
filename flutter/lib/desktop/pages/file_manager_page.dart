@@ -26,7 +26,7 @@ import '../../common.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../widgets/popup_menu.dart';
-import '../../common/sense_theme.dart' show senseUiActive;
+import '../../common/sense_theme.dart' show senseRoleInstalled;
 import '../../sense/screens/files/files_format.dart' show senseOsName;
 import '../../sense/screens/files/files_view.dart';
 import '../../sense/screens/session/layers/connect_cards.dart'
@@ -118,7 +118,7 @@ class _FileManagerPageState extends State<FileManagerPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Sense Remote (#164): the "Bağlanılıyor" card (SenseConnectCards) is up already;
       // RustDesk's box only without the Sense window.
-      if (!senseUiActive()) {
+      if (!senseRoleInstalled()) {
         _ffi.dialogManager.showLoading(
           translate('Connecting...'),
           onCancel: closeConnection,
@@ -189,7 +189,7 @@ class _FileManagerPageState extends State<FileManagerPage>
       OverlayEntry(builder: (_) {
         // Sense Remote (#155): the Sense "Uzak dosyalar" view (readable, prototype
         // design) on the same FileModel; the stock view below stays the fallback.
-        if (senseUiActive()) {
+        if (senseRoleInstalled()) {
           return willPopScope(Stack(children: [
             Positioned.fill(child: _senseView()),
             // Sense Remote (#164): connecting / offline / wrong password / busy cards.

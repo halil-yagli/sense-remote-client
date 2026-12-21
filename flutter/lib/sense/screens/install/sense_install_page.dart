@@ -82,8 +82,10 @@ class _SenseInstallPageState extends State<SenseInstallPage>
     // Sense Remote: never longer than kSenseUpgradeReadTimeout; a read that hangs or fails
     // opens the wizard instead of leaving the black frame for ever.
     final upgrade = await senseReadUpgradeOrNull(() => senseUpgradeOf(
-          role: senseInstallRoleSignals(),
+          roleInstalled: senseRoleInstalled(),
           current: int.tryParse(_senseVersion()) ?? 0,
+          host: !bind.isOutgoingOnly(),
+          controller: !bind.isIncomingOnly(),
           run: () => _backend.busy(() => bind.installSenseUpgradeInPlace()),
         ));
     if (!mounted) return;
@@ -200,58 +202,43 @@ Future<SenseUpgrade?> senseReadUpgradeOrNull(Future<SenseUpgrade?> Function() re
 /// Windows compares the installed version (HKLM `Version`) with this setup file; macOS offers
 /// the move when the app bundle is not root's (it was just dragged over the old one).
 Future<SenseUpgrade?> senseUpgradeOf({
-  required SenseInstallRoleSignals role,
+  required bool roleInstalled,
   required int current,
+  required bool host,
+  required bool controller,
   required Future<String> Function() run,
 }) async {
-  // Sense Remote (Sürüm 20): the role from the core, never from the locks.
-  if (!senseInstallRoleInstalled(role)) return null;
+  if (!roleInstalled) return null;
   if (isMacOS) {
-    if (!senseMacOffersUpgrade(
-        role: role,
-        current: current,
-        needsMove: current > 0 && await senseMacNeedsMove())) {
-      return null;
-    }
+    if (current <= 0 || !await senseMacNeedsMove()) return null;
     return SenseUpgrade(
         mode: SenseUpgradeMode.upgrade,
         installed: 0,
         current: current,
-        host: role.host,
-        controller: role.controller,
+        host: host,
+        controller: controller,
         run: run);
   }
   final installed = await bind.mainSenseInstalledVersion();
-  final mode = senseInstallUpgradeMode(
-      role: role, installed: installed, current: current);
+  final mode = senseUpgradeMode(
+      roleInstalled: roleInstalled, installed: installed, current: current);
   if (mode == SenseUpgradeMode.none) return null;
   return SenseUpgrade(
       mode: mode,
       installed: installed,
       current: current,
-      host: role.host,
-      controller: role.controller,
+      host: host,
+      controller: controller,
       run: run);
 }
-
-/// Sense Remote (Sürüm 20): the role signals of this computer; the installed role is the core's
-/// (`main_sense_role_installed`), the locks only say which sides it has.
-SenseInstallRoleSignals senseInstallRoleSignals() => SenseInstallRoleSignals(
-    coreRole: senseRoleInstalled(),
-    incomingOnly: bind.isIncomingOnly(),
-    outgoingOnly: bind.isOutgoingOnly(),
-    settingsDisabled: bind.isDisableSettings());
 
 /// Sense Remote (Mac M3, U7): macOS start-up entry of the install flow. `true` when the setup
 /// page opens instead of the main window: no installed role (root-owned state file; Windows gets
 /// there with `--install` from the setup exe), or the new app was dragged over version 2 and the
 /// setup page shows "Geçişi tamamla" (bundle to root, service restarted, permissions).
-Future<bool> senseInstallBoot() async {
-  final role = senseInstallRoleSignals();
-  return senseMacBootOpensSetup(
-      role: role,
-      needsMove: senseInstallRoleInstalled(role) && await senseMacNeedsMove());
-}
+Future<bool> senseInstallBoot() async =>
+    senseMacNeedsSetup(isMac: true, roleInstalled: senseRoleInstalled()) ||
+    (senseRoleInstalled() && await senseMacNeedsMove());
 
 /// Sense Remote (U7, macOS): the paths root executes are not all root's and write-protected,
 /// so the new app was copied over the old one and the move is not finished yet. Same paths as
