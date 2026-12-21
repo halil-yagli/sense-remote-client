@@ -10,6 +10,7 @@ import 'package:xterm/xterm.dart';
 import 'input_modifier_utils.dart';
 import 'model.dart';
 import 'platform_model.dart';
+import '../sense/screens/terminal/terminal_admin.dart' show SenseTermAdminEvents;
 import 'rustdesk_terminal.dart';
 import 'terminal_copy_shortcut.dart';
 import 'terminal_mouse_handler.dart';
@@ -222,8 +223,38 @@ class TerminalModel with ChangeNotifier {
   Future<bool> Function()? senseBeforeOpen;
   Future<bool>? _senseGate;
 
+  /// Sense Remote (Sürüm 21): written into the terminal when its admin rights are gone.
+  static const String senseAdminLostText =
+      'Bağlantı yenilendi: yönetici yetkisi düştü.';
+
+  /// Sense Remote (Sürüm 21): the Host gives admin rights to one connection, never to the next.
+  /// [onReady] means a new connection, so a grant still marked here is over: the badge, the frame
+  /// and the footer go back to the normal user and every terminal of the connection says so. The
+  /// rights are not asked again by themselves ("Yönetici olarak aç" is there for that).
+  void _senseEndAdminGrant() {
+    if (!SenseTermAdminEvents.isGranted(id)) return;
+    SenseTermAdminEvents.setGranted(id, false);
+    for (final m in parent.terminalModels.values) {
+      m._writeToTerminal('\r\n$senseAdminLostText\r\n');
+    }
+  }
+
+  /// Sense Remote (Sürüm 21): the service of an admin terminal cannot be joined by the next
+  /// connection (it has normal rights and the Host refuses the sign-in), so its id is not kept
+  /// for the reconnect.
+  Future<void> _senseForgetAdminService() async {
+    if (!SenseTermAdminEvents.isGranted(id)) return;
+    try {
+      await bind.sessionPeerOption(
+          sessionId: parent.sessionId, name: 'terminal-service-id', value: '');
+    } catch (e) {
+      debugPrint('[TerminalModel] Error clearing the terminal service id: $e');
+    }
+  }
+
   void onReady() {
     parent.dialogManager.dismissAll();
+    _senseEndAdminGrant();
 
     // Sense Remote (#157): the admin ticket goes before the terminal is opened.
     final before = senseBeforeOpen;
@@ -448,6 +479,7 @@ class TerminalModel with ChangeNotifier {
 
     if (success) {
       _terminalOpened = true;
+      unawaited(_senseForgetAdminService());
 
       // On reconnect, the server may replay recent output. That replay can include
       // terminal queries like DSR/DA; xterm answers them through onOutput as

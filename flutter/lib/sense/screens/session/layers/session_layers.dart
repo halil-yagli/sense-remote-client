@@ -67,6 +67,8 @@ class _SenseSessionLayersState extends State<SenseSessionLayers> {
     if (widget.listenToInput) {
       GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
       HardwareKeyboard.instance.addHandler(_onKey);
+      // ignore: deprecated_member_use
+      RawKeyboard.instance.addListener(_onRawKey);
     }
   }
 
@@ -83,6 +85,8 @@ class _SenseSessionLayersState extends State<SenseSessionLayers> {
     if (widget.listenToInput) {
       GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
       HardwareKeyboard.instance.removeHandler(_onKey);
+      // ignore: deprecated_member_use
+      RawKeyboard.instance.removeListener(_onRawKey);
     }
     _toast.dispose();
     super.dispose();
@@ -102,6 +106,17 @@ class _SenseSessionLayersState extends State<SenseSessionLayers> {
   bool _onKey(KeyEvent e) {
     if (_onScreen()) _c.activity();
     return false;
+  }
+
+  // Sürüm 21: while the keyboard belongs to the remote computer the key grab (src/keyboard.rs)
+  // takes every press; only the release comes to this window. [HardwareKeyboard] drops a release
+  // whose press it did not see, [RawKeyboard] still reports it. Only "a key was used" is taken:
+  // which key it was is not read, kept or logged. A held key gives no release, so it does not
+  // keep the connection open.
+  // ignore: deprecated_member_use
+  void _onRawKey(RawKeyEvent e) {
+    // ignore: deprecated_member_use
+    if (e is RawKeyUpEvent && _onScreen()) _c.activity();
   }
 
   /// This connection's area is laid out on screen (a tab in the background is not), and
