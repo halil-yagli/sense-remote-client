@@ -442,8 +442,46 @@ const Duration kSenseFullPullEvery = Duration(seconds: 60);
 /// online (#188: was 30 s and 20 s).
 const Duration kSenseListEvery = Duration(seconds: 10);
 
+/// S21 (OT-3): the looks at the panel while it does not answer: 10 → 20 → 40 → 60 s. The window
+/// coming to the front ([reset]), an answer ([looked]) and the first computer seen online again
+/// (the network is back, [due]) end the wait at once.
+class SenseListBackoff {
+  static const List<Duration> steps = [
+    Duration(seconds: 10),
+    Duration(seconds: 20),
+    Duration(seconds: 40),
+    Duration(seconds: 60),
+  ];
+
+  int _fails = 0;
+  DateTime? _next;
+  bool _online = false;
+
+  void reset() {
+    _fails = 0;
+    _next = null;
+  }
+
+  /// The look that began at [at] got an answer, or none.
+  void looked(DateTime at, {required bool answered}) {
+    if (answered) return reset();
+    // One second less: the beat itself is not exact.
+    _next = at.add(steps[_fails.clamp(0, steps.length - 1)] - const Duration(seconds: 1));
+    _fails++;
+  }
+
+  /// Whether this beat looks. [anyOnline]: the connection server sees a computer of the list.
+  bool due(DateTime now, {required bool anyOnline}) {
+    final back = anyOnline && !_online;
+    _online = anyOnline;
+    if (back) reset();
+    return _next == null || !now.isBefore(_next!);
+  }
+}
+
 /// Whether the full list must be pulled after [r]: never pulled yet, the full-pull time is up, the
-/// revision changed, or the panel has no revision endpoint / did not answer (an ordinary pull).
+/// revision changed, or the panel has no revision endpoint (an ordinary pull). No answer at all
+/// (status 0) is no reason: the pull would fail the same way (S21, OT-3).
 bool senseNeedsPull(
   SenseRevResult r, {
   required String? knownEtag,
@@ -451,6 +489,7 @@ bool senseNeedsPull(
   required DateTime now,
   Duration fullEvery = kSenseFullPullEvery,
 }) {
+  if (r.status == 0) return false;
   if (lastPullAt == null || now.difference(lastPullAt) >= fullEvery) return true;
   if (r.status == 304) return false;
   if (r.status == 200) return r.etag == null || r.etag != knownEtag;
