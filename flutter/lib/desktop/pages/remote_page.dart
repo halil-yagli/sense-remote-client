@@ -904,6 +904,7 @@ class _RemotePageState extends State<RemotePage>
         final imageReady = _ffi.ffiModel.pi.isSet.isTrue &&
             _ffi.ffiModel.waitForFirstImage.isFalse;
         final firstShown = imageReady && !_senseImageShown;
+        final waitsAgain = !imageReady && _senseImageShown;
         _senseImageShown = imageReady;
         if (imageReady) {
           // If the privacy mode(disable physical displays) is switched,
@@ -933,7 +934,14 @@ class _RemotePageState extends State<RemotePage>
             state: _blockableOverlayState,
           );
         } else {
-          // `_blockableOverlayState` is not recreated here.
+          // Sense Remote (S21): connected again, waiting for the new picture. With the old state
+          // its GlobalKey would move the shown body into this phase's `emptyOverlay()`: the old
+          // page (picture, cards, layers) drawn a second time inside the new one.
+          if (waitsAgain) {
+            _ffi.dialogManager.dismissAll();
+            _blockableOverlayState = BlockableOverlayState();
+            _blockableOverlayState.applyFfi(_ffi);
+          }
           // The toolbar's block state won't work properly when reconnecting, but that's okay.
           return bodyWidget();
         }

@@ -606,6 +606,7 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
     if (_disposed || _m.waitForFirstImage.value) return;
     try {
       if (_autoGhost.run(
+        start: _m.senseStartSerial,
         ready: ready,
         on: ghostOn,
         available: ghostAvailable,

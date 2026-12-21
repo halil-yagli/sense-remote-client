@@ -323,6 +323,8 @@ struct VideoRenderer {
     sense_draw: Arc<Mutex<HashMap<usize, DisplayDraw>>>,
     // Sense Remote (S16): when this UI session's renderer was made (`ui/first_image` `ms`).
     sense_started_ms: u64,
+    /// Sense Remote (S21): displays whose size mismatch is written already (until the size is set).
+    sense_size_logged: Arc<Mutex<HashSet<usize>>>,
 }
 
 impl Default for VideoRenderer {
@@ -377,6 +379,7 @@ impl Default for VideoRenderer {
             on_texture_func,
             sense_draw: Default::default(),
             sense_started_ms: sense_rw::now_ms(),
+            sense_size_logged: Default::default(),
         }
     }
 }
@@ -425,10 +428,47 @@ impl VideoRenderer {
             .then(|| now.saturating_sub(self.sense_started_ms))
     }
 
+    /// Sense Remote (S21): a new connection of the same window (reconnect: by the user, after a
+    /// drop, through the relay). The textures and sizes stay, but nothing of this connection was
+    /// drawn yet: the first frame is told to the page again (`EventToUI::Texture`) and the safety
+    /// net starts over. Without this the page waits for a picture that is already flowing.
+    fn sense_new_connection(&mut self, now: u64) {
+        self.reset_all_display_render_type();
+        self.sense_draw
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.sense_size_log_reset(None);
+        self.sense_started_ms = now;
+    }
+
+    /// Sense Remote (S21): true the first time a wrong frame size is seen for `display` since its
+    /// size was set (one line, not one per frame).
+    fn sense_size_log_due(&self, display: usize) -> bool {
+        self.sense_size_logged
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(display)
+    }
+
+    fn sense_size_log_reset(&self, display: Option<usize>) {
+        let mut set = self
+            .sense_size_logged
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        match display {
+            Some(d) => {
+                set.remove(&d);
+            }
+            None => set.clear(),
+        }
+    }
+
     /// Returns true (Sense Remote, S16) when frames of `display` were lost and a key frame is to
     /// be asked for now that its size is known.
     #[inline]
     fn set_size(&mut self, display: usize, width: usize, height: usize) -> bool {
+        self.sense_size_log_reset(Some(display));
         let mut sessions_lock = self.map_display_sessions.write().unwrap();
         if let Some(info) = sessions_lock.get_mut(&display) {
             info.size = (width, height);
@@ -573,13 +613,15 @@ impl VideoRenderer {
         }
 
         if info.size.0 != rgba.w || info.size.1 != rgba.h {
-            log::error!(
-                "width/height mismatch: ({},{}) != ({},{})",
-                info.size.0,
-                info.size.1,
-                rgba.w,
-                rgba.h
-            );
+            if self.sense_size_log_due(display) {
+                log::warn!(
+                    "display {display}: width/height mismatch: ({},{}) != ({},{})",
+                    info.size.0,
+                    info.size.1,
+                    rgba.w,
+                    rgba.h
+                );
+            }
             // Peer info's handling is async and may be late than video frame's handling
             // Allow peer info not set, but not allow wrong width/height for correct local cursor position
             if info.size != (0, 0) {
@@ -1078,12 +1120,15 @@ impl InvokeUiSession for FlutterHandler {
         let is_support_multi_ui_session = crate::common::is_support_multi_ui_session(&pi.version);
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let is_support_multi_ui_session = false;
+        let now = sense_rw::now_ms();
         self.session_handlers
             .write()
             .unwrap()
             .values_mut()
             .for_each(|h| {
                 h.renderer.is_support_multi_ui_session = is_support_multi_ui_session;
+                // Sense Remote (S21): every connection starts here, before its first frame.
+                h.renderer.sense_new_connection(now);
             });
         self.push_event(
             "peer_info",
@@ -2828,6 +2873,34 @@ mod sense_render_tests {
         r.register_pixelbuffer_texture(0, 0);
         assert!(r.register_pixelbuffer_texture(0, 0x11), "0 = no texture: the new one asks");
         assert!(r.sense_confirm(0, now).is_some());
+    }
+
+    /// S21: the window connects again with the same texture and size: the first frame of the new
+    /// connection is told to the page again; without it the page waited behind a flowing picture.
+    #[test]
+    fn a_new_connection_tells_its_first_picture_again() {
+        let mut r = renderer();
+        r.register_pixelbuffer_texture(0, 0x10);
+        r.set_size(0, 8, 4);
+        assert!(r.on_rgba(0, &frame(8, 4), true), "first connection: first picture");
+        assert!(!r.on_rgba(0, &frame(8, 4), true), "told once");
+        let now = sense_rw::now_ms();
+        assert!(r.sense_confirm(0, now).is_some());
+        r.sense_new_connection(now);
+        assert!(r.on_rgba(0, &frame(8, 4), true), "second connection: told again");
+        assert!(!r.on_rgba(0, &frame(8, 4), true));
+        assert!(r.sense_confirm(0, now).is_some(), "ui/first_image of this connection");
+    }
+
+    /// S21: no size yet: every frame is drawn, the line is written once until the size is set.
+    #[test]
+    fn a_missing_size_is_written_once() {
+        let mut r = renderer();
+        r.register_pixelbuffer_texture(0, 0x10);
+        assert!(r.on_rgba(0, &frame(8, 4), true), "drawn without a size");
+        assert!(!r.sense_size_log_due(0), "written by the first frame");
+        r.set_size(0, 8, 4);
+        assert!(r.sense_size_log_due(0), "a new mismatch is a new line");
     }
 
     /// An old Host (no multi UI session) draws into the one texture there is: a frame of display

@@ -373,10 +373,16 @@ class SenseLayerController extends ChangeNotifier {
     final now = _clock();
     if (_ended != null) {
       if (_reconnect == SenseReconnectState.connecting) {
-        final probe = host.readLink().probeAt;
-        if (probe != null && probe.isAfter(_watchingSince)) {
+        final raw = host.readLink();
+        final probe = raw.probeAt;
+        final up = probe != null && probe.isAfter(_watchingSince);
+        // S21: logged in, the new picture not here yet: this card says "Bağlanıyor…" until it
+        // comes or "Görüntü bekleniyor" takes over, no black screen in between.
+        _waitingSince = up && raw.waitingImage ? (_waitingSince ?? now) : null;
+        final since = _waitingSince;
+        if (up && (since == null || now - since >= SenseLinkTiming.noImageAfter)) {
           _connectedAgain(now);
-        } else if (_reconnectAt != null && now - _reconnectAt! >= SenseEndTiming.reconnectTimeout) {
+        } else if (!up && _reconnectAt != null && now - _reconnectAt! >= SenseEndTiming.reconnectTimeout) {
           // Sürüm 11 (O7): no answer: the buttons come back, the count starts again.
           _reconnect = SenseReconnectState.idle;
           _reconnectFailed = true;

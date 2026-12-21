@@ -119,15 +119,23 @@ const String kSenseGhostStartKey = 'privacy_mode';
 /// (no right, Host cannot, "switch to display 1 first"): no error, no card.
 class SenseAutoGhost {
   bool _done = false;
+  int _start = 0;
 
-  /// True when it switched ghost mode on now.
+  /// True when it switched ghost mode on now. [start] (S21): which start of the session this is
+  /// (`FfiModel.senseStartSerial`); "Yeniden bağlan" on the ended card is a new one, a reconnect
+  /// after a drop is not (the core keeps the ghost state there).
   bool run({
+    int start = 0,
     required bool ready,
     required bool on,
     required bool available,
     required bool needsDisplay1,
     required VoidCallback? toggle,
   }) {
+    if (start != _start) {
+      _start = start;
+      _done = false;
+    }
     if (_done) return false;
     _done = true;
     // B7: the Controller setting "Hayalet modla başla" decides; it is on unless turned off.
