@@ -22,6 +22,8 @@
 //! Everything that decides is pure and tested here; the RustDesk files only call it.
 
 use super::SenseRole;
+use crate::server::AuthConnType;
+use base::config::keys;
 use serde_json::{json, Value};
 use std::{sync::Mutex, time::Duration};
 
@@ -227,6 +229,114 @@ impl OrphanWatch {
             }
         }
     }
+}
+
+// ------------------------------------------------------------------ permissions during a session
+
+/// Sense Remote (Sürüm 21): the Host settings (from the panel's envelope) that a running remote
+/// session follows, with the name the Host card uses for each.
+pub const LIVE_PERMISSIONS: [(&str, &str); 8] = [
+    ("keyboard", keys::OPTION_ENABLE_KEYBOARD),
+    ("clipboard", keys::OPTION_ENABLE_CLIPBOARD),
+    ("audio", keys::OPTION_ENABLE_AUDIO),
+    ("file", keys::OPTION_ENABLE_FILE_TRANSFER),
+    ("restart", keys::OPTION_ENABLE_REMOTE_RESTART),
+    ("recording", keys::OPTION_ENABLE_RECORD_SESSION),
+    ("block_input", keys::OPTION_ENABLE_BLOCK_INPUT),
+    ("privacy_mode", keys::OPTION_ENABLE_PRIVACY_MODE),
+];
+
+/// Which permissions were taken away while the connection is open. Only taking away is live: a
+/// permission given (back) starts with the next connection, or with the Host card's switch.
+#[derive(Debug, Default)]
+pub struct LivePermissions {
+    allowed: [bool; LIVE_PERMISSIONS.len()],
+    revoked: [bool; LIVE_PERMISSIONS.len()],
+}
+
+impl LivePermissions {
+    /// At the login; `allowed` = the connection's permission for a setting key.
+    pub fn at_login(allowed: impl Fn(&str) -> bool) -> Self {
+        Self {
+            allowed: LIVE_PERMISSIONS.map(|(_, key)| allowed(key)),
+            revoked: Default::default(),
+        }
+    }
+
+    /// One look: the names of the permissions taken away since the last look.
+    pub fn tick(&mut self, allowed: impl Fn(&str) -> bool) -> Vec<&'static str> {
+        let mut gone = Vec::new();
+        for (i, (name, key)) in LIVE_PERMISSIONS.iter().enumerate() {
+            let now = allowed(key);
+            if now {
+                self.revoked[i] = false;
+            } else if self.allowed[i] {
+                self.revoked[i] = true;
+                gone.push(*name);
+            }
+            self.allowed[i] = now;
+        }
+        gone
+    }
+
+    /// Taken away during this connection and not given back: the Host card can not switch it on.
+    pub fn is_revoked(&self, name: &str) -> bool {
+        LIVE_PERMISSIONS
+            .iter()
+            .position(|(n, _)| *n == name)
+            .map_or(false, |i| self.revoked[i])
+    }
+}
+
+/// A connection that is nothing but one permission (files, terminal, tunnel) ends when that is
+/// taken away; the reason is the text a new login would get. The camera has its own check
+/// (`video_call::view_cam::view_camera_must_end`).
+pub fn scope_revoked(
+    conn_type: Option<AuthConnType>,
+    allowed: impl Fn(&str) -> bool,
+) -> Option<&'static str> {
+    let (key, reason) = match conn_type? {
+        AuthConnType::FileTransfer => (
+            keys::OPTION_ENABLE_FILE_TRANSFER,
+            "No permission of file transfer",
+        ),
+        AuthConnType::Terminal => (keys::OPTION_ENABLE_TERMINAL, "No permission of terminal"),
+        AuthConnType::PortForward => (keys::OPTION_ENABLE_TUNNEL, "No permission of IP tunneling"),
+        AuthConnType::Remote | AuthConnType::ViewCamera => return None,
+    };
+    (!allowed(key)).then_some(reason)
+}
+
+/// What to do with the Controller's "lock the local mouse and keyboard" switch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockInput {
+    On,
+    Off,
+    Refuse,
+}
+
+/// Sense Remote (Sürüm 21): locking needs the permission; undoing a lock this connection set
+/// never does, so nobody at the Host stays locked out after a permission is switched off.
+pub fn block_input_change(on: bool, permitted: bool, locked_by_this: bool) -> BlockInput {
+    match (on, permitted) {
+        (true, true) => BlockInput::On,
+        (false, true) => BlockInput::Off,
+        (false, false) if locked_by_this => BlockInput::Off,
+        _ => BlockInput::Refuse,
+    }
+}
+
+/// Sense Remote (Sürüm 21): while the maintenance curtain is on, nobody else gets in. The one
+/// exception is the connection that put it up, coming back after its link was lost: the same
+/// session (`same_session`: Controller id, name and session id; `session_id` 0 is not one) and
+/// the same person as the panel signed it. The password / recent session check still follows.
+pub fn returns_behind_curtain(
+    same_session: bool,
+    session_id: u64,
+    owner_email: &str,
+    email: &str,
+) -> bool {
+    same_session && session_id != 0 && !email.is_empty() && owner_email == email
 }
 
 // ------------------------------------------------------------------ refusal records
@@ -511,6 +621,99 @@ mod tests {
         assert!(!watch.tick(Some(9), &[]));
         assert!(watch.tick(Some(9), &[]));
         assert_eq!(ORPHAN_TICK.as_secs() * ORPHAN_TICKS as u64, 15);
+    }
+
+    #[test]
+    fn a_permission_taken_away_is_seen_once() {
+        let off = |gone: &'static [&'static str]| move |key: &str| !gone.contains(&key);
+        const TWO: &[&str] = &[
+            keys::OPTION_ENABLE_AUDIO,
+            keys::OPTION_ENABLE_KEYBOARD,
+            keys::OPTION_ENABLE_FILE_TRANSFER,
+        ];
+        let mut live = LivePermissions::at_login(off(&[keys::OPTION_ENABLE_AUDIO]));
+        // Off since the login: nothing to take away.
+        assert!(live.tick(off(&[keys::OPTION_ENABLE_AUDIO])).is_empty());
+        assert!(!live.is_revoked("audio"));
+        assert_eq!(live.tick(off(TWO)), ["keyboard", "file"]);
+        assert!(live.tick(off(TWO)).is_empty());
+        assert!(live.is_revoked("keyboard") && live.is_revoked("file"));
+        assert!(!live.is_revoked("clipboard") && !live.is_revoked("no_such"));
+        // Given back: the Host card may switch it on again; taken away again: seen again.
+        assert!(live.tick(off(&[])).is_empty());
+        assert!(!live.is_revoked("keyboard"));
+        assert_eq!(live.tick(off(&[keys::OPTION_ENABLE_KEYBOARD])), ["keyboard"]);
+    }
+
+    #[test]
+    fn a_change_between_login_and_the_first_look_counts() {
+        let mut live = LivePermissions::at_login(|_| true);
+        assert_eq!(live.tick(|_| false).len(), LIVE_PERMISSIONS.len());
+        // Before a login nothing is known and nothing is taken away.
+        assert!(LivePermissions::default().tick(|_| false).is_empty());
+    }
+
+    #[test]
+    fn a_one_purpose_connection_ends_with_its_permission() {
+        use AuthConnType::*;
+        for (kind, key) in [
+            (FileTransfer, keys::OPTION_ENABLE_FILE_TRANSFER),
+            (Terminal, keys::OPTION_ENABLE_TERMINAL),
+            (PortForward, keys::OPTION_ENABLE_TUNNEL),
+        ] {
+            assert!(scope_revoked(Some(kind), |k| k != key).is_some());
+            assert_eq!(scope_revoked(Some(kind), |k| k == key), None);
+        }
+        assert_eq!(scope_revoked(Some(Remote), |_| false), None);
+        assert_eq!(scope_revoked(Some(ViewCamera), |_| false), None);
+        assert_eq!(scope_revoked(None, |_| false), None);
+    }
+
+    #[test]
+    fn a_local_input_lock_can_always_be_undone_by_who_set_it() {
+        assert_eq!(block_input_change(true, true, false), BlockInput::On);
+        assert_eq!(block_input_change(false, true, true), BlockInput::Off);
+        assert_eq!(block_input_change(false, false, true), BlockInput::Off);
+        // Without the permission no new lock, and no say in what it did not lock.
+        assert_eq!(block_input_change(true, false, true), BlockInput::Refuse);
+        assert_eq!(block_input_change(true, false, false), BlockInput::Refuse);
+        assert_eq!(block_input_change(false, false, false), BlockInput::Refuse);
+    }
+
+    #[test]
+    fn only_the_same_person_in_the_same_session_returns_behind_the_curtain() {
+        let me = "calisan@example.test";
+        assert!(returns_behind_curtain(true, 7, me, me));
+        assert!(!returns_behind_curtain(false, 7, me, me));
+        assert!(!returns_behind_curtain(true, 7, me, "baska@example.test"));
+        assert!(!returns_behind_curtain(true, 0, me, me));
+        assert!(!returns_behind_curtain(true, 7, "", ""));
+        assert!(!returns_behind_curtain(true, 7, "", me));
+    }
+
+    #[test]
+    fn session_rules_stay_wired() {
+        let conn = include_str!("../server/connection.rs").replace("\r\n", "\n");
+        // Every second for the connection loop, and in the raw tunnel loop.
+        assert_eq!(conn.matches("conn_policy::scope_revoked(").count(), 1);
+        assert_eq!(conn.matches(".sense_scope_revoked() {").count(), 2);
+        assert!(conn.contains("conn.sense_live.tick("));
+        assert!(conn.contains("|| self.sense_live.is_revoked(name)"));
+        // The curtain is checked before the password and again at the authorization, after the
+        // single connection rule.
+        assert_eq!(conn.matches("self.check_privacy_mode_on().await").count(), 2);
+        let start = conn.find("let sense_admission =").unwrap();
+        let end = start + conn[start..].find("self.authorized = true;").unwrap();
+        let admission = &conn[start..end];
+        assert!(
+            admission.find("sense_single_conn_admits()").unwrap()
+                < admission.find("check_privacy_mode_on()").unwrap()
+        );
+        // A permission switched off undoes the lock; every way a lock is set is remembered.
+        assert_eq!(conn.matches("conn.sense_release_input_lock();").count(), 2);
+        assert_eq!(conn.matches("send(MessageInput::BlockOn)").count(), 1);
+        // The record of a remote connection comes from its guard only.
+        assert_eq!(conn.matches("log_upload::host_closed").count(), 1);
     }
 
     #[test]

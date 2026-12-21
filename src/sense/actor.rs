@@ -31,6 +31,7 @@ use super::{
 use hbb_common::{
     base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _},
     config::Config,
+    log,
 };
 use serde_json::Value;
 
@@ -128,19 +129,144 @@ pub fn verify_proof(
     Ok(actor)
 }
 
-/// `verify_proof` with this client's panel keys, issuer and clock.
+/// `verify_proof` with this client's panel keys, issuer and clock (`clock`: the panel's time
+/// when this process has it, else the computer's).
 pub fn verify_proof_now(proof: &str, peer_id: &str) -> Result<Actor, Refusal> {
     let iss = super::envelope::expected_issuer();
-    let now_s = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
-    verify_proof(
+    let checked = verify_proof(
         proof,
         peer_id,
         super::envelope_keys::trusted_keys(),
         &iss,
-        now_s,
-    )
+        clock::now_s(),
+    );
+    if let Err(Refusal::Invalid(reason)) = &checked {
+        // The panel's code stays `actor_invalid`; the local log tells a time problem apart.
+        log::warn!(
+            "Sense Remote: controller proof not valid: {reason:?} (panel time known: {})",
+            clock::is_known()
+        );
+    }
+    checked
+}
+
+/// Sense Remote (Sürüm 21): the time a proof is checked against. A Host whose own clock is wrong
+/// refused every Controller, although the panel tells the time in each heartbeat answer (TLS).
+///
+/// The panel's time is kept with a reading of a counter that nobody can set and that also runs
+/// while the computer sleeps, so a later change of the computer's clock, in either direction,
+/// does not move it. It lives only in this process: nothing is stored that could be edited or
+/// restored. Before the first answer the computer's clock is used, as before. The validity
+/// window and its tolerance (`grants::verify`) are unchanged.
+///
+/// The panel's device envelopes do not use this (decision R8): they have their own sequence.
+pub mod clock {
+    use std::{sync::Mutex, time::Duration};
+
+    /// An answer slower than this says too little about "now"; the last known time stays.
+    pub const MAX_ROUND_TRIP: Duration = Duration::from_secs(60);
+    /// A panel time further than this from the time known so far is not taken.
+    pub const MAX_STEP_S: i64 = 48 * 3600;
+
+    /// The panel's time at one reading of the counter.
+    #[derive(Debug, Default)]
+    pub struct Clock {
+        anchor: Option<(i64, Duration)>,
+    }
+
+    impl Clock {
+        pub const fn new() -> Self {
+            Self { anchor: None }
+        }
+
+        /// The time now: `counter` = the counter now, `local_s` = the computer's clock.
+        pub fn now(&self, counter: Option<Duration>, local_s: i64) -> i64 {
+            match (self.anchor, counter) {
+                (Some((server_s, at)), Some(counter)) => {
+                    server_s.saturating_add(counter.saturating_sub(at).as_secs() as i64)
+                }
+                _ => local_s,
+            }
+        }
+
+        /// One panel answer: its time and the counter when the request left and the answer
+        /// came. Kept against the moment the request left, so the result is never behind the
+        /// panel's real time (a proof can end up to one round trip early, never late).
+        pub fn learn(
+            &mut self,
+            server_s: i64,
+            sent: Option<Duration>,
+            received: Option<Duration>,
+            local_s: i64,
+        ) -> bool {
+            let (Some(sent), Some(received)) = (sent, received) else {
+                return false;
+            };
+            let slow = received
+                .checked_sub(sent)
+                .map_or(true, |trip| trip > MAX_ROUND_TRIP);
+            let step = server_s.saturating_sub(self.now(Some(received), local_s));
+            if slow || step.saturating_abs() > MAX_STEP_S {
+                return false;
+            }
+            self.anchor = Some((server_s, sent));
+            true
+        }
+    }
+
+    static CLOCK: Mutex<Clock> = Mutex::new(Clock::new());
+
+    fn local_s() -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64)
+    }
+
+    /// A counter that only runs forward, sleep included. `None` = not readable.
+    #[cfg(unix)]
+    pub fn counter() -> Option<Duration> {
+        use hbb_common::libc;
+        // Linux: MONOTONIC stops during sleep, BOOTTIME does not. macOS: MONOTONIC runs on.
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        const ID: libc::clockid_t = libc::CLOCK_BOOTTIME;
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        const ID: libc::clockid_t = libc::CLOCK_MONOTONIC;
+        let mut ts: libc::timespec = unsafe { std::mem::zeroed() };
+        if unsafe { libc::clock_gettime(ID, &mut ts) } != 0 {
+            return None;
+        }
+        Some(Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32))
+    }
+
+    /// Windows: `Instant` is the performance counter, which runs through sleep and hibernation.
+    #[cfg(not(unix))]
+    pub fn counter() -> Option<Duration> {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        Some(START.get_or_init(std::time::Instant::now).elapsed())
+    }
+
+    /// The panel's heartbeat answer (`sense_server_time`); `sent` = `counter()` before the request.
+    pub fn learn(server_s: Option<i64>, sent: Option<Duration>) {
+        if let Some(server_s) = server_s {
+            CLOCK.lock().unwrap_or_else(|e| e.into_inner()).learn(
+                server_s,
+                sent,
+                counter(),
+                local_s(),
+            );
+        }
+    }
+
+    pub fn now_s() -> i64 {
+        CLOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .now(counter(), local_s())
+    }
+
+    pub fn is_known() -> bool {
+        CLOCK.lock().unwrap_or_else(|e| e.into_inner()).anchor.is_some()
+    }
 }
 
 // ------------------------------------------------------------------ Controller side
@@ -337,6 +463,102 @@ mod tests {
             host_check("unknown_key"),
             Err(Refusal::Invalid(Reason::UnknownKey))
         );
+    }
+
+    /// `ok_technical` judged at the time `now_s`.
+    fn technical_at(now_s: i64) -> Result<Actor, Refusal> {
+        let v = vector();
+        let c = case(&v, "ok_technical");
+        let e = &c["expect"];
+        verify_proof(
+            &c["envelope"].to_string(),
+            e["did"].as_str().unwrap(),
+            &keys(&v),
+            e["iss"].as_str().unwrap(),
+            now_s,
+        )
+    }
+
+    #[test]
+    fn a_wrong_host_clock_is_corrected_with_the_panel_time() {
+        use std::time::Duration;
+        let v = vector();
+        let now = case(&v, "ok_technical")["expect"]["now_s"].as_i64().unwrap();
+        let at = |s: u64| Some(Duration::from_secs(s));
+        for wrong_by in [13 * 3600, -2 * 3600] {
+            let mut clock = clock::Clock::new();
+            // The panel was not seen yet: the computer's clock, as before.
+            assert_eq!(clock.now(at(1000), now + wrong_by), now + wrong_by);
+            assert!(technical_at(clock.now(at(1000), now + wrong_by)).is_err());
+            assert!(clock.learn(now, at(1000), at(1001), now + wrong_by));
+            assert!(technical_at(clock.now(at(1010), now + wrong_by + 10)).is_ok());
+        }
+    }
+
+    #[test]
+    fn an_expired_proof_stays_expired_whatever_the_computer_clock_says() {
+        use std::time::Duration;
+        let v = vector();
+        let now = case(&v, "ok_technical")["expect"]["now_s"].as_i64().unwrap();
+        let exp = technical_at(now).unwrap().exp;
+        let at = |s: i64| Some(Duration::from_secs(s as u64));
+        let mut clock = clock::Clock::new();
+        assert!(clock.learn(now, at(1000), at(1001), now));
+        // The proof ran out (tolerance included) while the computer's clock was set back.
+        let later = 1000 + (exp - now) + 301;
+        assert_eq!(
+            technical_at(clock.now(at(later), now)),
+            Err(Refusal::Invalid(Reason::Expired))
+        );
+        // An answer of the panel after that does not bring the old time back either.
+        assert!(clock.learn(exp + 302, at(later), at(later + 1), now));
+        assert_eq!(
+            technical_at(clock.now(at(later + 1), now)),
+            Err(Refusal::Invalid(Reason::Expired))
+        );
+    }
+
+    #[test]
+    fn slow_and_far_off_panel_times_are_not_taken() {
+        use std::time::Duration;
+        let at = |s: u64| Some(Duration::from_secs(s));
+        let mut clock = clock::Clock::new();
+        let now = 1_800_000_000;
+        assert!(!clock.learn(now, at(10), at(71), now));
+        assert!(!clock.learn(now, at(10), at(9), now));
+        assert!(!clock.learn(now, None, at(11), now));
+        assert!(!clock.learn(now - clock::MAX_STEP_S - 1, at(10), at(10), now));
+        assert!(!clock.learn(i64::MIN, at(10), at(10), now));
+        assert_eq!(clock.now(at(11), now), now);
+        // Once known, a step is measured from the panel's time, not from the computer's clock.
+        assert!(clock.learn(now, at(10), at(11), now));
+        assert!(!clock.learn(now - clock::MAX_STEP_S - 60, at(20), at(20), 0));
+        assert_eq!(clock.now(at(30), 0), now + 20);
+        // Never behind the panel: counted from when the request left.
+        assert!(clock.learn(now + 100, at(100), at(140), 0));
+        assert_eq!(clock.now(at(140), 0), now + 140);
+    }
+
+    #[test]
+    fn the_counter_runs_forward() {
+        let a = clock::counter().unwrap();
+        assert!(clock::counter().unwrap() >= a);
+    }
+
+    #[test]
+    fn the_heartbeat_teaches_the_panel_time() {
+        let sync = include_str!("../hbbs_http/sync.rs").replace("\r\n", "\n");
+        let sent = sync
+            .find("let clock_sent = crate::sense::actor::clock::counter();")
+            .unwrap();
+        let post = sync[sent..].find("post_request_with_status(").unwrap();
+        let learn = sync[sent..]
+            .find("crate::sense::actor::clock::learn(answer.server_time, clock_sent);")
+            .unwrap();
+        assert!(post < learn);
+        let own = include_str!("actor.rs").replace("\r\n", "\n");
+        let now = own.find("pub fn verify_proof_now(").unwrap();
+        assert!(own[now..now + 400].contains("clock::now_s()"));
     }
 
     #[test]
