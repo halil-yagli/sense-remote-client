@@ -25,7 +25,7 @@ class _StuckRestart extends FakeRole {
   @override
   Future<String> status() async => stored
       ? '{"roles":["host","controller"],"pending":{"target":"both","stage":"restarting"},"error":null}'
-      : super.status();
+      : await super.status();
 }
 
 void main() {
