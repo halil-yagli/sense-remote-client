@@ -165,6 +165,25 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('S21: connecting again over the old picture: the card stays until the new one flows',
+        (tester) async {
+      final host = FakeConnectHost()..connected = true;
+      final c = SenseConnectController(host: host, kind: SenseConnectKind.camera, autoStart: false);
+      addTearDown(c.dispose);
+      Widget page(bool flowing) => _app(SenseConnectLayer(id: 'safe4', controller: c, flowing: flowing));
+      await tester.pumpWidget(page(true));
+      expect(c.card, isNull);
+      host.connected = false;
+      c.showConnecting();
+      await _seconds(tester, 5);
+      expect(c.card, SenseConnectCard.connecting, reason: 'the frozen picture is not the new session');
+      await tester.pumpWidget(page(false)); // the new session's peer info
+      await tester.pumpWidget(page(true)); // its first picture
+      await _seconds(tester, 3);
+      expect(c.card, isNull, reason: 'the safety works again');
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('a password card is not a stuck card', (tester) async {
       final c = SenseConnectController(host: FakeConnectHost(), autoStart: false)
         ..onMessage('input-password', 'Password Required', '', false);

@@ -297,6 +297,10 @@ class SenseConnectController extends ChangeNotifier {
   // #166 review K-1: a waiting card set while the old session still read as connected.
   bool _staleConnected = false;
 
+  // S21: a waiting card set while the old picture still counted as flowing (connecting again):
+  // the safety waits until the window saw the picture stop once.
+  bool _staleFlow = false;
+
   // Sürüm 13 (#177): ticks left while "Yeniden dene" stays disabled after a press.
   int _retryHold = 0;
 
@@ -519,7 +523,7 @@ class SenseConnectController extends ChangeNotifier {
     if (_disposed || flowing == _flowing) return;
     _flowing = flowing;
     // The picture stopped: the next "flowing" is the new session's (K-1).
-    if (!flowing) _staleConnected = false;
+    if (!flowing) _staleConnected = _staleFlow = false;
     _armSafety();
   }
 
@@ -537,7 +541,7 @@ class SenseConnectController extends ChangeNotifier {
       _safety = null;
       final c = _card;
       // K-1: only when the picture really flows (not the old session's flag while reconnecting).
-      if (_disposed || !_flowing || !_waiting(c) || _staleConnected) return;
+      if (_disposed || !_flowing || !_waiting(c) || _staleConnected || _staleFlow) return;
       senseUiEvent('card_stuck', {
         'kind': senseConnectCardName(c!),
         'ms': _shown.elapsedMilliseconds,
@@ -594,6 +598,12 @@ class SenseConnectController extends ChangeNotifier {
     // marked connected: it is not taken down for that (nor by the safety) until the session was
     // seen down once or the picture really flows again.
     if (c != was) _staleConnected = c == SenseConnectCard.waitingAccept && host.connected;
+    // S21: "Bağlanılıyor" over the old, frozen picture: that picture must not take it down (2 s).
+    if (!_waiting(c)) {
+      _staleFlow = false;
+    } else if (!_waiting(was)) {
+      _staleFlow = _flowing;
+    }
     _card = c;
     if (c != null && c != was) {
       senseUiEvent('card', {'kind': senseConnectCardName(c), 'win': kind.name, 'ctl': serial});
