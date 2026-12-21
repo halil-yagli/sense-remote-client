@@ -10,6 +10,8 @@
 //! - Stops as soon as more than `size` bytes arrive (`size_mismatch`; a shorter body is
 //!   `size_mismatch` too); whole download at most `TIMEOUT_S` (`download_failed`); SHA-256
 //!   computed while streaming (`hash_mismatch`).
+//! - Sense Remote (Sürüm 21, KG-2): a server that was not reached at all is `Unreachable`, not
+//!   a failed attempt.
 //! - `DISK_FACTOR × size` free bytes are needed before it starts (`disk_space`, the engine).
 //! - Nothing of the response is logged but sizes and the result.
 
@@ -40,12 +42,38 @@ pub struct Request {
     pub file: String,
 }
 
+/// Why a download did not end with a good file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FetchError {
+    /// Sense Remote (Sürüm 21, KG-2): it never started: the address did not resolve or no
+    /// connection was made. Not an attempt (`engine::Event::Unreachable`).
+    Unreachable,
+    /// The server refused, the transfer broke off, the file is wrong, the disk failed.
+    Failed(UpdateError),
+}
+
+impl From<UpdateError> for FetchError {
+    fn from(error: UpdateError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+impl FetchError {
+    /// The engine's event for this result.
+    pub fn event(self) -> super::engine::Event {
+        match self {
+            Self::Unreachable => super::engine::Event::Unreachable,
+            Self::Failed(error) => super::engine::Event::Failed(error),
+        }
+    }
+}
+
 /// Downloads and checks one installer; `on_progress` gets 0–100. `Ok` = the file is complete
 /// and matches size and SHA-256.
 pub async fn fetch(
     request: &Request,
     on_progress: &(dyn Fn(u8) + Send + Sync),
-) -> Result<PathBuf, UpdateError> {
+) -> Result<PathBuf, FetchError> {
     let client = if request.url.starts_with("https://") {
         crate::hbbs_http::create_http_client_async_with_url_strict(&request.url)
             .await
@@ -67,9 +95,9 @@ pub async fn fetch_with(
     request: &Request,
     limit: Duration,
     on_progress: &(dyn Fn(u8) + Send + Sync),
-) -> Result<PathBuf, UpdateError> {
+) -> Result<PathBuf, FetchError> {
     if !is_plain_file_name(&request.file) {
-        return Err(UpdateError::DownloadFailed);
+        return Err(UpdateError::DownloadFailed.into());
     }
     let part = request.dir.join(format!("{}{PART_SUFFIX}", request.file));
     let target = request.dir.join(&request.file);
@@ -77,11 +105,10 @@ pub async fn fetch_with(
         .await
     {
         Ok(result) => result,
-        Err(_) => Err(UpdateError::DownloadFailed),
+        Err(_) => Err(broken("time limit")),
     };
-    let result = result.and_then(|()| {
-        std::fs::rename(&part, &target).map_err(|_| UpdateError::DownloadFailed)
-    });
+    let result = result
+        .and_then(|()| std::fs::rename(&part, &target).map_err(|err| disk_error(&err)));
     match result {
         Ok(()) => {
             log::info!("Sense Remote: update downloaded, {} bytes", request.size);
@@ -89,10 +116,20 @@ pub async fn fetch_with(
         }
         Err(err) => {
             let _ = std::fs::remove_file(&part);
-            log::warn!("Sense Remote: update download failed: {}", err.as_str());
+            log::warn!("Sense Remote: update download failed: {err:?}");
             Err(err)
         }
     }
+}
+
+/// Sense Remote (Sürüm 21, KG-2): the cause goes to the log (never the address).
+fn broken(cause: &str) -> FetchError {
+    log::warn!("Sense Remote: update download: {cause}");
+    UpdateError::DownloadFailed.into()
+}
+
+fn disk_error(err: &std::io::Error) -> FetchError {
+    broken(&format!("file not written: {:?}", err.kind()))
 }
 
 async fn fetch_into(
@@ -100,38 +137,46 @@ async fn fetch_into(
     request: &Request,
     part: &Path,
     on_progress: &(dyn Fn(u8) + Send + Sync),
-) -> Result<(), UpdateError> {
-    let failed = |_| UpdateError::DownloadFailed;
-    let mut response = client.get(&request.url).send().await.map_err(failed)?;
-    if !response.status().is_success() || !same_origin(response.url().as_str(), &request.url) {
-        return Err(UpdateError::DownloadFailed);
+) -> Result<(), FetchError> {
+    let mut response = client.get(&request.url).send().await.map_err(|err| {
+        if err.is_connect() {
+            FetchError::Unreachable
+        } else {
+            broken(if err.is_timeout() { "no answer in time" } else { "no answer" })
+        }
+    })?;
+    if !response.status().is_success() {
+        return Err(broken(&format!("http {}", response.status().as_u16())));
+    }
+    if !same_origin(response.url().as_str(), &request.url) {
+        return Err(broken("answer from another origin"));
     }
     if response
         .content_length()
         .is_some_and(|length| length != request.size)
     {
-        return Err(UpdateError::SizeMismatch);
+        return Err(UpdateError::SizeMismatch.into());
     }
     let _ = std::fs::remove_file(part);
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(part)
-        .map_err(|_| UpdateError::DownloadFailed)?;
+        .map_err(|err| disk_error(&err))?;
     let mut check = Check::new(request.size);
     let mut shown = 0;
     on_progress(shown);
-    while let Some(chunk) = response.chunk().await.map_err(failed)? {
+    while let Some(chunk) = response.chunk().await.map_err(|_| broken("connection cut"))? {
         check.push(&chunk)?;
-        file.write_all(&chunk).map_err(|_| UpdateError::DownloadFailed)?;
+        file.write_all(&chunk).map_err(|err| disk_error(&err))?;
         let pct = check.progress();
         if pct != shown {
             shown = pct;
             on_progress(pct);
         }
     }
-    file.sync_all().map_err(|_| UpdateError::DownloadFailed)?;
-    check.finish(&request.sha256)
+    file.sync_all().map_err(|err| disk_error(&err))?;
+    Ok(check.finish(&request.sha256)?)
 }
 
 /// Size and SHA-256 of a byte stream, checked while it arrives.

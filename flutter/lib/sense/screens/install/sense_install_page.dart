@@ -84,6 +84,7 @@ class _SenseInstallPageState extends State<SenseInstallPage>
           role: senseInstallRoleSignals(),
           current: int.tryParse(_senseVersion()) ?? 0,
           run: () => _backend.busy(() => bind.installSenseUpgradeInPlace()),
+          onReregister: _reregister,
         ));
     if (!mounted) return;
     setState(() {
@@ -91,6 +92,9 @@ class _SenseInstallPageState extends State<SenseInstallPage>
       _upgradeRead = true;
     });
   }
+
+  /// Sense Remote (Sürüm 21, KG-1): "Panele yeniden kaydet": the normal wizard from its start.
+  void _reregister() => setState(() => _upgrade = null);
 
   Future<String?> _pickPath(String current) async {
     final dir =
@@ -110,6 +114,7 @@ class _SenseInstallPageState extends State<SenseInstallPage>
       child: Scaffold(
         backgroundColor: SenseColors.bg,
         body: SenseInstallWizard(
+          key: ValueKey(_upgrade != null), // a new wizard state after "Panele yeniden kaydet"
           initialPath: bind.installInstallPath(),
           initialStartMenu: _options['STARTMENUSHORTCUTS'] != '0',
           initialDesktopIcon: _options['DESKTOPSHORTCUTS'] != '0',
@@ -180,10 +185,17 @@ Future<SenseUpgrade?> senseUpgradeOf({
   required SenseInstallRoleSignals role,
   required int current,
   required Future<String> Function() run,
+  VoidCallback? onReregister,
 }) async {
   // Sense Remote (Sürüm 20): the role from the core, never from the locks.
   if (!senseInstallRoleInstalled(role)) return null;
+  // Not readable = nothing said about the registration; the upgrade screen stays as it is.
+  final reason = await _readReason()
+      .timeout(const Duration(seconds: 3))
+      .catchError((Object _) => '');
   if (isMacOS) {
+    // Sürüm 21 (KG-1): never registered -> the wizard (it also finishes the move).
+    if (senseNeverRegistered(reason: reason, registeredLately: _registeredLately())) return null;
     if (!senseMacOffersUpgrade(
         role: role,
         current: current,
@@ -196,7 +208,8 @@ Future<SenseUpgrade?> senseUpgradeOf({
         current: current,
         host: role.host,
         controller: role.controller,
-        run: run);
+        run: run,
+        onReregister: onReregister);
   }
   final installed = await bind.mainSenseInstalledVersion();
   final mode = senseInstallUpgradeMode(
@@ -208,7 +221,11 @@ Future<SenseUpgrade?> senseUpgradeOf({
       current: current,
       host: role.host,
       controller: role.controller,
-      run: run);
+      run: run,
+      onReregister: senseOffersReregister(
+              mac: false, installed: installed, current: current, reason: reason)
+          ? onReregister
+          : null);
 }
 
 /// Sense Remote (Sürüm 20): the role signals of this computer; the installed role is the core's
@@ -223,12 +240,46 @@ SenseInstallRoleSignals senseInstallRoleSignals() => SenseInstallRoleSignals(
 /// page opens instead of the main window: no installed role (root-owned state file; Windows gets
 /// there with `--install` from the setup exe), or the new app was dragged over version 2 and the
 /// setup page shows "Geçişi tamamla" (bundle to root, service restarted, permissions).
-Future<bool> senseInstallBoot() async {
-  final role = senseInstallRoleSignals();
-  return senseMacBootOpensSetup(
-      role: role,
-      needsMove: senseInstallRoleInstalled(role) && await senseMacNeedsMove());
+/// Sürüm 21: also when the registration was never finished (KG-1).
+Future<bool> senseInstallBoot() => senseInstallBootFrom(
+    roleInstalled: bind.mainSenseRoleInstalled,
+    reason: _readReason,
+    needsMove: senseMacNeedsMove,
+    registeredLately: _registeredLately);
+
+/// [senseInstallBoot] with its readers. Sense Remote (Sürüm 21, KG-7): it runs in `main()` before any
+/// window, so a reader that fails or hangs opens the main window (which locks itself without a
+/// usable role) instead of leaving the app without one.
+Future<bool> senseInstallBootFrom({
+  required bool Function() roleInstalled,
+  required Future<String> Function() reason,
+  required Future<bool> Function() needsMove,
+  required bool Function() registeredLately,
+  Duration timeout = kSenseUpgradeReadTimeout,
+}) async {
+  Future<bool> read() async {
+    final installed = roleInstalled();
+    return senseMacBootOpensSetup(
+        roleInstalled: installed,
+        reason: await reason(),
+        needsMove: installed && await needsMove(),
+        registeredLately: registeredLately());
+  }
+
+  try {
+    return await read().timeout(timeout);
+  } catch (err) {
+    debugPrint('Sense Remote: start-up check failed, main window shown: $err');
+    return false;
+  }
 }
+
+Future<String> _readReason() async =>
+    senseInstallReason(await bind.mainSenseUnconfiguredState());
+
+bool _registeredLately() => senseRegisteredLately(
+    bind.mainGetLocalOption(key: 'sense-registered-at'),
+    DateTime.now().millisecondsSinceEpoch ~/ 1000);
 
 /// Sense Remote (U7, macOS): the paths root executes are not all root's and write-protected,
 /// so the new app was copied over the old one and the move is not finished yet. Same paths as

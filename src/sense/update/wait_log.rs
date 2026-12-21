@@ -11,7 +11,7 @@
 //! Reasons (`neden`): `incoming_connection`, `outgoing_session` (Windows UI count),
 //! `outgoing_session_marker` (macOS marker file), `idle_window` (no session, but idle for less
 //! than `IDLE_S`), `night_window`, `not_before` (a panel order's random start delay, `bekleme_s`
-//! left), `retry_wait` (wait after a failed attempt).
+//! left), `retry_wait` (wait after a failed attempt), `panel_unreachable` (no recent panel answer).
 
 use super::{engine::State, Blocked, UpdateState};
 use hbb_common::log;
@@ -114,7 +114,9 @@ pub fn observe(before: UpdateState, s: &State, now_s: i64, idle_s: u64) {
     } else {
         Sessions::None
     };
+    let panel = s.phase == UpdateState::Scheduled && s.waits_panel;
     let Some(neden) = reason(s.phase, s.blocked, s.source.is_some(), s.not_before_s, now_s, kind)
+        .or(panel.then_some("panel_unreachable"))
     else {
         seen.wait = None;
         return;
@@ -138,7 +140,8 @@ pub fn observe(before: UpdateState, s: &State, now_s: i64, idle_s: u64) {
 /// the automatic retry (`-1` = none: the attempts are used up, or nothing was counted).
 pub fn fail_fields(before_error: Option<super::UpdateError>, s: &State, now_s: i64) -> Option<(String, u8, i64)> {
     let error = s.error?;
-    let failed_attempt = matches!(s.phase, UpdateState::Available | UpdateState::Failed) && s.attempts > 0;
+    let failed_attempt = matches!(s.phase, UpdateState::Available | UpdateState::Failed)
+        && (s.attempts > 0 || s.unreachable > 0);
     if before_error == Some(error) || !failed_attempt {
         return None;
     }
@@ -191,6 +194,9 @@ mod tests {
         // A refused notice is an error without an attempt: not a failed attempt.
         let refused = State { attempts: 0, ..failed };
         assert_eq!(fail_fields(None, &refused, 100), None);
+        // Sürüm 21 (KG-2): a download that could not start is logged too, without an attempt.
+        let unreachable = State { unreachable: 1, not_before_s: Some(160), ..refused };
+        assert_eq!(fail_fields(None, &unreachable, 100), Some(("download_failed".to_owned(), 0, 60)));
         crate::sense::diag::sink::take();
         observe_fail(None, &last, 100);
         let got = crate::sense::diag::sink::take();

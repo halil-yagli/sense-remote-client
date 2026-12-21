@@ -708,6 +708,25 @@ mod tests {
         assert!(script.starts_with("set -eu\nPATH=\"/usr/bin:/bin:/usr/sbin:/sbin\"; export PATH\n"));
     }
 
+    /// Sürüm 21 (IG-4): the config both install scripts copy no longer carries the stopped service
+    /// an uninstall wrote. `install_mac` is macOS only, so its order is checked on the source.
+    #[test]
+    fn a_reinstall_clears_the_stopped_service_before_the_copy() {
+        let source = include_str!("../install_mac.rs").replace("\r\n", "\n");
+        let body = |name: &str| {
+            let start = source.find(name).unwrap_or_else(|| panic!("{name} missing"));
+            let end = source[start..].find("\n}\n").expect("end of the function");
+            &source[start..start + end]
+        };
+        assert!(body("fn store_identity_for_copy(")
+            .contains("Config::set_option(\"stop-service\".to_owned(), String::new())"));
+        for name in ["pub fn install(", "pub fn start_service_again("] {
+            let body = body(name);
+            let store = body.find("store_identity_for_copy()").expect("identity stored");
+            assert!(store < body.find("run_install_script(").expect("script run"), "{name}");
+        }
+    }
+
     /// G4-1: nothing from the bundle runs as root before the bundle is root's, in the
     /// wizard's script and in the one without a role (`start_service_again`).
     #[test]

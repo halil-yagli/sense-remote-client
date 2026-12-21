@@ -1,7 +1,7 @@
 //! Sense Remote (update plan 2026-11-21, package U4): tests of `apply_mac`.
 
 use super::*;
-use crate::sense::update::UpdateSource;
+use crate::sense::update::{guard, UpdateSource};
 
 fn job() -> InstallJob {
     InstallJob {
@@ -96,9 +96,22 @@ fn rollback_records() {
     let timeout = rolled_back_record(Some(&installing()), true);
     assert_eq!(timeout.last_error, Some(UpdateError::HealthTimeout));
     assert_eq!(timeout.target, Some(4));
-    let failed = rolled_back_record(Some(&installing()), false);
-    assert_eq!(failed.state, StoredState::Failed);
-    assert_eq!(failed.last_error, Some(UpdateError::RollbackFailed));
+    // Sürüm 21 (KG-5): a failed rollback is tried again by the guard, a minute later.
+    for (before, reason) in [
+        (installing(), UpdateError::HealthTimeout),
+        (unhealthy, UpdateError::IdentityChanged),
+    ] {
+        let failed = rolled_back_record(Some(&before), false);
+        assert_eq!(failed.state, before.state);
+        assert_eq!(failed.last_error, Some(UpdateError::RollbackFailed));
+        assert_eq!(
+            guard::decide(&Ok(Some(failed.clone())), 100 + guard::HEALTH_TIMEOUT_S + 1),
+            guard::GuardAction::RollBack
+        );
+        let done = rolled_back_record(Some(&failed), true);
+        assert_eq!(done.state, StoredState::RolledBack);
+        assert_eq!(done.last_error, Some(reason));
+    }
     assert_eq!(rolled_back_record(None, true).state, StoredState::RolledBack);
 }
 
@@ -145,6 +158,40 @@ fn other_platforms_install_nothing() {
     assert_eq!(prepare_download_dir(), None);
 }
 
+// Sürüm 21 (KG-3): leftovers of an interrupted update are removed, anything else is not touched.
+#[test]
+fn only_root_directories_are_leftovers() {
+    assert!(leftover_removable(false, true, 0));
+    assert!(!leftover_removable(true, false, 0));
+    assert!(!leftover_removable(true, true, 0));
+    assert!(!leftover_removable(false, false, 0));
+    assert!(!leftover_removable(false, true, 501));
+}
+
+#[cfg(unix)]
+#[test]
+fn leftovers_are_cleared_before_an_update() {
+    use std::fs;
+    // The tests do not run as root: the owner is left out here (`leftover_removable` has it).
+    let rule = |link: bool, dir: bool, _uid: u32| leftover_removable(link, dir, 0);
+    let base = std::env::temp_dir().join(format!("sense-leftover-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let app = base.join("SenseRemote.app");
+    let bak = base.join(format!("SenseRemote.app{BACKUP_SUFFIX}"));
+    let failed = base.join(format!("SenseRemote.app{FAILED_SUFFIX}"));
+    for dir in [&app, &bak, &failed] {
+        fs::create_dir_all(dir.join("Contents")).unwrap();
+    }
+    assert_eq!(clear_leftovers(&app, rule), Ok(()));
+    assert!(app.join("Contents").is_dir() && !bak.exists() && !failed.exists());
+    assert_eq!(clear_leftovers(&app, rule), Ok(()));
+    // A link in its place is not ours: refused, its target stays.
+    std::os::unix::fs::symlink(&app, &bak).unwrap();
+    assert!(clear_leftovers(&app, rule).is_err());
+    assert!(fs::symlink_metadata(&bak).is_ok() && app.join("Contents").is_dir());
+    let _ = fs::remove_dir_all(&base);
+}
+
 // Plan §11.1 U4: rollback with temporary paths (macOS CI, `ditto`).
 #[cfg(target_os = "macos")]
 #[test]
@@ -165,6 +212,8 @@ fn swap_back_puts_the_old_bundle_back() {
     assert_eq!(fs::read_to_string(prev.join("Contents/MacOS/service")).unwrap(), "old");
     let failed = base.join(format!("Applications/SenseRemote.app{FAILED_SUFFIX}"));
     assert!(!failed.exists());
+    let restore = base.join(format!("Applications/SenseRemote.app{RESTORE_SUFFIX}"));
+    assert!(!restore.exists());
     // Without a copy nothing is touched.
     fs::write(app.join("Contents/MacOS/service"), "new").unwrap();
     assert!(swap_back(&app, &base.join("missing.app")).is_err());
