@@ -336,6 +336,36 @@ class SenseLayerController extends ChangeNotifier {
   SenseSessionSummary? get ended => _ended;
   SenseReconnectState get reconnectState => _reconnect;
 
+  /// S21: a connecting card asks something or shows an error in this window: "Görüntü
+  /// bekleniyor" stays away meanwhile (one card at a time).
+  bool get connectCardUp => _connectCardUp;
+  bool _connectCardUp = false;
+  set connectCardUp(bool v) {
+    if (_connectCardUp == v) return;
+    _connectCardUp = v;
+    scheduleMicrotask(_notify); // may be set while the page builds
+  }
+
+  // S21: the login is asked again: no retries and no count until the connection answers.
+  bool _loginHold = false;
+
+  /// S21: a password, 2-step code, accept or session card is asked while the lost or "Bağlanıyor…"
+  /// card is up: this layer steps aside. Its count would close the window (or connect again)
+  /// under the user's hands.
+  void yieldToConnectCard() {
+    if (_disposed || _loginHold) return;
+    final reconnecting = _ended != null && _reconnect == SenseReconnectState.connecting;
+    final lost = _ended == null && (_link.transportDown || _link.view.phase == SenseLinkPhase.lost);
+    if (!reconnecting && !lost) return;
+    final startedAt = _startedAt;
+    _connectedAgain(_clock());
+    if (lost) _startedAt = startedAt; // the same session goes on
+    _everUp = false;
+    _watchingSince = _wall();
+    _loginHold = true;
+    _notify();
+  }
+
   /// Sürüm 11 (O7): the last "Yeniden bağlan" got no answer in time.
   bool get reconnectFailed => _reconnectFailed;
 
@@ -343,7 +373,7 @@ class SenseLayerController extends ChangeNotifier {
   /// "Görüntü bekleniyor" card instead of a black screen.
   bool get waitingImage {
     final since = _waitingSince;
-    return _ended == null && since != null && _clock() - since >= SenseLinkTiming.noImageAfter;
+    return _ended == null && !_connectCardUp && since != null && _clock() - since >= SenseLinkTiming.noImageAfter;
   }
 
   /// Goes up by one each time the layer leaves ("Bağlantı düzeldi").
@@ -402,6 +432,14 @@ class SenseLayerController extends ChangeNotifier {
       return;
     }
     final raw = host.readLink();
+    if (_loginHold) {
+      final p = raw.probeAt;
+      if (p == null || !p.isAfter(_watchingSince)) {
+        _notify();
+        return;
+      }
+      _loginHold = false;
+    }
     _direct = raw.direct ?? _direct;
     _serverName = raw.serverName ?? _serverName;
     final probe = raw.probeAt;
@@ -645,6 +683,7 @@ class SenseLayerController extends ChangeNotifier {
       idleLimit: _idle.limit ?? SenseIdleTiming.defaultLimit,
     );
     _endedAt = now;
+    _loginHold = false;
     _reconnect = SenseReconnectState.idle;
     _retry.stop();
     _waitingSince = null;

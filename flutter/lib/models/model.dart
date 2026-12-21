@@ -1099,6 +1099,13 @@ class FfiModel with ChangeNotifier {
     if (parent.target == null) return;
     final dialogManager = parent.target!.dialogManager;
     final sessions = evt['windows_sessions'];
+    // Sense Remote (S21, IA-2): asked on the connecting card; the box would open under it and
+    // the Host sends no picture until a session is chosen.
+    if (SenseConnectCards.find(peerId)
+            ?.askSessions(senseWindowsSessionsFrom(sessions)) ??
+        false) {
+      return;
+    }
     final title = translate('Multiple Windows sessions found');
     final text = translate('Please select the session you want to connect to');
     final type = "";

@@ -20,11 +20,13 @@ import 'dart:convert' show jsonDecode;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../../common.dart' show translate;
 import '../../../components/sense_dialog.dart';
 import '../../../diag_log.dart' show senseUiEvent;
 import '../../../sense.dart';
 import '../../../strings/connect.dart';
 import 'data/session_hub.dart';
+import 'layer_controller.dart' show SenseLayerController;
 import 'layer_spec.dart';
 import '../../tunnel/tunnel_connect.dart' show SenseTunnelConnectHost;
 import 'data/owner_registry.dart';
@@ -51,6 +53,18 @@ enum SenseConnectCard {
   network,
   failed,
   refused,
+
+  /// S21 (IA-5): the direct way opened and carried nothing: "Aktarmayla bağlan" is offered.
+  relay,
+
+  /// S21 (IA-1): an error no card knows, or one with only its own sentence.
+  error,
+
+  /// S21 (IA-1): the encryption or identity check failed; read word for word, never retried alone.
+  security,
+
+  /// S21 (IA-2): more than one Windows session at the Host: which one?
+  sessions,
 }
 
 /// Reads a RustDesk message box that arrives while connecting (`msgbox`: type, title, text).
@@ -67,6 +81,10 @@ SenseConnectCard? senseConnectCardOf(String type, String title, String text) {
       return title == 'Wrong 2FA Code' ? SenseConnectCard.otpWrong : SenseConnectCard.otp;
     case 'wait-remote-accept-nook':
       return SenseConnectCard.waitingAccept;
+    // Before the text: its "deadline" / "reset" would make it an ordinary timeout.
+    case 'relay-hint':
+    case 'relay-hint2':
+      return SenseConnectCard.relay;
   }
   final t = text.toLowerCase();
   if (t.contains('sense_busy')) return SenseConnectCard.busy;
@@ -101,6 +119,40 @@ SenseConnectCard? senseConnectCardOf(String type, String title, String text) {
     return SenseConnectCard.failed;
   }
   return null;
+}
+
+/// S21 (IA-1): an error message that ends or stops a connection attempt (not a notice inside a
+/// running session: those are `custom-…`, `elevation-error`).
+bool senseConnectIsError(String type, String title) =>
+    type == 'error' ||
+    (!type.startsWith('restarting') && (title == 'Connection Error' || title == 'Login Error'));
+
+/// S21 (IA-1): the encryption or identity check of the connection failed.
+bool senseConnectIsSecurity(String type, String text) {
+  final t = text.toLowerCase();
+  return type.contains('insecure') || t.contains('mismatch') || t.contains('encrypted');
+}
+
+/// S21: messages that steer RustDesk's own flow; they ask or say nothing the user must see.
+bool _isControl(String type, String title, String text) =>
+    type == 'success' ||
+    type == 'connecting' ||
+    type.startsWith('restarting') ||
+    title == 'Privacy mode' ||
+    text.contains('waiting for image');
+
+/// S21 (IA-2): the Host's Windows sessions (`set_multiple_windows_session`: JSON list of
+/// `{sid, name}`). Unreadable entries are left out.
+List<({String sid, String name})> senseWindowsSessionsFrom(Object? raw) {
+  try {
+    final list = raw is String ? jsonDecode(raw) : raw;
+    return [
+      for (final e in list as List)
+        if (e is Map && e['sid'] != null) (sid: '${e['sid']}', name: '${e['name'] ?? e['sid']}'),
+    ];
+  } catch (_) {
+    return const [];
+  }
 }
 
 /// Sürüm 12: since when the computer is in use, from the Host's busy answer
@@ -197,6 +249,10 @@ String senseConnectCardName(SenseConnectCard c) => switch (c) {
       SenseConnectCard.network => 'network',
       SenseConnectCard.failed => 'failed',
       SenseConnectCard.refused => 'refused',
+      SenseConnectCard.relay => 'relay',
+      SenseConnectCard.error => 'error',
+      SenseConnectCard.security => 'security',
+      SenseConnectCard.sessions => 'sessions',
     };
 
 /// What the cards need from the RustDesk session (data/session_bridge.dart; tests: a fake).
@@ -225,6 +281,12 @@ abstract class SenseConnectHost {
 
   /// Connect again in this window.
   void retry();
+
+  /// S21 (IA-5): connect again through the relay server.
+  void retryViaRelay();
+
+  /// S21 (IA-2): the Windows session the user chose.
+  void selectWindowsSession(String sid);
 
   /// Sürüm 12: the panel's view of the computer (who is connected, last seen, wake) for the
   /// busy and offline cards. Null when the panel has nothing (no sign-in, not a Sense computer
@@ -259,6 +321,16 @@ class SenseConnectController extends ChangeNotifier {
   /// Sürüm 15 (#200, #201): the "no permission" card came from the remote computer's own
   /// permission ("No permission of …"), not from "Incoming only".
   bool policyOff = false;
+
+  /// S21 (IA-1): the message of the "error" and "security" cards, as the core sent it.
+  String message = '';
+
+  /// S21 (IA-5): `relay-hint2` (nothing was received at all): the relay is the first choice.
+  bool relayFirst = false;
+
+  /// S21 (IA-2): the "sessions" card.
+  List<({String sid, String name})> sessions = const [];
+  int chosenSession = 0;
 
   /// Sürüm 12: the panel's answer (busy and offline cards); null until it answered.
   SensePanelInfo? panel;
@@ -388,15 +460,37 @@ class SenseConnectController extends ChangeNotifier {
   /// A RustDesk message box of this session. True = a card took it (no stock box).
   bool onMessage(String type, String title, String text, bool hasRetry) {
     if (_disposed) return false;
-    final card = senseConnectCardOf(type, title, text);
-    if (card == null) return false;
+    var card = senseConnectCardOf(type, title, text);
+    // A tunnel is connected by the program that uses it; there is nothing to retry here.
+    if (card == SenseConnectCard.relay && kind == SenseConnectKind.tunnel) card = SenseConnectCard.timeout;
+    if (card == null) {
+      // S21 (IA-1): while a card covers the window, RustDesk's box would open under it.
+      final layer = _layer;
+      final layerWaits = layer != null && layer.waitingImage;
+      final covered = layerWaits || (_card != null && !host.connected);
+      if (!covered || text.contains('sense_ended_here')) return false;
+      if (!senseConnectIsError(type, title)) {
+        if (_isControl(type, title, text)) return false;
+        // A question or a notice: the waiting card goes into the logo, the box is seen.
+        if (_waiting(_card)) dismiss();
+        if (layerWaits) layer.hideWaiting();
+        return false;
+      }
+      message = text;
+      card = senseConnectIsSecurity(type, text) ? SenseConnectCard.security : SenseConnectCard.error;
+      _showError(card, hasRetry);
+      return true;
+    }
     final loginCard = card == SenseConnectCard.password ||
         card == SenseConnectCard.passwordWrong ||
         card == SenseConnectCard.otp ||
         card == SenseConnectCard.otpWrong ||
         card == SenseConnectCard.waitingAccept;
     if (host.connected && !loginCard) return false;
+    // S21: the lost / ended card gives its place to the question: one card at a time.
+    if (loginCard) _layer?.yieldToConnectCard();
     _loginSent = false;
+    relayFirst = type == 'relay-hint2';
     busySince = card == SenseConnectCard.busy ? senseBusySinceOf(text) : null;
     refused = card == SenseConnectCard.refused ? senseRefusedReasonOf(text) : null;
     policyOff = card == SenseConnectCard.noPermission && senseNoPermissionIsPolicy(text);
@@ -419,6 +513,49 @@ class SenseConnectController extends ChangeNotifier {
     }
     _set(card);
     return true;
+  }
+
+  /// S21 (IA-1): the "error" / "security" card. RustDesk's own retry stays (with the count), but
+  /// a security refusal is never retried alone.
+  void _showError(SenseConnectCard card, bool hasRetry) {
+    _loginSent = false;
+    if (hasRetry && card == SenseConnectCard.error && kind != SenseConnectKind.tunnel) {
+      _retryIn = _backoff;
+      _backoff = _backoff * 2 > maxBackoff ? maxBackoff : _backoff * 2;
+    } else {
+      _retryIn = null;
+      _backoff = 1;
+    }
+    _set(card);
+  }
+
+  /// S21 (IA-2): the Host has more than one Windows session and sends no picture until one is
+  /// chosen. False = nothing to choose from.
+  bool askSessions(List<({String sid, String name})> list) {
+    if (_disposed || list.isEmpty) return false;
+    sessions = list;
+    chosenSession = 0;
+    _retryIn = null;
+    _layer?.yieldToConnectCard();
+    _set(SenseConnectCard.sessions);
+    return true;
+  }
+
+  void chooseSession(int i) {
+    chosenSession = i;
+    _notify();
+  }
+
+  void submitSession() {
+    if (_card != SenseConnectCard.sessions) return;
+    host.selectWindowsSession(sessions[chosenSession].sid);
+    _set(SenseConnectCard.connecting);
+  }
+
+  /// The session layers of the same window (remote screen only).
+  SenseLayerController? get _layer {
+    final id = scope;
+    return id == null ? null : SenseLayerController.find(id);
   }
 
   void _loadPanel() {
@@ -449,14 +586,14 @@ class SenseConnectController extends ChangeNotifier {
   /// 100 ms later it started the core's round again).
   bool get retrying => _retryHold > 0;
 
-  void retryNow({bool auto = false}) {
+  void retryNow({bool auto = false, bool relay = false}) {
     if (!auto && retrying) return;
     if (!auto) _backoff = 1;
     _retryIn = null;
     if (!auto) _retryHold = SenseLinkTiming.retryLockTicks;
     // A press shows the card again; RustDesk's own retry leaves a closed card in the logo.
     if (!auto) _unhide();
-    host.retry();
+    relay ? host.retryViaRelay() : host.retry();
     _set(SenseConnectCard.connecting);
   }
 
@@ -476,7 +613,9 @@ class SenseConnectController extends ChangeNotifier {
         SenseConnectCard.timeout ||
         SenseConnectCard.network ||
         SenseConnectCard.failed ||
-        SenseConnectCard.refused =>
+        SenseConnectCard.refused ||
+        SenseConnectCard.error ||
+        SenseConnectCard.security =>
           SenseDismissLevel.err,
         _ => SenseDismissLevel.warn,
       };
@@ -605,6 +744,7 @@ class SenseConnectController extends ChangeNotifier {
       _staleFlow = _flowing;
     }
     _card = c;
+    _layer?.connectCardUp = c != null && !_waiting(c);
     if (c != null && c != was) {
       senseUiEvent('card', {'kind': senseConnectCardName(c), 'win': kind.name, 'ctl': serial});
       _shown
@@ -837,6 +977,15 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
     return SenseConnectStrings.offlineBodySeen(SenseConnectStrings.seenAt(at, _c.now()));
   }
 
+  /// RustDesk's own translation of a core message; the message itself where there is none.
+  static String _stockText(String text) {
+    try {
+      return translate(text);
+    } catch (_) {
+      return text;
+    }
+  }
+
   void _submitPassword() {
     _c.submitPassword(_field.text);
     _field.clear();
@@ -997,6 +1146,39 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
           ..add(sub(body));
         if (r.code.isNotEmpty) children.add(hint(SenseConnectStrings.refusedCode(r.code)));
         buttons = [close];
+      case SenseConnectCard.relay:
+        final relayFirst = _c.relayFirst;
+        VoidCallback? go(bool relay) => _c.retrying ? null : () => _c.retryNow(relay: relay);
+        children
+          ..add(title(SenseConnectStrings.failedTitle, SenseColors.warn))
+          ..add(sub(SenseConnectStrings.relayBody));
+        buttons = [
+          close,
+          btn('retry', SenseConnectStrings.retry, go(false), primary: !relayFirst),
+          btn('relay', SenseConnectStrings.viaRelay, go(true), primary: relayFirst),
+        ];
+      case SenseConnectCard.error:
+        children
+          ..add(title(SenseConnectStrings.failedTitle, SenseColors.dangerText))
+          ..add(sub(SenseConnectStrings.errorBody(_c.message) ?? _stockText(_c.message)));
+        buttons = [close, retry];
+      case SenseConnectCard.security:
+        children
+          ..add(title(SenseConnectStrings.securityTitle, SenseColors.dangerText))
+          ..add(sub(_stockText(_c.message)));
+        buttons = [close];
+      case SenseConnectCard.sessions:
+        children
+          ..add(title(SenseConnectStrings.sessionsTitle, SenseColors.text))
+          ..add(sub(SenseConnectStrings.sessionsBody))
+          ..add(SenseDialogChoices(
+              labels: [for (final s in _c.sessions) s.name],
+              selected: _c.chosenSession,
+              onSelected: _c.chooseSession));
+        buttons = [
+          btn('cancel', SenseConnectStrings.cancel, _c.close),
+          btn('connect', SenseConnectStrings.connect, _c.submitSession, primary: true),
+        ];
     }
     final retryIn = _c.retryIn;
     if (retryIn != null) children.add(hint(SenseConnectStrings.retryIn(retryIn)));

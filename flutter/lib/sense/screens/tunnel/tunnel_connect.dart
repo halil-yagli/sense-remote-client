@@ -48,6 +48,12 @@ class SenseTunnelConnectHost implements SenseConnectHost {
   }
 
   @override
+  void retryViaRelay() => inner.retryViaRelay();
+
+  @override
+  void selectWindowsSession(String sid) => inner.selectWindowsSession(sid);
+
+  @override
   void login(String password, bool remember) => inner.login(password, remember);
 
   @override

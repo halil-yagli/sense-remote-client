@@ -243,6 +243,13 @@ class SenseFfiConnectHost implements SenseConnectHost {
   void retry() => ffi.ffiModel.senseReconnect();
 
   @override
+  void retryViaRelay() => ffi.ffiModel.senseReconnect(forceRelay: true);
+
+  @override
+  void selectWindowsSession(String sid) =>
+      bind.sessionSendSelectedSessionId(sessionId: ffi.sessionId, sid: sid);
+
+  @override
   Future<SensePanelInfo?> panelInfo() async {
     // Sürüm 12: the panel's peer-status (the same key the status popup uses).
     final status = (await SensePeerStatusClient().fetch(id)).status;
