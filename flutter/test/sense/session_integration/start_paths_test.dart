@@ -20,6 +20,7 @@ import 'package:flutter_hbb/generated_bridge.dart';
 import 'package:flutter_hbb/models/desktop_render_texture.dart';
 import 'package:flutter_hbb/models/model.dart' show FFI;
 import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/sense/components/button.dart' show SenseButton;
 import 'package:flutter_hbb/sense/screens/session/bar/sense_session_host.dart';
 import 'package:flutter_hbb/sense/screens/session/bar/session_popups.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/connect_cards.dart';
@@ -33,6 +34,12 @@ import 'bind_defaults.g.dart';
 class _FakeBind extends Fake implements RustdeskImpl {
   final sizes = <String>[];
   final reconnects = <bool>[];
+  final ended = <String>[];
+
+  @override
+  Future<void> sessionSenseEndAll({required SessionID sessionId, dynamic hint}) async {
+    ended.add(sessionId.toString());
+  }
 
   @override
   Future<void> sessionClose({required SessionID sessionId, dynamic hint}) async {}
@@ -155,6 +162,9 @@ void main() {
         wakelock, (_) async => const StandardMessageCodec().encodeMessage(<Object?>[null]));
     addTearDown(() => messenger.setMockMessageHandler(wakelock, null));
     final controller = DesktopTabController(tabType: DesktopTabType.remoteScreen);
+    controller.onRemoved = (_, __) {};
+    Get.put<DesktopTabController>(controller); // closeConnection(id) finds the window's tabs here
+    addTearDown(() => Get.delete<DesktopTabController>());
     controller.add(tab(controller, id));
     await tester.pumpWidget(MaterialApp(
       theme: MyTheme.darkTheme,
@@ -287,6 +297,37 @@ void main() {
     expect(find.byKey(_layers), findsOneWidget);
     expect(tester.takeException(), isNull);
     await close(tester, c, ['pathE']);
+  });
+
+  testWidgets('"Bitir" on a connecting tab ends only that one, a quick second press too (O4)', (tester) async {
+    final c = await mountOne(tester, 'pathH');
+    final first = await live(tester, 'pathH');
+    final stray = <Object>[];
+    await runZonedGuarded(() async {
+      c.add(tab(c, 'pathI'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 150));
+      }
+    }, (e, st) {
+      if (!e.toString().contains('_overlayState is null')) stray.add(e);
+    });
+    final pending = Get.find<FFI>(tag: 'pathI');
+    expect(pending.ffiModel.pi.isSet.value, isFalse, reason: 'still connecting');
+    final end = find.byKey(const ValueKey('sense-bar-end'));
+    // The card covers the page, not the bar's button: pressed through its callback.
+    void press() => tester.widget<SenseButton>(end).onPressed!();
+    press();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(fake.ended, [pending.sessionId.toString()], reason: 'the live session is not ended');
+    expect(c.state.value.tabs.map((t) => t.key), ['pathH']);
+    press();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(fake.ended, [pending.sessionId.toString()], reason: 'the next press was for the closed tab');
+    expect(SenseLayerController.find('pathH')?.ended, isNull);
+    expect(first.closed, isFalse);
+    expect(stray, isEmpty);
+    expect(tester.takeException(), isNull);
+    await close(tester, c, ['pathH', 'pathI']);
   });
 
   testWidgets('a second tab beside a live session', (tester) async {

@@ -567,8 +567,13 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
   /// Sürüm 12 (FO-A4, FO-A11): "Bitir" goes through the note step of BK — with "Oturum bitince
   /// not sor" on the note popup comes first (Vazgeç keeps the connection); the ended card then
   /// says "Bağlantıyı sen bitirdin". Without the connection layer: the old direct end.
+  ///
+  /// S21: when a tab closes, another session's "Bitir" and × come to the same place under the
+  /// pointer; a press that follows at once was meant for the closed one ([tabClosed]).
   @override
   void end() {
+    final closed = _tabClosedAt;
+    if (closed != null && DateTime.now().difference(closed) < endHoldAfterTab) return;
     if (SenseLayerController.find(ffi.id) == null) {
       _endAll();
       return;
@@ -581,6 +586,15 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
       popups: SenseSessionPopups.of(ffi.id, ffi).controller,
     );
   }
+
+  static DateTime? _tabClosedAt;
+
+  /// S21: how long "Bitir" and the window's × wait after a tab of this window closed (seen on a
+  /// device: the next press came 760 ms after the tab went and ended the live session beside it).
+  static const Duration endHoldAfterTab = Duration(milliseconds: 1200);
+
+  /// S21: a tab of this window closed ([SenseSessionTabFrame]).
+  static void tabClosed({DateTime? at}) => _tabClosedAt = at ?? DateTime.now();
 
   /// The computer's name for popups: alias or host name, never the ID (ST 16).
   String _computerName() {

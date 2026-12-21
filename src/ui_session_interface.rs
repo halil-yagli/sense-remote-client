@@ -141,6 +141,61 @@ impl ConnectionRoundState {
     pub fn is_connected(&self) -> bool {
         matches!(self.state, ConnectionState::Connected)
     }
+
+    /// Sense Remote (S21): the session was closed while it still connects: the round gives up
+    /// ([`Self::is_given_up`]); nothing reads `Data::Close` before the connection is made.
+    pub fn close_while_connecting(&mut self) {
+        if matches!(self.state, ConnectionState::Connecting) {
+            self.state = ConnectionState::Disconnected;
+        }
+    }
+
+    /// Sense Remote (S21): asked by `round` while it connects: it was closed or replaced.
+    pub fn is_given_up(&self, round: u32) -> bool {
+        self.is_round_gt(round) || matches!(self.state, ConnectionState::Disconnected)
+    }
+}
+
+/// Sense Remote (S21): ends once `round`, which is still connecting, is given up.
+pub async fn sense_wait_given_up(state: &Mutex<ConnectionRoundState>, round: u32) {
+    const STEP: TokioDuration = TokioDuration::from_millis(100);
+    loop {
+        if state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_given_up(round)
+        {
+            return;
+        }
+        tokio::time::sleep(STEP).await;
+    }
+}
+
+#[cfg(test)]
+mod sense_round_tests {
+    use super::*;
+
+    #[test]
+    fn closing_while_connecting_gives_the_round_up() {
+        let mut s = ConnectionRoundState::default();
+        let round = s.new_round();
+        assert!(!s.is_given_up(round));
+        s.close_while_connecting();
+        assert!(s.is_given_up(round), "no relay request after the user closed it");
+        let next = s.new_round();
+        assert!(s.is_given_up(round), "the old round stays given up");
+        assert!(!s.is_given_up(next));
+    }
+
+    #[test]
+    fn a_live_connection_is_closed_by_its_own_message() {
+        let mut s = ConnectionRoundState::default();
+        let round = s.new_round();
+        s.set_connected();
+        s.close_while_connecting();
+        assert!(s.is_connected());
+        assert!(!s.is_given_up(round));
+    }
 }
 
 impl Default for ConnectionRoundState {
@@ -1426,6 +1481,11 @@ impl<T: InvokeUiSession> Session<T> {
     }
 
     pub fn close(&self) {
+        // Sense Remote (S21): a round that still connects does not read `Data::Close`.
+        self.connection_round_state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .close_while_connecting();
         self.send(Data::Close);
     }
 
