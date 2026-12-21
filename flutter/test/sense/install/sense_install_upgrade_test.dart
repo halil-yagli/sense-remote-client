@@ -29,14 +29,16 @@ class FakeUpgrade {
           int installed = 3,
           int current = 4,
           bool host = true,
-          bool controller = false}) =>
+          bool controller = false,
+          VoidCallback? onReregister}) =>
       SenseUpgrade(
           mode: mode,
           installed: installed,
           current: current,
           host: host,
           controller: controller,
-          run: run);
+          run: run,
+          onReregister: onReregister);
 }
 
 /// Nothing of a new installation happened: no sign-in, no project list, no install, no
@@ -156,6 +158,26 @@ void main() {
       expect(find.byKey(const Key('sense-upgrade-start')), findsNothing);
       await tap(tester, 'sense-upgrade-close');
       expect(closed, 1);
+    });
+
+    // Sürüm 21 (KG-1): a computer removed in the panel can be registered again from here.
+    testWidgets('same version: Panele yeniden kaydet only when offered', (tester) async {
+      var asked = 0;
+      final backend = FakeBackend();
+      await pumpWizard(tester, backend,
+          upgrade: FakeUpgrade().make(
+              mode: SenseUpgradeMode.current, installed: 4, onReregister: () => asked++));
+      expect(find.text(t('reregister-hint')), findsOneWidget);
+      await tap(tester, 'sense-upgrade-reregister');
+      expect(asked, 1);
+      expectNoEnrollment(backend);
+    });
+
+    testWidgets('not offered: no button', (tester) async {
+      await pumpWizard(tester, FakeBackend(),
+          upgrade: FakeUpgrade().make(mode: SenseUpgradeMode.current, installed: 5));
+      expect(find.byKey(const Key('sense-upgrade-reregister')), findsNothing);
+      expect(find.text(t('reregister-hint')), findsNothing);
     });
 
     testWidgets('native side answers not_newer: switches to the information', (tester) async {

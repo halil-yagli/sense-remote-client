@@ -74,6 +74,9 @@ fn script_env() -> Result<ScriptEnv, &'static str> {
 /// ID and key pair in this process's config file before root copies it (K3-2 on macOS).
 /// `get_key_pair` writes a new key pair from a background thread, so the file is polled.
 fn store_identity_for_copy() -> Result<(), &'static str> {
+    // Sense Remote (Sürüm 21, IG-4): an uninstall leaves `stop-service=Y` in this file; copied
+    // and read again, the reinstalled computer would never register at the ID server or the panel.
+    config::Config::set_option("stop-service".to_owned(), String::new());
     let _ = config::Config::get_id();
     let _ = config::Config::get_key_pair();
     let path = config::Config::file();
@@ -162,6 +165,8 @@ pub fn install(_options: &str, _path: String, role: &str, info_json: &str) -> St
     if let Err(err) = store_identity_for_copy() {
         return err.to_owned();
     }
+    #[cfg(feature = "flutter")]
+    super::enroll::forget_registration();
     let code = run_install_script(&env, Some((role, &setup_hex)));
     if code != INSTALL_OK {
         return code;

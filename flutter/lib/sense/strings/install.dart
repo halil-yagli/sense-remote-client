@@ -152,6 +152,9 @@ const Map<String, String> kSenseInstallTr = {
       'Sense Remote Uygulamalar klasöründen çalışmıyor. Uygulamayı Uygulamalar klasörüne sürükle, oradan yeniden aç.',
   'error-daemon-timeout':
       'Arka plan hizmeti başlatılamadı. Kurulumu yeniden dene; sorun sürerse Sense ekibine bildir.',
+  // Sürüm 21 (KG-4), macOS: the stored role record can not be read, so it is not written over.
+  'error-install-failed:state':
+      'Bu bilgisayarın rol kaydı okunamadığı için kurulum tamamlanamadı. Yeniden denemek düzeltmez; Sense ekibine bildir.',
   'error-not-signed-in': 'Önce Sense hesabınla giriş yap.',
   'error-invalid-name': 'Bilgisayar adı boş ya da çok uzun.',
   'error-invalid-location': 'Yer adı çok uzun.',
@@ -172,7 +175,7 @@ const Map<String, String> kSenseInstallTr = {
   'enroll-device_mismatch':
       'Giriş bu bilgisayarın kimliğiyle yapılmamış. Yeniden giriş yapıp kaydı tamamla.',
   'enroll-permission_denied':
-      'Hesabında "Bilgisayar kurma" yetkisi kapalı. Panelde yöneticiden bu yetkiyi iste, sonra yeniden dene.',
+      'Bu bilgisayarı kuramıyorsun: "Bilgisayar kurma" yetkin kapalı ya da bilgisayar daha önce panele kaydedilmiş. Kurulumu bir yönetici yapsın.',
   'enroll-validation':
       'Panel bilgileri kabul etmedi. Adı ve notu düzeltip yeniden kaydet.',
   'enroll-project_not_found':
@@ -205,7 +208,7 @@ const Map<String, String> kSenseInstallTr = {
   'precheck-failed': 'Kurulum izni denetlenemedi',
   'precheck-nothing': 'Bu bilgisayara bir şey kurulmadı.',
   'precheck-permission_denied':
-      'Hesabında "Bilgisayar kurma" yetkisi kapalı. Panelde yöneticiden bu yetkiyi iste, sonra yeniden dene.',
+      'Bu bilgisayarı kuramıyorsun: "Bilgisayar kurma" yetkin kapalı ya da bilgisayar daha önce panele kaydedilmiş. Kurulumu bir yönetici yapsın.',
   'precheck-device_closed':
       'Bu bilgisayar panelde reddedilmiş ya da kaldırılmış. Yeniden açılması için yöneticiye haber ver.',
   'precheck-uuid_mismatch':
@@ -355,6 +358,10 @@ const Map<String, String> kSenseInstallTr = {
   'upgrade-current-title-b': ' kurulu',
   'upgrade-current-lead':
       'Bu bilgisayarda Sense Remote Sürüm {n} kurulu. Bu kurulum dosyası aynı ya da daha eski bir sürüm; bir şey değiştirilmedi.',
+  // Sürüm 21 (KG-1): registration left unfinished, or the computer was removed in the panel.
+  'reregister': 'Panele yeniden kaydet',
+  'reregister-hint':
+      'Bilgisayar panelde görünmüyorsa Sense çalışanı girişiyle yeniden kaydedilebilir.',
   'upgrade-done-title': 'Güncelleme başladı',
   'upgrade-done-lead':
       'Sense Remote birkaç dakika içinde Sürüm {to} ile yeniden başlar. Bu pencereyi kapatabilirsin.',

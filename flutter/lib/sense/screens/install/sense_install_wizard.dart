@@ -9,6 +9,7 @@
 // and warning is a box in place.
 
 import 'dart:async';
+import 'dart:convert' show jsonDecode;
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';

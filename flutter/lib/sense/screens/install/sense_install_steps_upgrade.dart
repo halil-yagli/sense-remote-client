@@ -7,6 +7,9 @@
 // macOS: the new app was dragged over the old one; "Geçişi tamamla" asks for the administrator
 // password (bundle to root, daemon and agent restarted), then the permissions step.
 // Neither platform signs in or registers again: the backend's login and enroll are never used.
+// Sürüm 21 (KG-1): "Panele yeniden kaydet" leaves this screen for the normal wizard (sign-in,
+// permission check, install, registration) when the registration was never finished or the
+// computer was removed in the panel.
 
 part of 'sense_install_wizard.dart';
 
@@ -76,11 +79,61 @@ SenseUpgradeMode senseInstallUpgradeMode(
 
 /// Pure (macOS start-up): on macOS the app itself is the setup file, so the setup page opens
 /// instead of the main window when no role is installed (the wizard; Windows gets there with the
-/// `--install` argument of the setup exe), or when the new app was dragged over an installed one and the move
-/// is not finished ([needsMove], "Geçişi tamamla").
+/// `--install` argument of the setup exe), when the new app was dragged over an installed one and
+/// the move is not finished ([needsMove], "Geçişi tamamla"), or when the registration was never
+/// finished (Sürüm 21, KG-1). [reason] = `main_sense_unconfigured_state`: a role that can not be
+/// read is not "no role" (KG-4): the main window shows its locked "Rol okunamadı" screen.
 bool senseMacBootOpensSetup(
-        {required SenseInstallRoleSignals role, required bool needsMove}) =>
-    !senseInstallRoleInstalled(role) || needsMove;
+        {required bool roleInstalled,
+        required String reason,
+        required bool needsMove,
+        required bool registeredLately}) =>
+    roleInstalled
+        ? needsMove || senseNeverRegistered(reason: reason, registeredLately: registeredLately)
+        : reason == 'no_role';
+
+/// Pure (Sürüm 21, KG-1, macOS): the registration was never finished. Only the core's stored
+/// `no_envelope` says so (no signed panel envelope was ever applied here): it does not depend on the
+/// network now, and a computer the panel knows keeps its envelope while offline. An unreadable
+/// envelope or a failed read is not it. [registeredLately]: registered a moment ago, the first
+/// envelope is still on its way.
+bool senseNeverRegistered({required String reason, required bool registeredLately}) =>
+    reason == 'no_envelope' && !registeredLately;
+
+/// Pure: the `reason` of `main_sense_unconfigured_state`; '' when it says none or can not be read.
+String senseInstallReason(String json) {
+  try {
+    final value = jsonDecode(json);
+    final reason = value is Map ? value['reason'] : null;
+    return reason is String ? reason : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+/// How long a registration counts as "lately" ([senseRegisteredLately]).
+const Duration kSenseRegisteredLately = Duration(hours: 24);
+
+/// Pure: [stored] = local option `sense-registered-at` (Unix seconds, `src/sense/enroll.rs`).
+bool senseRegisteredLately(String stored, int nowSeconds) {
+  final at = int.tryParse(stored);
+  if (at == null) return false;
+  final age = nowSeconds - at;
+  return age >= 0 && age <= kSenseRegisteredLately.inSeconds;
+}
+
+/// Pure (Sürüm 21, KG-1): whether the upgrade screen offers "Panele yeniden kaydet". The person
+/// chooses it; nothing is registered without the wizard's sign-in. Windows: only when this setup file
+/// is the installed version (an older file would install itself over a newer version) or, before
+/// an update, when no envelope was ever applied. macOS: the app is its own setup file.
+bool senseOffersReregister(
+        {required bool mac,
+        required int installed,
+        required int current,
+        required String reason}) =>
+    mac ||
+    installed == current ||
+    (installed < current && reason == 'no_envelope');
 
 /// Pure (macOS setup page): the upgrade ("Geçişi tamamla") instead of the wizard only on a
 /// computer with an installed role whose bundle still has to be moved.
@@ -121,6 +174,7 @@ class SenseUpgrade {
     required this.host,
     required this.controller,
     required this.run,
+    this.onReregister,
   });
 
   /// [SenseUpgradeMode.upgrade] or [SenseUpgradeMode.current].
@@ -138,12 +192,22 @@ class SenseUpgrade {
 
   /// `install_sense_upgrade_in_place`: "", `cancelled`, `not_installed`, `not_newer`, `failed`.
   final Future<String> Function() run;
+
+  /// "Panele yeniden kaydet": opens the normal wizard; null = not offered ([senseOffersReregister]).
+  final VoidCallback? onReregister;
 }
 
 String _fromVersion(SenseUpgrade u) => '${u.installed > 0 ? u.installed : 2}';
 
 extension _SenseInstallUpgradeSteps on _SenseInstallWizardState {
   SenseUpgrade get _upgrade => widget.upgrade!;
+
+  // Not when the installed version turned out to be newer than this setup file.
+  bool get _reregisterOffered => _upgrade.onReregister != null && !_upgradeNotNewer;
+
+  Widget _reregisterButton() => _button(
+      _t('reregister'), _upgradeRunning ? null : _upgrade.onReregister,
+      key: const Key('sense-upgrade-reregister'));
 
   Future<void> _runUpgrade() async {
     if (_upgradeRunning) return;
@@ -186,9 +250,11 @@ extension _SenseInstallUpgradeSteps on _SenseInstallWizardState {
             (_t('upgrade-current-title-a', {'n': n}), true),
             (_t('upgrade-current-title-b'), false),
           ], _t('upgrade-current-lead', {'n': n})),
+          if (_reregisterOffered) _hint(_t('reregister-hint')),
         ],
         [
           const Spacer(),
+          if (_reregisterOffered) _reregisterButton(),
           _button(_t('close'), _close, primary: true, key: const Key('sense-upgrade-close')),
         ],
       );
@@ -211,6 +277,7 @@ extension _SenseInstallUpgradeSteps on _SenseInstallWizardState {
             const SizedBox(height: 8),
             _hint(_t(mac ? 'upgrade-note-mac' : 'upgrade-note'),
                 key: const Key('sense-upgrade-note')),
+            if (_reregisterOffered) _hint(_t('reregister-hint')),
           ]),
           key: const Key('sense-upgrade-box'),
         ),
@@ -224,6 +291,7 @@ extension _SenseInstallUpgradeSteps on _SenseInstallWizardState {
       ],
       [
         const Spacer(),
+        if (_reregisterOffered) _reregisterButton(),
         _button(_t('close'), _upgradeRunning ? null : _close,
             key: const Key('sense-upgrade-cancel')),
         _button(_t(mac ? 'upgrade-mac-start' : 'upgrade-start'),
