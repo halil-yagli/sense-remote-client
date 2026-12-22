@@ -365,7 +365,18 @@ impl Followed {
 /// process once a role is installed: identity, key pair and the permanent password.
 pub const PROTECTED_CONFIG_FIELDS: [&str; 5] = ["id", "enc_id", "password", "salt", "key_pair"];
 /// Sense Remote (G4-3): options besides the envelope's allow list that decide who gets in.
-pub const PROTECTED_ACCESS_OPTIONS: [&str; 3] = ["verification-method", "approve-mode", "whitelist"];
+pub const PROTECTED_ACCESS_OPTIONS: [&str; 5] = [
+    "verification-method",
+    "approve-mode",
+    "whitelist",
+    // Sürüm 21: no Sense screen sets these two (`ADMIN_ACCESS_OPTIONS`).
+    "id-whitelist",
+    "2fa",
+];
+/// Sense Remote (Sürüm 21): those of them an administrator may still set or clear on Windows with
+/// `--option` (it runs as SYSTEM and goes through the same settings message).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const ADMIN_ACCESS_OPTIONS: [&str; 2] = ["id-whitelist", "2fa"];
 
 /// Options the daemon keeps its own value for: everything an envelope sets, plus the access
 /// settings.

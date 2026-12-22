@@ -672,7 +672,7 @@ fn root_keeps_its_protected_values_in_a_config_sync() {
     for (key, _) in ALLOWED_OPTIONS {
         assert!(is_protected_option(key), "{key}");
     }
-    for key in ["verification-method", "approve-mode", "whitelist"] {
+    for key in ["verification-method", "approve-mode", "whitelist", "id-whitelist", "2fa"] {
         assert!(is_protected_option(key), "{key}");
     }
     assert!(!is_protected_option("theme"));

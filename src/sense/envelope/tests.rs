@@ -191,7 +191,7 @@ fn malformed_envelopes() {
         json!("text"),
         json!({ "k": k, "p": p }),
         json!({ "k": k, "p": p, "s": sig, "x": 1 }),
-        json!({ "k": k.to_uppercase(), "p": p, "s": sig }),
+        json!({ "k": format!("A{}", &k[1..]), "p": p, "s": sig }),
         json!({ "k": 1, "p": p, "s": sig }),
         json!({ "k": k, "p": "", "s": sig }),
         json!({ "k": k, "p": format!("{p}="), "s": sig }),
