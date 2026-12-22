@@ -22,6 +22,7 @@ import 'package:flutter_hbb/models/model.dart' show FFI;
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/sense/components/button.dart' show SenseButton;
 import 'package:flutter_hbb/sense/screens/session/bar/sense_session_host.dart';
+import 'package:flutter_hbb/sense/screens/session/lists/ffi_backend.dart' show SenseFfiSessionBackend;
 import 'package:flutter_hbb/sense/screens/session/bar/session_popups.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/connect_cards.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/data/session_bridge.dart';
@@ -146,6 +147,7 @@ void main() {
 
   Future<DesktopTabController> mountOne(WidgetTester tester, String id) async {
     fake = _FakeBind();
+    SenseFfiSessionBackend.tabClosed(at: DateTime(2020)); // the tab the test before closed
     platformFFI.setBindingForTesting(fake);
     TextureModel.debugBackend = _FakeTextures();
     addTearDown(() => TextureModel.debugBackend = null);
