@@ -450,12 +450,9 @@ jobs:
         shell: bash
         run: |
           FEATURES=$(python3 ./build.py --portable --flutter --skip-portable-pack --hwcodec --vram --print-features)
-          # Intel koşucuda aarch64 test ikilisi çalışmaz (Rosetta yalnız x86_64 çalıştırır): derlenir, koşmaz.
-          if [ "$(uname -m)" = "x86_64" ]; then
-            cargo test --locked --release --lib --no-run --features "$FEATURES"
-          else
-            cargo test --locked --release --lib --features "$FEATURES"
-          fi
+          # Kosulsuz: Windows kosucusu her zaman x86_64'tur ve testler burada KOSAR. Betik gecen
+          # test sayisini da denetler (derlenip kosmayan testler adimi dusurur).
+          bash .github/scripts/sense-rust-tests.sh run "$FEATURES"
 
       - name: Build self-extracted executable
         shell: bash
@@ -474,6 +471,14 @@ jobs:
       - name: Run the setup file tests
         shell: bash
         run: cargo test --locked --release -p rustdesk-portable-packer
+
+      # Sense Remote (Surum 21): ilk kurulum. Paketlenmis KURULUM DOSYASI, Sense Remote'un hic
+      # kurulmadigi kosucuda acilir; normal sihirbazi actigini kendisi bildirmelidir. Bildirim
+      # gelmezse adim duser ve release-draft calismaz. "Startup smoke test"ten ONCE kalmali: o adim
+      # kayda rol yazar.
+      - name: First install smoke test (setup file on a clean machine)
+        shell: powershell
+        run: ./tools/smoke/ilk-kurulum-dumani.ps1 -Kurulum "./out/SenseRemote-Kurulum-$env:SENSE_VERSION.exe" -OutDir smoke-out/ilk-kurulum
 
       # Sense Remote: acilis duman testi. Paketlenmis SenseRemote.exe kurulmadan baslatilir;
       # ana pencerenin cizildigi (siyah olmadigi) ve ciktida EXCEPTION CAUGHT / Unhandled
@@ -737,10 +742,12 @@ jobs:
         run: |
           FEATURES=$(./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }} --print-features)
           # Intel kosucuda (CARGO_BUILD_TARGET=aarch64-apple-darwin) test ikilisi calismaz: derlenir, kosmaz.
+          # Bu durum sessiz kalmaz: kosu ozetinde uyari gorunur.
           if [ "$(uname -m)" = "x86_64" ]; then
             cargo test --locked --release --lib --no-run --features "$FEATURES"
+            echo "::warning title=Mac Rust testleri kosmadi::Intel kosucuda Apple Silicon test ikilisi calismaz; testler yalniz derlendi. Yayin icin Apple Silicon kosucu kullanin (SENSE_MACOS_RUNNER)."
           else
-            cargo test --locked --release --lib --features "$FEATURES"
+            bash .github/scripts/sense-rust-tests.sh run "$FEATURES"
           fi
 
   # Sense Remote: Mac uygulama imzasi + dmg. Uygulamayi imzalamak icin p12 sirlari ("imza" ortami)
@@ -894,6 +901,23 @@ jobs:
           path: out/*.dmg
           if-no-files-found: error
           retention-days: 1
+
+      # Sense Remote (Surum 21): ilk kurulum. dmg'deki uygulama, Sense Remote'un hic kurulmadigi
+      # kosucuda /Applications'a kopyalanip acilir; kurulum sihirbazini actigini bildirmelidir.
+      # Yuklemeden SONRA: derlenen uygulama acilir ama yuklenmis dmg'ye dokunamaz. Duserse is
+      # duser; macos-notarize ve release-draft calismaz.
+      - name: First install smoke test (dmg on a clean machine)
+        shell: bash
+        run: bash tools/smoke/ilk-kurulum-dumani.sh "./out/SenseRemote-$SENSE_VERSION.dmg" ./smoke-out
+
+      - name: Upload first install smoke test output
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sense-remote-macos-smoke
+          path: smoke-out/
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Sense Remote: dmg imzasi + notarization + zimba (yalniz developer_id). Sir tutan TEK is bu:
   # "imza" ortami (p12 + notarization kimligi) yalniz burada ve yalniz notarize adiminda. Yeni,

@@ -474,6 +474,13 @@ jobs:
           shellcheck -S error .github/scripts/sense-locked-golden-gate.sh .github/scripts/sense-locked-golden-gate.test.sh
           bash .github/scripts/sense-locked-golden-gate.test.sh
 
+      # Sürüm 21: Rust testleri derlenip koşmazsa adımı düşüren denetim (sahte cargo).
+      - name: Test the Rust test runner check
+        shell: bash
+        run: |
+          shellcheck .github/scripts/sense-rust-tests.sh .github/scripts/sense-rust-tests.test.sh
+          bash .github/scripts/sense-rust-tests.test.sh
+
       # Q4 / R2: cihaz duman ve kaynak ölçüm betiklerinin saf mantığı (ağ, uygulama, cihaz gerekmez).
       - name: Self-test the device smoke and measurement scripts
         shell: bash
@@ -481,6 +488,9 @@ jobs:
           shellcheck -S error tools/olcum/olcum-mac.sh
           bash tools/olcum/olcum-mac.sh --oz-deneme
           pwsh -NoProfile -File tools/smoke/cihaz-dumani.ps1 -OzDeneme
+          shellcheck -S error tools/smoke/ilk-kurulum-dumani.sh
+          bash tools/smoke/ilk-kurulum-dumani.sh --oz-deneme
+          pwsh -NoProfile -File tools/smoke/ilk-kurulum-dumani.ps1 -OzDeneme
           pwsh -NoProfile -File tools/olcum/olcum.ps1 -OzDeneme
 
   # Tek zorunlu kontrol: koşan her iş başarılı (ya da alanı değişmediği için atlanmış) olmalı.
