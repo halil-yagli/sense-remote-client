@@ -396,6 +396,12 @@ pub fn show() -> hbb_common::ResultType<()> {
 #[allow(dead_code)]
 pub fn hide() {}
 
+/// Sense Remote (S21, D1): window style bits as text (`0x80800a8`).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn ex_style_text(ex_style: u32) -> String {
+    format!("{ex_style:#x}")
+}
+
 /// Sense Remote (#199): the display affinity value as the record names it.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn affinity_name(affinity: u32) -> &'static str {
@@ -1061,7 +1067,8 @@ mod win {
                 "pencere": [got.0, got.1, got.2, got.3],
                 "affinity": affinity,
                 "durum": name,
-                "ex_style": ex_style,
+                // S21 (D1): text, or the panel's record masks the long number as a computer id.
+                "ex_style": ex_style_text(ex_style),
                 "belirtec": token,
             }),
         );
@@ -1507,6 +1514,7 @@ mod tests {
         assert_eq!(affinity_name(0x01), "monitor");
         assert_eq!(affinity_name(0x00), "yok");
         assert_eq!(affinity_name(0x12), "bilinmiyor");
+        assert_eq!(ex_style_text(0x0808_00a8), "0x80800a8");
         assert_eq!(token_kind(true, true), "system");
         assert_eq!(token_kind(false, true), "yonetici");
         assert_eq!(token_kind(false, false), "kullanici");

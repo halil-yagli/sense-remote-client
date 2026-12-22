@@ -106,7 +106,6 @@ class GroupModel {
   }
 
   /// Sense Remote: the outcome of one refresh of the list → [senseStale].
-  @visibleForTesting
   void senseMarkPull(
       {required bool ok, required DateTime startedAt, required DateTime now}) {
     _firstPullAt ??= startedAt;

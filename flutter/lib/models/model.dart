@@ -52,7 +52,7 @@ import 'package:flutter_hbb/utils/scale.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/data/session_hub.dart';
 // Sense Remote (Sürüm 12, #162, #164, #159): Sense cards and dialogs instead of stock boxes.
 import 'package:flutter_hbb/sense/screens/session/layers/connect_cards.dart'
-    show SenseConnectCards;
+    show SenseConnectCards, senseWindowsSessionsFrom;
 import 'package:flutter_hbb/sense/components/sense_dialog.dart';
 import 'package:flutter_hbb/sense/components/button.dart' show SenseButtonKind;
 import 'package:flutter_hbb/sense/strings/connect.dart';
@@ -160,6 +160,25 @@ class FfiModel with ChangeNotifier {
   // info, and when the display info came (for the `ui/first_image` event).
   SenseFirstImageWatch? _senseFirstImageWatch;
   DateTime? senseInfoAt;
+
+  // Sense Remote (S21): a new connection of this window is on its way and its display info has
+  // not come: `pi` and `waitForFirstImage` still speak of the old one.
+  bool _senseReconnecting = false;
+  bool get senseReconnecting => _senseReconnecting;
+
+  // Sense Remote (S21): goes up when the user starts the session again ("Yeniden bağlan" on the
+  // ended card): "start in ghost mode" applies to it as to a first connection.
+  int senseStartSerial = 0;
+
+  /// Sense Remote (S21): every way to connect again in this window goes through here (by hand,
+  /// after a drop, a restarted computer, through the relay).
+  void senseReconnect({bool forceRelay = false}) {
+    try {
+      parent.target?.inputModel.setRelativeMouseMode(false);
+    } catch (_) {}
+    _senseReconnecting = true;
+    bind.sessionReconnect(sessionId: sessionId, forceRelay: forceRelay);
+  }
 
   Timer? timerScreenshot;
 
@@ -327,6 +346,9 @@ class FfiModel with ChangeNotifier {
     try {
       if (step == kSenseDrawWatchRebind) {
         await ffi.textureModel.rebind(d);
+        // Sense Remote (S21): the new texture's entry in the core has no size yet, and the rect
+        // did not change, so nothing else would set it.
+        if (!ffi.closed) _updateSessionWidthHeight(sessionId);
       }
       if (ffi.closed) return;
       await sessionRefreshVideo(sessionId, _pi);
@@ -1077,6 +1099,13 @@ class FfiModel with ChangeNotifier {
     if (parent.target == null) return;
     final dialogManager = parent.target!.dialogManager;
     final sessions = evt['windows_sessions'];
+    // Sense Remote (S21, IA-2): asked on the connecting card; the box would open under it and
+    // the Host sends no picture until a session is chosen.
+    if (SenseConnectCards.find(peerId)
+            ?.askSessions(senseWindowsSessionsFrom(sessions)) ??
+        false) {
+      return;
+    }
     final title = translate('Multiple Windows sessions found');
     final text = translate('Please select the session you want to connect to');
     final type = "";
@@ -1144,9 +1173,8 @@ class FfiModel with ChangeNotifier {
       // title/text for legacy UI and translation reuse; Flutter keeps the last
       // frame briefly, then shows the Connecting overlay.
       if (_restartReconnectDelayTimer == null) {
-        parent.target?.inputModel.setRelativeMouseMode(false);
         _cancelPendingMonitorRestore();
-        bind.sessionReconnect(sessionId: sessionId, forceRelay: false);
+        senseReconnect();
         clearPermissions();
         // Retry once more after the silent window so restart reconnect attempts
         // are spaced by the empirical short cadence instead of only updating UI.
@@ -1339,10 +1367,10 @@ class FfiModel with ChangeNotifier {
 
   void reconnect(OverlayDialogManager dialogManager, SessionID sessionId,
       bool forceRelay) {
-    // Disable relative mouse mode before reconnecting to ensure cursor is released.
-    parent.target?.inputModel.setRelativeMouseMode(false);
+    // Relative mouse mode is disabled before reconnecting to ensure cursor is released
+    // (`senseReconnect`).
     _cancelPendingMonitorRestore();
-    bind.sessionReconnect(sessionId: sessionId, forceRelay: forceRelay);
+    senseReconnect(forceRelay: forceRelay);
     clearPermissions();
     dialogManager.dismissAll();
     // Sense Remote (Sürüm 12, #164): the "Bağlanılıyor" card instead of the stock box.
@@ -1622,6 +1650,7 @@ class FfiModel with ChangeNotifier {
   /// Handle the peer info event based on [evt].
   handlePeerInfo(Map<String, dynamic> evt, String peerId, bool isCache) async {
     parent.target?.chatModel.voiceCallStatus.value = VoiceCallStatus.notStarted;
+    _senseReconnecting = false; // Sense Remote (S21): this is the new connection's info.
 
     _queryAuditGuid(peerId);
 
@@ -1693,6 +1722,19 @@ class FfiModel with ChangeNotifier {
       final optLocal = bind.mainGetLocalOption(key: kOptionTouchMode);
       if (optLocal != '') {
         _touchMode = optLocal == 'Y';
+      } else if (isDesktop) {
+        // Sense Remote (S21): no await before `pi.isSet` on desktop. The core's next events
+        // ("waiting for image", the first picture) are handled while this one waits: they saw
+        // the old connection's flags, and `waitForFirstImage` set afterwards stayed true
+        // behind a flowing picture.
+        unawaited(bind
+            .sessionGetOption(sessionId: sessionId, arg: kOptionTouchMode)
+            .then((v) {
+          final on = v != '';
+          if (on == _touchMode) return;
+          _touchMode = on;
+          notifyListeners();
+        }).catchError((e) => debugPrint('touch mode option: $e')));
       } else {
         final optSession = await bind.sessionGetOption(
             sessionId: sessionId, arg: kOptionTouchMode);
@@ -1721,7 +1763,11 @@ class FfiModel with ChangeNotifier {
       _pi.displaysCount.value = _pi.displays.length;
       if (_pi.currentDisplay < _pi.displays.length) {
         // now replaced to _updateCurDisplay
+        final oldRect = _rect;
         updateCurDisplay(sessionId);
+        // Sense Remote (S21): on a reconnect the rect is the same and nobody told the core the
+        // picture size of this connection.
+        if (isDesktop && _rect == oldRect) _updateSessionWidthHeight(sessionId);
       }
       // After reconnecting, restore the last selected monitor once the canvas is ready.
       // Switching earlier can offset the view if the monitor sizes differ.

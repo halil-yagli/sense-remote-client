@@ -919,9 +919,20 @@ pub fn http_request(url: String, method: String, body: Option<String>, header: S
         .unwrap()
         .insert(url.clone(), " ".to_owned());
     std::thread::spawn(move || {
+        // Sense Remote (S21): the lists ask again and again while there is no network.
+        let is_get = method.eq_ignore_ascii_case("get");
         let res = match crate::http_request_sync(url.clone(), method, body, header) {
             Err(err) => {
-                log::error!("{}", err);
+                if is_get {
+                    hbb_common::throttled_log!(
+                        std::time::Duration::from_secs(60),
+                        error,
+                        "{}",
+                        err
+                    );
+                } else {
+                    log::error!("{}", err);
+                }
                 err.to_string()
             }
             Ok(text) => text,

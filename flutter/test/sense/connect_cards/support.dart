@@ -42,6 +42,12 @@ class FakeConnectHost implements SenseConnectHost {
   int panelAsked = 0;
 
   @override
+  void retryViaRelay() => calls.add('relay');
+
+  @override
+  void selectWindowsSession(String sid) => calls.add('session:$sid');
+
+  @override
   void close() => calls.add('close');
 }
 

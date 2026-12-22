@@ -299,6 +299,18 @@ void main() {
       expect(turned, 2);
     });
 
+    test('S21: "Yeniden bağlan" is a new start: ghost mode comes on again; a reconnect after a drop is not', () {
+      var turned = 0;
+      final g = SenseAutoGhost();
+      bool image(int start) => g.run(
+          start: start, ready: true, on: false, available: true, needsDisplay1: false, toggle: () => turned++);
+      expect(image(0), isTrue);
+      expect(image(0), isFalse, reason: 'the same session after a drop');
+      expect(image(1), isTrue, reason: 'started again by the user');
+      expect(image(1), isFalse);
+      expect(turned, 2);
+    });
+
     test('karar #95: where ghost mode cannot be used nothing happens, no error', () {
       var turned = 0;
       void toggle() => turned++;

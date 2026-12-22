@@ -1218,6 +1218,9 @@ async fn handle(data: Data, stream: &mut Connection) {
                 crate::server::input_service::fix_key_down_timeout_at_exit();
                 if is_server() {
                     let _ = privacy_mode::turn_off_privacy(0, Some(PrivacyModeState::OffByPeer));
+                    // Sense Remote (S21): this process ends with its sessions still open.
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    crate::server::display_service::restore_resolutions();
                 }
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 if crate::is_main() {

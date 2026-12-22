@@ -333,15 +333,19 @@ impl<T: InvokeUiSession> Remote<T> {
             *self.sense_sid.lock().unwrap_or_else(|e| e.into_inner()) = sid;
         }
 
-        match Client::start(
-            &self.handler.get_id(),
-            key,
-            token,
-            conn_type,
-            self.handler.clone(),
-        )
-        .await
-        {
+        let id = self.handler.get_id();
+        let started = tokio::select! {
+            started = Client::start(&id, key, token, conn_type, self.handler.clone()) => started,
+            // Sense Remote (S21): closed while connecting: the punch and relay requests stop too.
+            // Without this the round went on and reached the computer seconds later.
+            _ = crate::ui_session_interface::sense_wait_given_up(
+                &self.handler.connection_round_state, round) => {
+                log::info!("Sense Remote: closed while connecting, the attempt is given up");
+                self.handle_disconnected(round);
+                return;
+            }
+        };
+        match started {
             Ok(((mut peer, direct, pk, kcp, stream_type), (feedback, rendezvous_server))) => {
                 self.handler
                     .connection_round_state

@@ -281,6 +281,19 @@ void main() {
       expect(c.link.layerUp, isFalse);
     });
 
+    test('S21: "Yeniden bağlan": the card stays until the picture, or "Görüntü bekleniyor" takes over', () {
+      SenseLinkRaw waiting() => SenseLinkRaw(probeAt: clock.wall, waitingImage: true);
+      c.onMessage('error', 'Connection Error', 'Closed manually by the peer');
+      seconds(1);
+      c.reconnectEnded();
+      seconds(2, () => host.raw = waiting());
+      expect(c.ended, isNotNull, reason: 'logged in, no picture: no bare black screen');
+      expect(c.reconnectState, SenseReconnectState.connecting);
+      seconds(2, () => host.raw = waiting());
+      expect(c.ended, isNull);
+      expect(c.waitingImage, isTrue);
+    });
+
     test('"Yeniden bağlan" to a busy computer says Meşgul and counts down again', () {
       c.onMessage('error', 'Connection Error', 'Closed manually by the peer');
       seconds(2);

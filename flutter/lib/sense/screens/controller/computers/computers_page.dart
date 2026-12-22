@@ -49,6 +49,7 @@ class _SenseComputersPageState extends State<SenseComputersPage> with WindowList
   Timer? _tickTimer;
   Timer? _connectTimer;
   bool _refreshing = false;
+  final SenseListBackoff _backoff = SenseListBackoff();
   DateTime? _lastRefreshAt;
   DateTime? _lastPullAt;
   String? _etag;
@@ -115,10 +116,17 @@ class _SenseComputersPageState extends State<SenseComputersPage> with WindowList
       if (!visible) return; // hidden or minimized: no polling
       if (!mounted) return;
       _queryOnlines();
+      // S21 (OT-3): no answer from the panel → look less often until something changes.
+      final due = _backoff.due(now, anyOnline: gFFI.groupModel.peers.any((p) => p.online));
+      if (front || force) _backoff.reset();
+      if (!due && !front && !force) return;
       // A fresh look (front / forced) asks without the known revision, so the answer carries it.
       final r = await widget.revCheck(front || force ? null : _etag);
       if (!mounted) return;
-      if (front || force || senseNeedsPull(r, knownEtag: _etag, lastPullAt: _lastPullAt, now: now)) {
+      _backoff.looked(now, answered: r.status != 0);
+      // Without a pull the "list is old" line still comes on time.
+      if (r.status == 0) gFFI.groupModel.senseMarkPull(ok: false, startedAt: now, now: DateTime.now());
+      if (force || (front && r.status != 0) || senseNeedsPull(r, knownEtag: _etag, lastPullAt: _lastPullAt, now: now)) {
         final before = gFFI.groupModel.senseLastOkAt;
         await gFFI.groupModel.pull(force: true, quiet: true);
         _lastPullAt = DateTime.now();

@@ -32,6 +32,36 @@ pub fn events_dir() -> PathBuf {
     hbb_common::config::Config::log_path().join(DIR)
 }
 
+/// Sense Remote (S21): where the macOS root daemon (it runs the updates) keeps its events: next to
+/// the installed state, in the directory only root writes and everybody reads. Its own profile
+/// (`/var/root`) is closed to the `--server` that sends the record. Goes with the uninstaller.
+#[cfg(target_os = "macos")]
+pub fn daemon_events_dir() -> PathBuf {
+    Path::new(crate::sense::mac_state::STATE_DIR).join(DIR)
+}
+
+/// This process is the installed root daemon (`Contents/MacOS/service`).
+#[cfg(target_os = "macos")]
+pub fn is_daemon() -> bool {
+    static IS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *IS.get_or_init(|| {
+        // SAFETY: no arguments, no memory.
+        let root = unsafe { hbb_common::libc::geteuid() } == 0;
+        root && std::env::current_exe().is_ok_and(|exe| exe.file_name().is_some_and(|n| n == "service"))
+            // The directory passed its owner and mode check.
+            && matches!(crate::sense::mac_state::read(), Ok(Some(_)))
+    })
+}
+
+/// Where this process writes its events.
+fn own_dir() -> PathBuf {
+    #[cfg(target_os = "macos")]
+    if is_daemon() {
+        return daemon_events_dir();
+    }
+    events_dir()
+}
+
 pub fn file_path(dir: &Path, process: &str) -> PathBuf {
     dir.join(format!("{process}.jsonl"))
 }
@@ -47,7 +77,7 @@ pub fn start(process: &str) {
         return;
     }
     let (tx, rx) = sync_channel::<String>(QUEUE);
-    let dir = events_dir();
+    let dir = own_dir();
     let process = process.to_owned();
     let started = std::thread::Builder::new()
         .name("sense-diag-writer".to_owned())
@@ -100,6 +130,13 @@ fn open(dir: &Path, process: &str) -> Option<(fs::File, u64)> {
     fs::create_dir_all(dir).ok()?;
     let path = file_path(dir, process);
     let handle = fs::OpenOptions::new().create(true).append(true).open(&path).ok()?;
+    // Read by the user's processes whatever umask launchd gave.
+    #[cfg(target_os = "macos")]
+    if is_daemon() {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o755));
+        let _ = handle.set_permissions(fs::Permissions::from_mode(0o644));
+    }
     let size = handle.metadata().map(|m| m.len()).unwrap_or(0);
     Some((handle, size))
 }
@@ -132,7 +169,7 @@ pub fn append_now(dir: &Path, process: &str, line: &str) -> bool {
 
 /// [`append_now`] in this process's event directory.
 pub fn write_now(process: &str, line: &str) -> bool {
-    append_now(&events_dir(), process, line)
+    append_now(&own_dir(), process, line)
 }
 
 #[cfg(test)]
