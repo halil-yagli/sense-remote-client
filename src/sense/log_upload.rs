@@ -42,9 +42,14 @@
 //! crash or a connection left open did not (`crash`). A panel that refuses these two reasons
 //! (older panel) gets session records as before.
 //!
+//! Sense Remote (S21): a record that found no network waits (bounded) and goes after a later
+//! heartbeat answer ([`retry`]).
+//!
 //! Logs can still hold customer computer details (names, addresses): the panel stores them
 //! encrypted and deletes them after 30 days. Günlükler panel yöneticisine ve otomasyon tanılama
 //! anahtarına açıktır (karar #84, 2026-12-18). Nothing here logs a log line, a key or a path of another user.
+
+mod retry;
 
 use hbb_common::{
     base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _},
@@ -147,8 +152,10 @@ static PANEL_LOGS: AtomicBool = AtomicBool::new(false);
 static SENDING: AtomicBool = AtomicBool::new(false);
 /// Last panel request tried, Unix seconds (retry gap).
 static LAST_MANUAL: AtomicI64 = AtomicI64::new(0);
-/// Whether the last heartbeat said the update failed (a send happens on the change only).
-static UPDATE_FAILED: AtomicBool = AtomicBool::new(false);
+/// The failed update attempt the last heartbeat told (a send happens when it changes only).
+static UPDATE_FAILED: Mutex<Option<FailedAttempt>> = Mutex::new(None);
+/// Sense Remote (S21): order, target version and number of a failed update attempt.
+type FailedAttempt = (Option<String>, Option<u32>, Option<u8>);
 /// Serializes the read-modify-write of the local-config options.
 static OPTIONS: Mutex<()> = Mutex::new(());
 /// Sense Remote (#103): the panel refused a `periodic` / `crash` record (an older panel without
@@ -937,8 +944,9 @@ fn read_tail(path: &Path, len: u64, max: usize) -> Option<Vec<u8>> {
 /// Recent text of a log directory, oldest line first, at most `budget` bytes: the newest file's
 /// tail, and when it is short (the log just rotated) the end of the one before. With `since`
 /// only what was written after those positions is read (a file the positions do not know, or
-/// that is shorter than before, is read from its start).
-fn read_recent(dir: &Path, budget: usize, now: SystemTime, since: Option<&Offsets>) -> Option<String> {
+/// that is shorter than before, is read from its start). With `until` (S21: a record sent later)
+/// nothing after those positions is read, nor a file that did not exist then.
+fn read_recent(dir: &Path, budget: usize, now: SystemTime, since: Option<&Offsets>, until: Option<&Offsets>) -> Option<String> {
     if !is_plain_dir(dir) {
         return None;
     }
@@ -948,6 +956,13 @@ fn read_recent(dir: &Path, budget: usize, now: SystemTime, since: Option<&Offset
         if remaining == 0 {
             break;
         }
+        let len = match until {
+            None => len,
+            Some(until) => match until.get(&path) {
+                Some(end) if *end <= len => *end,
+                _ => continue,
+            },
+        };
         let from = since
             .and_then(|offsets| offsets.get(&path).copied())
             .filter(|offset| *offset <= len)
@@ -1037,10 +1052,15 @@ pub fn snapshot_offsets(now: SystemTime) -> Offsets {
 
 /// Sense Remote (#103): the event directory of every profile this process reads.
 fn event_dirs() -> Vec<PathBuf> {
-    log_roots()
+    #[allow(unused_mut)]
+    let mut dirs: Vec<PathBuf> = log_roots()
         .into_iter()
         .map(|(_, root)| root.join(super::diag::writer::DIR))
-        .collect()
+        .collect();
+    // Sense Remote (S21): the root daemon's own (updates run there), its profile is closed to us.
+    #[cfg(target_os = "macos")]
+    dirs.push(super::diag::writer::daemon_events_dir());
+    dirs
 }
 
 /// Byte budget of each of `count` raw log files when `used` bytes of the request are taken
@@ -1053,7 +1073,12 @@ pub fn raw_budget(count: usize, used: usize) -> usize {
 /// only what was written after a session started. Sense Remote (#103): with `events`
 /// (`[from, to)` Unix ms) the event lines of that window come first, merged into
 /// `sense-events.jsonl` (already cleaned line by line); the raw logs share the rest.
-pub fn collect_files(now: SystemTime, since: Option<&Offsets>, events: Option<(i64, i64)>) -> Vec<LogFile> {
+pub fn collect_files(
+    now: SystemTime,
+    since: Option<&Offsets>,
+    until: Option<&Offsets>,
+    events: Option<(i64, i64)>,
+) -> Vec<LogFile> {
     let mut files: Vec<LogFile> = Vec::new();
     if let Some((from, to)) = events {
         if let Some(text) = super::diag::read::collect(&event_dirs(), from, to, EVENTS_BUDGET) {
@@ -1069,7 +1094,7 @@ pub fn collect_files(now: SystemTime, since: Option<&Offsets>, events: Option<(i
         if files.len() + raw.len() >= MAX_FILES {
             break;
         }
-        if let Some(text) = read_recent(&dir, MAX_FILE_BYTES, now, since) {
+        if let Some(text) = read_recent(&dir, MAX_FILE_BYTES, now, since, until) {
             raw.push((name, text));
         }
     }
@@ -1172,6 +1197,7 @@ fn open_marker(session: &Session) -> super::diag::crash::OpenSession {
         role: session.role.clone(),
         cut_ms: session.cut_ms,
         offsets: offsets_to_strings(&session.offsets),
+        ..Default::default()
     }
 }
 
@@ -1279,11 +1305,20 @@ fn session_ended(key: &str, reason: Reason, peer: Option<String>) {
             map.retain(|_, s| s.last_sent_s.is_some_and(|t| now - t < FAILED_CARRY_MAX_S));
         }
     }
-    let (budget_option, per_hour) = if reason == Reason::ConnFailed {
-        (OPTION_FAILED, FAILED_PER_HOUR)
-    } else {
-        (OPTION_SESSIONS, SESSION_PER_HOUR)
+    let (budget_option, per_hour) = slot_of(reason);
+    let mut record = retry::Pending {
+        reason,
+        meta,
+        since: Some(offsets),
+        until: None,
+        from_ms: from,
+        to_ms: super::diag::now_ms(),
+        at_s: now,
+        tries: 0,
+        next_s: 0,
     };
+    // S21: until the panel has it (or refused it) a marker says so, for the next start too.
+    retry::mark(&super::diag::writer::events_dir(), &record);
     let spawned = std::thread::Builder::new()
         .name("sense-log-upload".to_owned())
         .spawn(move || {
@@ -1291,8 +1326,11 @@ fn session_ended(key: &str, reason: Reason, peer: Option<String>) {
                 // The last lines of the other processes (the window's own end event) reach
                 // their files first.
                 std::thread::sleep(Duration::from_secs(2));
-                send_blocking(reason, meta, Some(&offsets), Some((from, super::diag::now_ms())));
+                record.to_ms = super::diag::now_ms();
+                let outcome = send_pending(&record);
+                retry::first_sent(record, outcome);
             } else {
+                retry::forget(&super::diag::writer::events_dir(), &record);
                 log::info!("Sense Remote: session log skipped, {per_hour} an hour is the limit");
             }
         });
@@ -1473,7 +1511,7 @@ fn periodic_tick() {
         let spawned = std::thread::Builder::new()
             .name("sense-log-chunk".to_owned())
             .spawn(move || {
-                let outcome = send_blocking(Reason::Periodic, meta, Some(&offsets), Some((from, to)));
+                let outcome = send_blocking(Reason::Periodic, meta, Some(&offsets), None, Some((from, to)));
                 let mut guard = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(s) = guard.as_mut().and_then(|map| map.get_mut(&chunk_key)) {
                     s.chunk_in_flight = false;
@@ -1522,6 +1560,10 @@ fn crash_check_once() {
                 run_changed(&previous, &current)
             };
             for open in super::diag::crash::take_open(&dir) {
+                // S21: an ended record the panel never got.
+                if retry::restore(&open, now_s()) {
+                    continue;
+                }
                 // A Controller window may have outlived the service: its record goes on.
                 if open.sid.starts_with('c') {
                     restore_controller(open, now_s());
@@ -1549,7 +1591,7 @@ fn crash_check_once() {
                         role: open.role,
                     };
                     let offsets = offsets_from_strings(open.offsets);
-                    send_blocking(Reason::Session, meta, Some(&offsets), Some((open.cut_ms, super::diag::now_ms())));
+                    send_left_open(Reason::Session, meta, offsets, open.cut_ms);
                     continue;
                 }
                 if NEW_REASONS_REFUSED.load(Ordering::Relaxed)
@@ -1568,7 +1610,7 @@ fn crash_check_once() {
                 };
                 let offsets = offsets_from_strings(open.offsets);
                 log::info!("Sense Remote: the previous run left a connection record open");
-                send_blocking(Reason::Crash, meta, Some(&offsets), Some((open.cut_ms, super::diag::now_ms())));
+                send_left_open(Reason::Crash, meta, offsets, open.cut_ms);
             }
             scan_panics();
         });
@@ -1638,7 +1680,7 @@ fn scan_panics() {
     let spawned = std::thread::Builder::new()
         .name("sense-log-crash".to_owned())
         .spawn(move || {
-            send_blocking(Reason::Crash, meta, offsets.as_ref(), Some((from, to)));
+            send_blocking(Reason::Crash, meta, offsets.as_ref(), None, Some((from, to)));
         });
     if let Err(err) = spawned {
         log::warn!("Sense Remote: crash record not started: {err}");
@@ -1736,10 +1778,54 @@ enum Outcome {
     Nothing,
 }
 
+/// The hourly limiter of `reason`: its option and its slots.
+fn slot_of(reason: Reason) -> (&'static str, usize) {
+    match reason {
+        Reason::ConnFailed => (OPTION_FAILED, FAILED_PER_HOUR),
+        Reason::Crash => (OPTION_CRASH, CRASH_PER_HOUR),
+        Reason::Periodic => (OPTION_PERIODIC, PERIODIC_PER_HOUR),
+        Reason::UpdateFailed | Reason::Manual => (OPTION_SENT, AUTO_PER_HOUR),
+        Reason::Session | Reason::ConnNoVideo => (OPTION_SESSIONS, SESSION_PER_HOUR),
+    }
+}
+
+fn send_pending(p: &retry::Pending) -> Outcome {
+    send_blocking(
+        p.reason,
+        p.meta.clone(),
+        p.since.as_ref(),
+        p.until.as_ref(),
+        Some((p.from_ms, p.to_ms)),
+    )
+}
+
+/// The record of a connection the previous run left open (its slot is taken).
+fn send_left_open(reason: Reason, meta: Meta, offsets: Offsets, from_ms: i64) {
+    let record = retry::Pending {
+        reason,
+        at_s: meta.ended.unwrap_or_else(now_s),
+        meta,
+        since: Some(offsets),
+        until: None,
+        from_ms,
+        to_ms: super::diag::now_ms(),
+        tries: 0,
+        next_s: 0,
+    };
+    let outcome = send_pending(&record);
+    retry::first_sent(record, outcome);
+}
+
 /// Read, clean, sign and send. Blocking; runs on its own thread. Sessions of two connections
 /// that end together wait for each other (one send at a time). `events`: the window of event
 /// lines that goes with it (`[from, to)` Unix ms).
-fn send_blocking(reason: Reason, meta: Meta, since: Option<&Offsets>, events: Option<(i64, i64)>) -> Outcome {
+fn send_blocking(
+    reason: Reason,
+    meta: Meta,
+    since: Option<&Offsets>,
+    until: Option<&Offsets>,
+    events: Option<(i64, i64)>,
+) -> Outcome {
     let mut flight = Flight::begin();
     for _ in 0..30 {
         if flight.is_some() {
@@ -1751,7 +1837,7 @@ fn send_blocking(reason: Reason, meta: Meta, since: Option<&Offsets>, events: Op
     let Some(_flight) = flight else {
         return Outcome::Failed;
     };
-    let files = collect_files(SystemTime::now(), since, events);
+    let files = collect_files(SystemTime::now(), since, until, events);
     if files.is_empty() {
         log::info!("Sense Remote: no log to send ({})", reason.as_str());
         return Outcome::Nothing;
@@ -1814,12 +1900,23 @@ pub fn trigger_auto(reason: Reason, peer: Option<String>) {
         ..Meta::default()
     };
     let now_ms = super::diag::now_ms();
-    let events = Some((now_ms - EVENTS_LOOKBACK_MS, now_ms + 1000));
+    let record = retry::Pending {
+        reason,
+        meta,
+        since: None,
+        until: None,
+        from_ms: now_ms - EVENTS_LOOKBACK_MS,
+        to_ms: now_ms + 1000,
+        at_s: now_s(),
+        tries: 0,
+        next_s: 0,
+    };
     let spawned = std::thread::Builder::new()
         .name("sense-log-upload".to_owned())
         .spawn(move || {
             if take_slot(OPTION_SENT, AUTO_PER_HOUR, now_s()) {
-                send_blocking(reason, meta, None, events);
+                let outcome = send_pending(&record);
+                retry::first_sent(record, outcome);
             } else {
                 log::info!("Sense Remote: log send skipped, {AUTO_PER_HOUR} an hour is the limit");
             }
@@ -1853,7 +1950,7 @@ fn trigger_manual() {
     let spawned = std::thread::Builder::new()
         .name("sense-log-upload".to_owned())
         .spawn(move || {
-            send_blocking(Reason::Manual, meta, None, events);
+            send_blocking(Reason::Manual, meta, None, None, events);
         });
     if let Err(err) = spawned {
         log::warn!("Sense Remote: log send not started: {err}");
@@ -1882,6 +1979,7 @@ pub fn on_answer(panel_caps: Option<&[String]>, log_request: bool) {
         start_ticker();
         if on {
             crash_check_once();
+            retry::flush();
         }
     }
     if on && log_request {
@@ -1923,15 +2021,29 @@ pub fn host_closed(conn_id: i32, remote: bool, video_sent: bool, peer_id: &str) 
     session_ended(&host_key(conn_id), reason, clean_peer(peer_id));
 }
 
-/// Every heartbeat (`update::extend_heartbeat`): the send happens when the update turns `failed`.
+/// Every heartbeat (`update::extend_heartbeat`): the send happens when the update turns `failed`,
+/// and (S21) again for every further attempt that failed, also one that began and ended between
+/// two heartbeats.
 pub fn on_update_state(failed: bool) {
-    if failed {
-        if !UPDATE_FAILED.swap(true, Ordering::SeqCst) {
-            trigger_auto(Reason::UpdateFailed, None);
-        }
-    } else {
-        UPDATE_FAILED.store(false, Ordering::SeqCst);
+    let attempt = failed.then(|| {
+        super::update::heartbeat_status()
+            .map(|s| (s.oid, s.target, s.attempts))
+            .unwrap_or_default()
+    });
+    let due = {
+        let mut last = UPDATE_FAILED.lock().unwrap_or_else(|e| e.into_inner());
+        new_failure(&mut last, attempt)
+    };
+    if due {
+        trigger_auto(Reason::UpdateFailed, None);
     }
+}
+
+/// Pure: `now` is a failed attempt the last heartbeat did not tell yet.
+fn new_failure(last: &mut Option<FailedAttempt>, now: Option<FailedAttempt>) -> bool {
+    let due = now.is_some() && *last != now;
+    *last = now;
+    due
 }
 
 /// UI process (`src/client/io_loop.rs`): a Controller session starts. Returns the session id the
@@ -2636,10 +2748,10 @@ connected peer 123456789
         let logs = dir.join("log");
         fs::create_dir_all(&logs).unwrap();
         fs::hard_link(&secret, logs.join("server_rCURRENT.log")).unwrap();
-        assert_eq!(read_recent(&logs, 1000, SystemTime::now(), None), None);
+        assert_eq!(read_recent(&logs, 1000, SystemTime::now(), None, None), None);
         // A plain log next to it is read as before.
         fs::write(logs.join("server_rOTHER.log"), "plain\n").unwrap();
-        assert_eq!(read_recent(&logs, 1000, SystemTime::now(), None).as_deref(), Some("plain\n"));
+        assert_eq!(read_recent(&logs, 1000, SystemTime::now(), None, None).as_deref(), Some("plain\n"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2648,18 +2760,18 @@ connected peer 123456789
         let dir = temp_dir("recent");
         fs::write(dir.join("server_rCURRENT.log"), "one\ntwo\nthree\n").unwrap();
         fs::write(dir.join("notes.txt"), "not a log").unwrap();
-        let text = read_recent(&dir, 1000, SystemTime::now(), None).unwrap();
+        let text = read_recent(&dir, 1000, SystemTime::now(), None, None).unwrap();
         assert_eq!(text, "one\ntwo\nthree\n");
         // Budget smaller than the file: the end, whole lines only.
-        let text = read_recent(&dir, 12, SystemTime::now(), None).unwrap();
+        let text = read_recent(&dir, 12, SystemTime::now(), None, None).unwrap();
         assert_eq!(text, "two\nthree\n");
         // Nothing recent: files older than the window are not about this problem.
         let far = SystemTime::now() + Duration::from_secs(RECENT_S + 3600);
-        assert_eq!(read_recent(&dir, 1000, far, None), None);
+        assert_eq!(read_recent(&dir, 1000, far, None, None), None);
         // A directory that does not exist, or is empty.
-        assert_eq!(read_recent(&dir.join("none"), 1000, SystemTime::now(), None), None);
+        assert_eq!(read_recent(&dir.join("none"), 1000, SystemTime::now(), None, None), None);
         let empty = temp_dir("empty");
-        assert_eq!(read_recent(&empty, 1000, SystemTime::now(), None), None);
+        assert_eq!(read_recent(&empty, 1000, SystemTime::now(), None, None), None);
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&empty);
     }
@@ -2671,7 +2783,7 @@ connected peer 123456789
         // Make the second one newer.
         std::thread::sleep(Duration::from_millis(1100));
         fs::write(dir.join("a_rCURRENT.log"), "new1\n").unwrap();
-        let text = read_recent(&dir, 1000, SystemTime::now(), None).unwrap();
+        let text = read_recent(&dir, 1000, SystemTime::now(), None, None).unwrap();
         assert_eq!(text, "old1\nold2\n\nnew1\n");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -2683,12 +2795,38 @@ connected peer 123456789
         let secret = temp_dir("secret");
         fs::write(secret.join("passwd.log"), "root:x:0:0\n").unwrap();
         std::os::unix::fs::symlink(secret.join("passwd.log"), dir.join("evil.log")).unwrap();
-        assert_eq!(read_recent(&dir, 1000, SystemTime::now(), None), None);
+        assert_eq!(read_recent(&dir, 1000, SystemTime::now(), None, None), None);
         let linked_dir = temp_dir("linkdir").join("server");
         std::os::unix::fs::symlink(&secret, &linked_dir).unwrap();
-        assert_eq!(read_recent(&linked_dir, 1000, SystemTime::now(), None), None);
+        assert_eq!(read_recent(&linked_dir, 1000, SystemTime::now(), None, None), None);
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&secret);
+    }
+
+    #[test]
+    fn every_failed_update_attempt_is_sent_once() {
+        let attempt = |n| Some((Some("o1".to_owned()), Some(21), Some(n)));
+        let mut last = None;
+        assert!(new_failure(&mut last, attempt(1)));
+        assert!(!new_failure(&mut last, attempt(1)), "the next heartbeat tells the same one");
+        assert!(new_failure(&mut last, attempt(2)), "no good heartbeat in between is needed");
+        assert!(!new_failure(&mut last, None));
+        assert!(new_failure(&mut last, attempt(2)));
+    }
+
+    #[test]
+    fn a_record_sent_later_ends_where_it_ended() {
+        let dir = temp_dir("until");
+        let log = dir.join("server_rCURRENT.log");
+        fs::write(&log, "before\nduring\n").unwrap();
+        let since = Offsets::from([(log.clone(), 7)]);
+        let until = Offsets::from([(log.clone(), 14)]);
+        let mut file = fs::OpenOptions::new().append(true).open(&log).unwrap();
+        std::io::Write::write_all(&mut file, b"after\n").unwrap();
+        fs::write(dir.join("server_r2026-12-22.log"), "later file\n").unwrap();
+        let text = read_recent(&dir, 1000, SystemTime::now(), Some(&since), Some(&until));
+        assert_eq!(text.as_deref(), Some("during\n"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2702,19 +2840,19 @@ connected peer 123456789
         }
         assert_eq!(offsets.get(&old), Some(&18));
         // Nothing written yet: nothing to read.
-        assert_eq!(read_recent(&dir, 1000, SystemTime::now(), Some(&offsets)), None);
+        assert_eq!(read_recent(&dir, 1000, SystemTime::now(), Some(&offsets), None), None);
         // Appended during the session, and a file that did not exist at the start.
         let mut file = fs::OpenOptions::new().append(true).open(&old).unwrap();
         std::io::Write::write_all(&mut file, b"during 1\nduring 2\n").unwrap();
         fs::write(dir.join("server_r2026-11-24.log"), "rotated 1\n").unwrap();
-        let text = read_recent(&dir, 1000, SystemTime::now(), Some(&offsets)).unwrap();
+        let text = read_recent(&dir, 1000, SystemTime::now(), Some(&offsets), None).unwrap();
         assert!(text.contains("during 1\nduring 2\n"), "{text}");
         assert!(text.contains("rotated 1"), "{text}");
         assert!(!text.contains("before"), "{text}");
         // A file now shorter than at the start (replaced): read from its start.
         let mut stale = Offsets::new();
         stale.insert(old.clone(), 10_000);
-        let text = read_recent(&dir, 1000, SystemTime::now(), Some(&stale)).unwrap();
+        let text = read_recent(&dir, 1000, SystemTime::now(), Some(&stale), None).unwrap();
         assert!(text.contains("before 1"), "{text}");
         let _ = fs::remove_dir_all(&dir);
     }

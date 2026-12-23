@@ -824,6 +824,8 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         }
         // Sense Remote (Sürüm 14, #193): lifts a maintenance curtain whose connection is gone.
         connection::sense_start_privacy_watchdog();
+        // Sense Remote (S21): a resolution an ended process could not set back.
+        crate::sense::resolution_restore::at_start(display_service::sense_resolution_changed_here);
         crate::RendezvousMediator::start_all().await;
     } else {
         match crate::ipc::connect(1000, "").await {

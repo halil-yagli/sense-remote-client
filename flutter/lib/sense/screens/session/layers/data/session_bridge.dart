@@ -99,18 +99,16 @@ class SenseFfiLayerHost implements SenseLayerHost {
   void goHome() => closeConnection(id: id);
 
   @override
-  void reconnect() => ffi.ffiModel.reconnect(ffi.dialogManager, ffi.sessionId, false);
+  void reconnect() {
+    ffi.ffiModel.senseStartSerial++; // S21: a session the user starts again
+    ffi.ffiModel.reconnect(ffi.dialogManager, ffi.sessionId, false);
+  }
 
   /// Sürüm 11 (O1): the same new round as RustDesk's reconnect, without its "Connecting…"
   /// dialog (the lost card shows the attempt). A round still connecting is left alone
   /// (`Session::reconnect`).
   @override
-  void retry() {
-    try {
-      ffi.inputModel.setRelativeMouseMode(false);
-    } catch (_) {}
-    bind.sessionReconnect(sessionId: ffi.sessionId, forceRelay: false);
-  }
+  void retry() => ffi.ffiModel.senseReconnect();
 
   /// Sürüm 11 (O2): every window of the connection closes, then this one.
   @override
@@ -190,6 +188,11 @@ class SenseFfiConnectHost implements SenseConnectHost {
   @override
   bool get connected {
     if (!_peerInfo) return false;
+    // S21: a lost or ended card is up: its controller takes the messages.
+    if (layerOwnsScreen) return true;
+    // S21: connecting again: `pi` and the picture flag are the old connection's ("Bağlanılıyor"
+    // went away 0,2 s later). A tunnel connects again only when a program uses it.
+    if (ffi.ffiModel.senseReconnecting && kind != SenseConnectKind.tunnel) return false;
     if (kind != SenseConnectKind.screen && kind != SenseConnectKind.camera) return true;
     try {
       if (!ffi.ffiModel.waitForFirstImage.value) return true;
@@ -237,12 +240,14 @@ class SenseFfiConnectHost implements SenseConnectHost {
   void send2fa(String code, bool trust) => ffi.send2FA(ffi.sessionId, code, trust);
 
   @override
-  void retry() {
-    try {
-      ffi.inputModel.setRelativeMouseMode(false);
-    } catch (_) {}
-    bind.sessionReconnect(sessionId: ffi.sessionId, forceRelay: false);
-  }
+  void retry() => ffi.ffiModel.senseReconnect();
+
+  @override
+  void retryViaRelay() => ffi.ffiModel.senseReconnect(forceRelay: true);
+
+  @override
+  void selectWindowsSession(String sid) =>
+      bind.sessionSendSelectedSessionId(sessionId: ffi.sessionId, sid: sid);
 
   @override
   Future<SensePanelInfo?> panelInfo() async {

@@ -111,6 +111,21 @@ pub struct OpenSession {
     /// Log file positions after the last chunk (`path -> length`).
     #[serde(default)]
     pub offsets: HashMap<String, u64>,
+    /// Sense Remote (S21): the connection ended and its record waits to be sent
+    /// (`log_upload::retry`): when it ended (Unix s), why, the end of its events (Unix ms) and of
+    /// the log files, how often it was tried and the version that recorded it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_s: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub to_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<HashMap<String, u64>>,
+    #[serde(default)]
+    pub tries: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_version: Option<u32>,
 }
 
 fn open_path(dir: &Path, sid: &str) -> Option<PathBuf> {

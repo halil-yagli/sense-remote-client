@@ -930,6 +930,8 @@ pub mod chat_file;
 pub mod grants;
 #[allow(dead_code)]
 pub mod host_recent;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod resolution_restore;
 #[allow(dead_code)]
 pub mod identity_set;
 // Sense Remote (Sürüm 14, YŞ): the uninstall notice and the tray sign-out (`/api/device/*`).

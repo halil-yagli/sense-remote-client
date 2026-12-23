@@ -63,6 +63,10 @@ class _FakeHost implements SenseConnectHost {
   @override
   Future<SensePanelInfo?> panelInfo() async => null;
   @override
+  void retryViaRelay() {}
+  @override
+  void selectWindowsSession(String sid) {}
+  @override
   void close() => closes++;
 }
 

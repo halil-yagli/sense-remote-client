@@ -60,9 +60,39 @@ void main() {
 
     test('no answer or an old panel: an ordinary pull; never pulled: pull', () {
       final recent = now.subtract(const Duration(seconds: 12));
-      expect(senseNeedsPull(const SenseRevResult(0), knownEtag: '"1"', lastPullAt: recent, now: now), isTrue);
+      // S21 (OT-3): no answer at all: the full pull would fail too (it was three more requests).
+      expect(senseNeedsPull(const SenseRevResult(0), knownEtag: '"1"', lastPullAt: recent, now: now), isFalse);
+      expect(senseNeedsPull(const SenseRevResult(0), knownEtag: null, lastPullAt: null, now: now), isFalse);
       expect(senseNeedsPull(const SenseRevResult(404), knownEtag: '"1"', lastPullAt: recent, now: now), isTrue);
       expect(senseNeedsPull(const SenseRevResult(304), knownEtag: null, lastPullAt: null, now: now), isTrue);
+    });
+
+    // S21 (OT-3): it asked every 10 s for as long as there was no network.
+    test('no answer: 10, 20, 40, 60, 60 s until an answer, the front or the network comes back', () {
+      final b = SenseListBackoff();
+      var t = now;
+      final looks = <int>[];
+      void run(int beats, {bool online = false}) {
+        for (var i = 0; i < beats; i++) {
+          t = t.add(kSenseListEvery);
+          if (!b.due(t, anyOnline: online)) continue;
+          looks.add(t.difference(now).inSeconds);
+          b.looked(t, answered: false);
+        }
+      }
+
+      run(20);
+      expect(looks, [10, 20, 40, 80, 140, 200]);
+      looks.clear();
+      b.reset(); // the window came to the front
+      run(2);
+      expect(looks, [210, 220]);
+      run(3);
+      looks.clear();
+      run(1, online: true); // a computer is seen again: the network is back
+      expect(looks, [260]);
+      b.looked(t, answered: true);
+      expect(b.due(t.add(kSenseListEvery), anyOnline: true), isTrue);
     });
 
     test('a minute without a full pull pulls even on 304 (health values are not in the revision)', () {

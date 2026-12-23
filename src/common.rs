@@ -1479,6 +1479,18 @@ macro_rules! api_log {
     }};
 }
 
+// Sense Remote (S21): reads (GET) are repeated by the lists while there is no network: one line a
+// minute with the count, every other request in full.
+macro_rules! sense_http_retry_log {
+    ($is_get:expr, $($arg:tt)+) => {{
+        if $is_get {
+            hbb_common::throttled_log!(std::time::Duration::from_secs(60), warn, $($arg)+);
+        } else {
+            log::warn!($($arg)+);
+        }
+    }};
+}
+
 fn tcp_proxy_log_target(url: &str) -> String {
     url::Url::parse(url)
         .ok()
@@ -2047,7 +2059,8 @@ async fn get_http_response_async(
                 );
                 if (tls_type.is_none() || danger_accept_invalid_cert.is_none()) && e.is_request() {
                     if danger_accept_invalid_cert.is_none() {
-                        log::warn!(
+                        sense_http_retry_log!(
+                            normalized_method == "get",
                             "HTTP request failed: {:?}, try again, danger accept invalid cert",
                             e
                         );
@@ -2063,7 +2076,11 @@ async fn get_http_response_async(
                         )
                         .await
                     } else {
-                        log::warn!("HTTP request failed: {:?}, try again with native-tls", e);
+                        sense_http_retry_log!(
+                            normalized_method == "get",
+                            "HTTP request failed: {:?}, try again with native-tls",
+                            e
+                        );
                         get_http_response_async(
                             url,
                             tls_url,

@@ -134,6 +134,30 @@ abstract final class SenseConnectStrings {
   static const String failedTitle = 'Bağlanılamadı';
   static const String failedBody = 'Bağlantı kurulurken yarıda kesildi.';
 
+  // S21 (IA-1): errors that had no card (they opened under "Bağlanılıyor").
+  static const String securityTitle = 'Güvenli bağlantı kurulamadı';
+
+  /// The Turkish sentence of a core error, or null (then RustDesk's own text is shown).
+  static String? errorBody(String text) {
+    final t = text.toLowerCase();
+    if (t.contains('try 1 minute later')) return 'Çok sayıda yanlış deneme yapıldı. Bir dakika sonra yeniden dene.';
+    if (t.contains('too many wrong attempts')) {
+      return 'Çok fazla yanlış deneme yapıldı. Uzak bilgisayar şimdilik bağlantı kabul etmiyor.';
+    }
+    if (t == 'no displays') return 'Uzak bilgisayarda açık ekran bulunamadı.';
+    if (t == 'no cameras') return 'Uzak bilgisayarda kamera bulunamadı.';
+    if (t.contains('turns on privacy mode')) {
+      return 'Uzak bilgisayarda başka biri hayalet modu açtı. Biraz sonra yeniden dene.';
+    }
+    if (t.contains('no active console user')) {
+      return 'Uzak bilgisayarda oturum açık değil. Önce ekranına bağlanıp oturum aç.';
+    }
+    if (t.contains('only in the installed version')) {
+      return 'Bu bağlantı yalnız uygulamanın kurulu olduğu bilgisayarlarda çalışır.';
+    }
+    return null;
+  }
+
   /// RustDesk retries some errors by itself; the card says when.
   static String retryIn(int seconds) => '$seconds sn sonra yeniden denenecek';
   static const String retry = 'Yeniden dene';

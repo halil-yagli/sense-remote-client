@@ -186,7 +186,7 @@ class _SenseCameraTabFrameState extends State<SenseCameraTabFrame> {
               Positioned.fill(
                 child: SenseCameraNotice(
                   problem: problem,
-                  onRetry: ffi == null ? null : () => bind.sessionReconnect(sessionId: ffi.sessionId, forceRelay: false),
+                  onRetry: ffi == null ? null : () => ffi.ffiModel.senseReconnect(),
                   onBack: back,
                 ),
               ),

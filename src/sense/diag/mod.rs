@@ -35,6 +35,11 @@ pub fn now_ms() -> i64 {
 /// This process's `p` from its command line (pure part: [`process_name_from`]).
 pub fn process_name() -> &'static str {
     PROCESS.get_or_init(|| {
+        // Sense Remote (S21): the daemon has no switch; without this it is "main", the window.
+        #[cfg(target_os = "macos")]
+        if writer::is_daemon() {
+            return "service".to_owned();
+        }
         let args: Vec<String> = std::env::args().skip(1).take(4).collect();
         process_name_from(&args)
     })

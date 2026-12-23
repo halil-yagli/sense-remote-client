@@ -15,6 +15,7 @@ import '../../../../models/state_model.dart' show stateGlobal;
 import '../../../../desktop/widgets/tabbar_widget.dart'
     show DesktopTabController, startDragging, toggleMaximize;
 import '../../../components/sense_dismiss.dart' show SenseDismissStack;
+import '../../../diag_log.dart' show senseUiButton;
 import '../../../components/window_buttons.dart';
 import '../../../strings/session.dart';
 import '../../../tokens/sense_tokens.dart';
@@ -134,6 +135,7 @@ class _SenseSessionTabFrameState extends State<SenseSessionTabFrame> {
   void _onTabs() {
     final keys = {for (final t in widget.controller.state.value.tabs) t.key};
     for (final gone in _backends.keys.where((k) => !keys.contains(k)).toList()) {
+      SenseFfiSessionBackend.tabClosed(); // S21: a second click must not end the next session
       _backends.remove(gone)?.dispose();
       SenseSessionPopups.remove(gone);
       SenseSessionEvents.remove(gone);
@@ -229,7 +231,10 @@ class _SenseSessionTabFrameState extends State<SenseSessionTabFrame> {
         onToggleMaximize: _toggleMaximize,
         // Main window: the same end as Bitir (note step, every window of the connection, the
         // "Bağlantıyı sen bitirdin" card; O20). Extra screen window: only this window (#184).
-        onClose: extra || backend == null ? _closeThisWindow : backend.end,
+        onClose: () {
+          senseUiButton('pencere.kapat', where: 'session.bar'); // S21: it left no record before
+          extra || backend == null ? _closeThisWindow() : backend.end();
+        },
       );
       // One layout for every state (no session yet, tab switches): the remote pages never
       // change place in the tree, so RemotePage is built once and never rebuilt.

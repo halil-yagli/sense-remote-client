@@ -584,6 +584,20 @@ pub fn set_last_changed_resolution(display_name: &str, original: (i32, i32), cha
             );
         }
     }
+    // Sense Remote (S21): on disk too, for a process that ends before the session does.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if let Some(res) = lock.get(display_name) {
+        crate::sense::resolution_restore::changed(display_name, res.original, res.changed);
+    }
+}
+
+/// Sense Remote (S21): a session of this process changed the resolution of this screen.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn sense_resolution_changed_here(display_name: &str) -> bool {
+    CHANGED_RESOLUTIONS
+        .read()
+        .unwrap()
+        .contains_key(display_name)
 }
 
 #[inline]
@@ -600,6 +614,8 @@ pub fn restore_resolutions() {
                 h,
                 e
             );
+        } else {
+            crate::sense::resolution_restore::restored(name);
         }
     }
     // Can be cleared because restore resolutions is called when there is no client connected.
