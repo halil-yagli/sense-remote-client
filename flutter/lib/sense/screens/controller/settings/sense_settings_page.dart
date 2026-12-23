@@ -261,7 +261,10 @@ class _SenseSettingsViewState extends State<SenseSettingsView> {
     if (mounted) setState(() => _incoming = v);
   }
 
-  void _mark(String id) => setState(() => _saved[id] = (_saved[id] ?? 0) + 1);
+  void _mark(String id) {
+    if (!mounted) return; // the page may be left while the setting is written (S22)
+    setState(() => _saved[id] = (_saved[id] ?? 0) + 1);
+  }
 
   int _t(String id) => _saved[id] ?? 0;
 

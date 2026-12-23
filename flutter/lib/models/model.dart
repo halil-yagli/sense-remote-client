@@ -1369,6 +1369,10 @@ class FfiModel with ChangeNotifier {
       bool forceRelay) {
     // Relative mouse mode is disabled before reconnecting to ensure cursor is released
     // (`senseReconnect`).
+    // Sense Remote (S22): "Yeniden dene" before the box's own count ran out: the waiting retry
+    // must not connect the new session again.
+    _timer?.cancel();
+    _timer = null;
     _cancelPendingMonitorRestore();
     senseReconnect(forceRelay: forceRelay);
     clearPermissions();

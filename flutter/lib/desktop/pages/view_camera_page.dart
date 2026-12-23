@@ -27,6 +27,7 @@ import '../../sense/screens/session/layers/connect_cards.dart'
 import '../../sense/screens/session/layers/data/session_bridge.dart'
     show SenseFfiConnectHost;
 import '../../sense/screens/shared/side_records.dart' show SenseSideRecords;
+import 'remote_page.dart' show senseRefreshBodyOverlay;
 
 import 'package:flutter_hbb/native/custom_cursor.dart'
     if (dart.library.html) 'package:flutter_hbb/web/custom_cursor.dart';
@@ -92,6 +93,9 @@ class _ViewCameraPageState extends State<ViewCameraPage>
   final _uniqueKey = UniqueKey();
 
   var _blockableOverlayState = BlockableOverlayState();
+
+  // Sense Remote (S22): the picture was shown on the last build (as in `remote_page.dart`).
+  bool _senseImageShown = false;
 
   final FocusNode _rawKeyFocusNode = FocusNode(debugLabel: "rawkeyFocusNode");
 
@@ -354,11 +358,17 @@ class _ViewCameraPageState extends State<ViewCameraPage>
       body: Obx(() {
         final imageReady = _ffi.ffiModel.pi.isSet.isTrue &&
             _ffi.ffiModel.waitForFirstImage.isFalse;
+        final firstShown = imageReady && !_senseImageShown;
+        final waitsAgain = !imageReady && _senseImageShown;
+        _senseImageShown = imageReady;
         if (imageReady) {
           // If the privacy mode(disable physical displays) is switched,
           // we should not dismiss the dialog immediately.
-          if (DateTime.now().difference(togglePrivacyModeTime) >
-              const Duration(milliseconds: 3000)) {
+          // Sense Remote (S22): the same rule as the remote screen, see `remote_page.dart`.
+          if (senseRefreshBodyOverlay(
+              firstShown: firstShown,
+              sincePrivacyToggle:
+                  DateTime.now().difference(togglePrivacyModeTime))) {
             // `dismissAll()` is to ensure that the state is clean.
             // It's ok to call dismissAll() here.
             _ffi.dialogManager.dismissAll();
@@ -372,7 +382,14 @@ class _ViewCameraPageState extends State<ViewCameraPage>
             state: _blockableOverlayState,
           );
         } else {
-          // `_blockableOverlayState` is not recreated here.
+          // Sense Remote (S22): connected again, waiting for the new picture. With the old state its
+          // GlobalKey would move the shown body into this phase's `emptyOverlay()`: the old page
+          // drawn a second time under the card (`remote_page.dart`).
+          if (waitsAgain) {
+            _ffi.dialogManager.dismissAll();
+            _blockableOverlayState = BlockableOverlayState();
+            _blockableOverlayState.applyFfi(_ffi);
+          }
           // The toolbar's block state won't work properly when reconnecting, but that's okay.
           return bodyWidget();
         }
