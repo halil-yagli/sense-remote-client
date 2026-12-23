@@ -7115,6 +7115,7 @@ dependencies = [
  "libxdo-sys",
  "mac_address",
  "magnum-opus",
+ "md5",
  "nix 0.29.0",
  "num_cpus",
  "objc",

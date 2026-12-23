@@ -333,10 +333,10 @@ async fn start_hbbs_sync_async() {
             // `last_tick_end` stays: the next tick still sees the gap of the sleep.
             _ = crate::sense::power::going_to_sleep() => {
                 loop_beat();
-                if crate::sense::power::take_notice() {
+                if let Some(notice) = crate::sense::power::take_notice() {
                     st.trigger = Some("uyuyor");
                     sense_tick(&mut st, process_start).await;
-                    crate::sense::power::told();
+                    crate::sense::power::told(notice);
                 }
             }
             _ = interval.tick() => {

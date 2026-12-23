@@ -65,6 +65,23 @@ fn is_timestamp_matches(dir: &Path, ts: &mut u64) -> bool {
     false
 }
 
+// Sense Remote (Sürüm 22): every file of the package with its MD5, from the setup file's own
+// memory: the install and update scripts check the installed files against it
+// (`--sense-finish-copy`), so a file that was never written, or was taken away after the
+// extraction, is noticed. One `<md5> <path>` a line. Not written = nothing counts as complete.
+const PACKAGE_LIST: &str = "sense-package.lst";
+
+fn package_list(files: &[bin_reader::BinaryData]) -> String {
+    files
+        .iter()
+        .map(|file| {
+            let path = file.path.replace('\\', "/");
+            let md5 = String::from_utf8_lossy(file.md5_code);
+            format!("{md5} {}\n", path.trim_start_matches("./"))
+        })
+        .collect()
+}
+
 fn write_meta(dir: &Path, ts: u64, package_paths: &[String]) {
     let meta_file = dir.join(APP_METADATA_CONFIG);
     let mut content = format!("{}{}\n", META_LINE_PREFIX_TIMESTAMP, ts);
@@ -184,8 +201,14 @@ fn setup(
     }
     let mut metadata_paths = reader.package_paths.clone();
     metadata_paths.extend(remove_dropped_package_files(&dir, &reader.package_paths));
+    // First away: a list of an earlier package must not stay when the new one can not be written.
+    let list = dir.join(PACKAGE_LIST);
+    let _ = std::fs::remove_file(&list);
     for file in reader.files.iter() {
         file.write_to_file(&dir);
+    }
+    if let Err(err) = std::fs::write(&list, package_list(&reader.files)) {
+        eprintln!("package list not written: {err}");
     }
     write_meta(&dir, ts, &metadata_paths);
     #[cfg(windows)]
@@ -404,5 +427,28 @@ mod meta_tests {
         assert_eq!(resolve_within(base, "C:\\Windows\\System32\\x.dll"), None);
         assert_eq!(resolve_within(base, "."), None);
         assert_eq!(resolve_within(base, ""), None);
+    }
+}
+
+#[cfg(test)]
+mod package_list_tests {
+    use super::*;
+
+    #[test]
+    fn the_list_names_every_file_with_its_md5() {
+        let file = |path: &str, md5: &'static [u8]| bin_reader::BinaryData {
+            md5_code: md5,
+            raw: b"",
+            path: path.to_owned(),
+        };
+        let files = [
+            file(".\\SenseRemote.exe", b"0123456789abcdef0123456789abcdef"),
+            file("./data/a b.dll", b"fedcba9876543210fedcba9876543210"),
+        ];
+        assert_eq!(
+            package_list(&files),
+            "0123456789abcdef0123456789abcdef SenseRemote.exe\n\
+             fedcba9876543210fedcba9876543210 data/a b.dll\n"
+        );
     }
 }

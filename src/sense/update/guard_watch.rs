@@ -7,7 +7,8 @@
 //! `guard-watch.json` (beside the copy of the old version, only the guard writes it):
 //! - same boot: the time the "awake" clock moved since the last run;
 //! - after a restart (that clock starts again): at least `AFTER_BOOT_S` are left, at most
-//!   `BOOTS` times, so a computer that restarts again and again still rolls back;
+//!   `BOOTS` times; one restart more, or `RUNS` guard runs, and the time is over whatever the
+//!   clocks say, so a computer that restarts again and again still rolls back;
 //! - no clock, or the file can not be written: `None`, the guard uses the wall clock as before.
 
 use serde_derive::{Deserialize, Serialize};
@@ -18,6 +19,9 @@ pub const FILE: &str = "guard-watch.json";
 const AFTER_BOOT_S: i64 = 120;
 /// Restarts that get it.
 const BOOTS: u32 = 3;
+/// Guard runs (one a minute, one at every start) without a healthy version. Ends every loop the
+/// clock does not show: restarts always a little later after the start look like one long run.
+const RUNS: u32 = 20;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Watch {
@@ -29,6 +33,8 @@ pub struct Watch {
     pub awake: i64,
     #[serde(default)]
     pub boots: u32,
+    #[serde(default)]
+    pub runs: u32,
 }
 
 /// Pure: the next `Watch`.
@@ -38,7 +44,9 @@ pub fn advance(before: Option<&Watch>, started_at: i64, clock: i64) -> Watch {
         return Watch { started_at, clock, ..Default::default() };
     };
     let (mut awake, mut boots) = (before.awake, before.boots);
-    if clock >= before.clock {
+    let runs = before.runs.saturating_add(1);
+    // The same value: a restart too, two runs of one start are a minute apart.
+    if clock > before.clock {
         awake = awake.saturating_add(clock - before.clock);
     } else {
         boots = boots.saturating_add(1);
@@ -46,7 +54,10 @@ pub fn advance(before: Option<&Watch>, started_at: i64, clock: i64) -> Watch {
             awake = awake.min(super::guard::HEALTH_TIMEOUT_S - AFTER_BOOT_S);
         }
     }
-    Watch { started_at, clock, awake, boots }
+    if boots > BOOTS || runs >= RUNS {
+        awake = awake.max(super::guard::HEALTH_TIMEOUT_S + 1);
+    }
+    Watch { started_at, clock, awake, boots, runs }
 }
 
 /// Awake seconds since the installation `started_at`, counted up to `clock` and stored.
@@ -136,12 +147,23 @@ mod tests {
             clocks.extend([90, 100, 10]);
         }
         assert!(*runs(&clocks).last().unwrap() > HEALTH_TIMEOUT_S);
+        // One guard run after each start, always as long after it: the fourth restart ends it.
+        let same = runs(&[60; 6]);
+        assert!(same[3] <= HEALTH_TIMEOUT_S && same[4] > HEALTH_TIMEOUT_S, "{same:?}");
+        let earlier = runs(&[90, 80, 70, 60, 50]);
+        assert!(earlier[3] <= HEALTH_TIMEOUT_S && earlier[4] > HEALTH_TIMEOUT_S, "{earlier:?}");
+        // Always a little later: no restart to see, the number of runs ends it.
+        let later: Vec<i64> = (60..100).collect();
+        let later = runs(&later);
+        assert!(later[RUNS as usize - 1] <= HEALTH_TIMEOUT_S && later[RUNS as usize] > HEALTH_TIMEOUT_S);
+        // Once over it stays over.
+        assert!(later[RUNS as usize..].iter().all(|t| *t > HEALTH_TIMEOUT_S));
     }
 
     #[test]
     fn another_installation_starts_from_zero() {
-        let old = Watch { started_at: 1, clock: 10, awake: 900, boots: 9 };
-        assert_eq!(advance(Some(&old), 2, 50), Watch { started_at: 2, clock: 50, awake: 0, boots: 0 });
+        let old = Watch { started_at: 1, clock: 10, awake: 900, boots: 9, runs: 30 };
+        assert_eq!(advance(Some(&old), 2, 50), Watch { started_at: 2, clock: 50, awake: 0, ..Default::default() });
     }
 
     #[test]

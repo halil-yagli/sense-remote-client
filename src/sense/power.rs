@@ -10,7 +10,6 @@ use hbb_common::log;
 use serde_json::Value;
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering},
         Mutex, MutexGuard,
     },
     time::{Duration, Instant},
@@ -31,8 +30,6 @@ lazy_static::lazy_static! {
     static ref GOING: hbb_common::tokio::sync::Notify = Default::default();
 }
 static POWER: Mutex<Power> = Mutex::new(Power::new());
-/// The heartbeat for the current notice was sent.
-static TOLD: AtomicBool = AtomicBool::new(false);
 
 fn power() -> MutexGuard<'static, Power> {
     POWER.lock().unwrap_or_else(|e| e.into_inner())
@@ -46,6 +43,10 @@ struct Power {
     notice: Option<(Instant, i64)>,
     /// That notice waits for its heartbeat.
     pending: bool,
+    /// Its number, and the last one whose heartbeat ended: a slow heartbeat for an earlier
+    /// notice does not count for the next one.
+    number: u64,
+    told: u64,
     /// Awake only for background work (macOS); kept while a look gives no answer.
     dark: bool,
     /// Looks left to find out whether the computer is fully awake.
@@ -57,7 +58,7 @@ struct Power {
 
 impl Power {
     const fn new() -> Self {
-        Self { notice: None, pending: false, dark: false, looks: 0, looking: false, epoch: 0 }
+        Self { notice: None, pending: false, number: 0, told: 0, dark: false, looks: 0, looking: false, epoch: 0 }
     }
 
     fn holds(&self, now: Instant, wall_s: i64) -> bool {
@@ -67,16 +68,18 @@ impl Power {
         })
     }
 
-    fn will_sleep(&mut self, now: Instant, wall_s: i64) {
+    fn will_sleep(&mut self, now: Instant, wall_s: i64) -> u64 {
         self.notice = Some((now, wall_s));
         self.pending = true;
         self.looks = LOOKS;
         self.epoch += 1;
+        self.number += 1;
+        self.number
     }
 
-    /// Whether a notice still waits for its heartbeat. One the computer slept over does not.
-    fn take_notice(&mut self, now: Instant, wall_s: i64) -> bool {
-        std::mem::take(&mut self.pending) && self.holds(now, wall_s)
+    /// The notice that still waits for its heartbeat. One the computer slept over does not.
+    fn take_notice(&mut self, now: Instant, wall_s: i64) -> Option<u64> {
+        (std::mem::take(&mut self.pending) && self.holds(now, wall_s)).then_some(self.number)
     }
 
     /// The system says it is fully awake.
@@ -133,11 +136,10 @@ fn wall_s() -> i64 {
 /// notification thread; returning lets the computer sleep.
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn will_sleep(wait: Duration) {
-    TOLD.store(false, Ordering::SeqCst);
-    power().will_sleep(Instant::now(), wall_s());
+    let number = power().will_sleep(Instant::now(), wall_s());
     GOING.notify_one();
     let start = Instant::now();
-    while !TOLD.load(Ordering::SeqCst) && start.elapsed() < wait {
+    while power().told < number && start.elapsed() < wait {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -158,13 +160,13 @@ pub async fn going_to_sleep() {
     GOING.notified().await;
 }
 
-pub fn take_notice() -> bool {
+pub fn take_notice() -> Option<u64> {
     power().take_notice(Instant::now(), wall_s())
 }
 
-/// The heartbeat for the notice went out (or failed).
-pub fn told() {
-    TOLD.store(true, Ordering::SeqCst);
+/// The heartbeat for this notice went out (or failed).
+pub fn told(notice: u64) {
+    power().told = notice;
 }
 
 /// Adds `sense.asleep`, outside the signed report. Only for a panel that knows this version's
@@ -429,7 +431,7 @@ mod tests {
         assert!(p.asleep(now, wall));
         let (now, wall) = at(t, 5, 3600);
         assert!(!p.asleep(now, wall));
-        assert!(!p.take_notice(now, wall), "must not be handled after the wake");
+        assert_eq!(p.take_notice(now, wall), None, "must not be handled after the wake");
         // Also when the gap was lost in the hanging heartbeat the state is looked at.
         let look = p.start_look(now, wall).expect("a look after every sleep");
         assert!(!p.looked(look, Some(true)));
@@ -438,23 +440,28 @@ mod tests {
         let (now, wall) = at(t, 10, 3600);
         p.will_sleep(now, wall);
         p.powered_on();
-        assert!(!p.take_notice(now, wall) && !p.asleep(now, wall));
+        assert_eq!(p.take_notice(now, wall), None);
+        assert!(!p.asleep(now, wall));
     }
 
     #[test]
     fn a_notice_in_time_is_taken_once() {
         let (now, wall) = at(Instant::now(), 0, 0);
         let mut p = Power::new();
-        assert!(!p.take_notice(now, wall));
-        p.will_sleep(now, wall);
-        assert!(p.take_notice(now, wall));
-        assert!(!p.take_notice(now, wall));
+        assert_eq!(p.take_notice(now, wall), None);
+        let first = p.will_sleep(now, wall);
+        assert_eq!(p.take_notice(now, wall), Some(first));
+        assert_eq!(p.take_notice(now, wall), None);
         // It is about to sleep: no look yet.
         assert_eq!(p.start_look(now, wall), None);
         // Asleep again right after a dark wake: the gap of the first sleep does not cancel it.
-        p.will_sleep(now, wall);
+        let second = p.will_sleep(now, wall);
         p.slept(now, wall);
-        assert!(p.take_notice(now, wall) && p.asleep(now, wall));
+        // The first heartbeat ends only now: the second notice still waits for its own.
+        p.told = first;
+        assert!(p.told < second);
+        assert_eq!(p.take_notice(now, wall), Some(second));
+        assert!(p.asleep(now, wall));
         // A sleep that never came does not hold for ever.
         assert!(!p.asleep(now + Duration::from_secs(30), wall + 30));
         // A clock set back does not either.
@@ -535,7 +542,7 @@ mod tests {
         let start = Instant::now();
         will_sleep(Duration::from_millis(100));
         assert!(start.elapsed() < Duration::from_secs(5));
-        assert!(take_notice());
+        assert!(take_notice().is_some());
         powered_on();
     }
 }
