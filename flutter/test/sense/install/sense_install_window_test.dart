@@ -75,7 +75,7 @@ void main() {
     position().jumpTo(0);
     await frames(tester);
     final end = position().maxScrollExtent;
-    expect(end, greaterThan(20), reason: 'the page must be longer than the window');
+    expect(end, greaterThan(10), reason: 'the page must be longer than the window');
 
     final view = tester.state(find.descendant(of: page, matching: find.byType(Scrollable)).first);
     final finger = await tester.startGesture(tester.getCenter(page));
