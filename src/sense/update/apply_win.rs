@@ -267,21 +267,32 @@ pub enum SelfCheck {
     HalfCopied,
 }
 
+/// Pure: the running update of `my_version` (its `started_at`), 0 = none (a first installation).
+pub fn attempt_of(state: Option<&Persisted>, my_version: u32) -> i64 {
+    state
+        .filter(|s| {
+            my_version > 0 && s.state == StoredState::Installing && s.target == Some(my_version)
+        })
+        .and_then(|s| s.started_at)
+        .unwrap_or(0)
+}
+
 /// Pure: what `copy_check` leaves in the store: `Ok(started_at)` = write `CopiedFor`,
-/// `Err(state)` = write that state. `None` = no update of this version is running (a first
-/// installation).
+/// `Err(state)` = write that state. `None` = the `attempt` the script was written for is not
+/// the running one (or there is none).
 pub fn copy_outcome(
     state: Option<&Persisted>,
     my_version: u32,
+    attempt: i64,
     complete: bool,
 ) -> Option<Result<i64, Persisted>> {
-    let state = state.filter(|s| {
-        my_version > 0 && s.state == StoredState::Installing && s.target == Some(my_version)
-    })?;
-    if complete {
-        return state.started_at.map(Ok);
+    if attempt == 0 || attempt_of(state, my_version) != attempt {
+        return None;
     }
-    Some(Err(broken_copy_state(state)))
+    if complete {
+        return Some(Ok(attempt));
+    }
+    state.map(|state| Err(broken_copy_state(state)))
 }
 
 /// `unhealthy` + `install_failed`: every guard since version 3 rolls back at its next run.
@@ -409,14 +420,14 @@ fn now_s() -> i64 {
 
 #[cfg(windows)]
 pub use win::{
-    copy_finished, download_dir_path, guard_watch_file, install, prepare_download_dir, prepare_update_dir,
+    copy_attempt, copy_finished, download_dir_path, guard_watch_file, install, prepare_download_dir, prepare_update_dir,
     remove_guard, roll_back, self_check, upgrade_local,
 };
 
 /// Sense Remote (Sürüm 22, KG-1): the result of `copy_check` goes into the store.
 #[cfg(not(windows))]
-pub fn copy_finished(complete: bool) -> Result<(), String> {
-    let _ = complete;
+pub fn copy_finished(attempt: i64, complete: bool) -> Result<(), String> {
+    let _ = (attempt, complete);
     Ok(())
 }
 
@@ -773,9 +784,14 @@ mod win {
         Ok(path)
     }
 
-    pub fn copy_finished(complete: bool) -> Result<(), String> {
+    /// The update the script being written belongs to; 0 = none.
+    pub fn copy_attempt() -> i64 {
+        attempt_of(store::read().ok().flatten().as_ref(), current_version())
+    }
+
+    pub fn copy_finished(attempt: i64, complete: bool) -> Result<(), String> {
         let state = store::read()?;
-        match copy_outcome(state.as_ref(), current_version(), complete) {
+        match copy_outcome(state.as_ref(), current_version(), attempt, complete) {
             None => Ok(()),
             Some(Ok(started_at)) => crate::sense::update::store_win::store_copied_for(started_at),
             Some(Err(broken)) => store::write(&broken),
@@ -1229,18 +1245,26 @@ mod tests {
         // The state stays `installing`, so the guard rolls back when its time is over.
         assert_eq!(decide(&Ok(Some(state.clone())), started + HEALTH_TIMEOUT_S + 1), GuardAction::RollBack);
         // The script saw the failure: the guard rolls back at once, the reason stays.
-        let Some(Err(broken)) = copy_outcome(Some(&state), 4, false) else {
+        let Some(Err(broken)) = copy_outcome(Some(&state), 4, started, false) else {
             panic!("no state for a failed copy");
         };
         assert_eq!(decide(&Ok(Some(broken.clone())), started), GuardAction::RollBack);
         assert_eq!(check_self(Some(&broken), 4, &observed()), SelfCheck::NotMine);
         assert_eq!(rolled_back_state(&broken).last_error, Some(UpdateError::InstallFailed));
         // Complete: this installation's start time, and the self-check goes on.
-        assert_eq!(copy_outcome(Some(&state), 4, true), Some(Ok(started)));
+        assert_eq!(copy_outcome(Some(&state), 4, started, true), Some(Ok(started)));
         // A first installation, or an update of another version: nothing is written.
-        assert_eq!(copy_outcome(None, 4, true), None);
-        assert_eq!(copy_outcome(Some(&state), 5, false), None);
-        assert_eq!(copy_outcome(Some(&rolled_back_state(&state)), 4, false), None);
+        assert_eq!(copy_outcome(None, 4, 0, true), None);
+        assert_eq!(copy_outcome(Some(&state), 5, started, false), None);
+        assert_eq!(copy_outcome(Some(&rolled_back_state(&state)), 4, started, false), None);
+        // A late script of an earlier try of the same version says nothing about this one.
+        assert_eq!(attempt_of(Some(&state), 4), started);
+        assert_eq!(attempt_of(None, 4), 0);
+        for late in [0, started - 9_000] {
+            for complete in [true, false] {
+                assert_eq!(copy_outcome(Some(&state), 4, late, complete), None);
+            }
+        }
     }
 
     fn installing(target: u32) -> Persisted {

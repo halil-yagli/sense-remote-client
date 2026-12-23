@@ -1889,7 +1889,12 @@ copy /Y \"{tmp_path}\\{uninstall_shortcut_name}.lnk\" \"{path}\\\"
         copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
         // Sense Remote (Sürüm 22, KG-1): an incomplete copy ends here, before the role, the
         // version and the service.
-        finish_copy = crate::sense::update::copy_check::script_line(&src_exe, &path, ""),
+        finish_copy = crate::sense::update::copy_check::script_line(
+            &src_exe,
+            &path,
+            crate::sense::update::apply_win::copy_attempt(),
+            "",
+        ),
         import_config = get_import_config(&exe),
     );
     run_cmds(
@@ -3928,6 +3933,7 @@ taskkill /F /IM {app_name}.exe{filter}
         finish_copy = crate::sense::update::copy_check::script_line(
             &src_exe,
             &path,
+            crate::sense::update::apply_win::copy_attempt(),
             &restore_service_cmd,
         ),
         remove_meta_toml = remove_meta_toml_cmd(is_msi.unwrap_or(true), &path),

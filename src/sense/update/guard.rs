@@ -24,6 +24,8 @@ use hbb_common::log;
 pub const HEALTH_TIMEOUT_S: i64 = 300;
 /// How long (awake) a running update script holds the guard back.
 const SCRIPT_MAX_S: i64 = 900;
+/// The same on the wall clock, when the awake time is not known (a night's sleep fits in).
+const SCRIPT_MAX_WALL_S: i64 = 12 * 3600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuardAction {
@@ -66,10 +68,14 @@ pub fn decision_time(
     awake_s: Option<i64>,
     script_running: bool,
 ) -> i64 {
-    let (Some(started), Some(mut awake)) = (started_at, awake_s) else {
+    let Some(started) = started_at else {
         return now_s;
     };
-    if script_running && awake <= SCRIPT_MAX_S {
+    let (mut awake, script_max) = match awake_s {
+        Some(awake) => (awake, SCRIPT_MAX_S),
+        None => (now_s.saturating_sub(started), SCRIPT_MAX_WALL_S),
+    };
+    if script_running && awake <= script_max {
         awake = awake.min(HEALTH_TIMEOUT_S);
     }
     started.saturating_add(awake)
@@ -169,6 +175,10 @@ mod tests {
         // The awake time is not known: the wall clock, as before.
         assert_eq!(act(NOW + 301, None, false), RollBack);
         assert_eq!(act(NOW + 299, None, true), Nothing);
+        assert_eq!(act(NOW - 86_400, None, false), Nothing);
+        // The time file can not be written (full disk): the script is still left to finish.
+        assert_eq!(act(NOW + 301, None, true), Nothing);
+        assert_eq!(act(NOW + 12 * 3600 + 1, None, true), RollBack);
         // A broken new version never waits.
         let broken = Ok(Some(stored(StoredState::Unhealthy, Some(NOW), None)));
         assert_eq!(decide(&broken, decision_time(None, NOW, None, true)), RollBack);

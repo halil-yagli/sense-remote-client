@@ -6,10 +6,15 @@
 //! registered with its role and started. `/C` stays (without it the copy stops at the first
 //! file); right after it the script runs the package's own program with
 //! `--sense-finish-copy "<installation folder>"`:
-//! - every file of the package is compared with the installed one (size and content) and copied
-//!   again when it differs, a few times with a pause (a scanner or a closing process);
-//! - all equal: exit 0, and while an update is `installing` the store gets `CopiedFor` =
-//!   `StartedAt`. The self-check needs it: a power cut in the middle of the copy can leave a
+//! - every file of the package's list is checked in the installation folder and copied again when
+//!   it is missing or differs, a few times with a pause (a scanner or a closing process). The
+//!   list (`sense-package.lst`, MD5 and path) is written by the setup file from its own memory
+//!   when it unpacks (`libs/portable`), so a file that never reached the package folder, or was
+//!   taken away from it since, is missed too. MD5 finds damage here; the package itself was
+//!   verified (signature, SHA-256) before it was started;
+//! - all there: exit 0, and while the update the script belongs to is still `installing` the
+//!   store gets `CopiedFor` = its `StartedAt` (the script carries that time, so a late script of
+//!   an earlier try says nothing about a later one). The self-check needs it: a power cut in the middle of the copy can leave a
 //!   program that starts, and must not make it "healthy";
 //! - otherwise exit 1. An install stops there: no role, no version, no service, so the setup
 //!   opens the normal wizard again. An update marks the store `unhealthy`: the guard (of every
@@ -26,74 +31,54 @@ use std::{
 pub const SCRIPT_EXIT_CODE: u32 = 0x5253_0010;
 const TRIES: u32 = 10;
 const PAUSE: Duration = Duration::from_secs(1);
-/// Deepest folder of a package; deeper is not ours.
-const MAX_DEPTH: usize = 32;
 
 /// The script line: runs the check, `on_failure` (may be empty) and leaves the script.
-pub fn script_line(package_exe: &str, install: &str, on_failure: &str) -> String {
+/// `attempt` = `apply_win::copy_attempt()`.
+pub fn script_line(package_exe: &str, install: &str, attempt: i64, on_failure: &str) -> String {
     let before = if on_failure.is_empty() {
         String::new()
     } else {
         format!("{on_failure} & ")
     };
     format!(
-        "\"{package_exe}\" {} \"{install}\" || ({before}exit /b {SCRIPT_EXIT_CODE})",
+        "\"{package_exe}\" {} \"{install}\" {attempt} || ({before}exit /b {SCRIPT_EXIT_CODE})",
         super::ARG_FINISH_COPY
     )
 }
 
-/// Every file below `root`, relative. Unlike `leftover::list_files` a folder that can not be
-/// read is an error: nothing may be missing from this list.
-fn package_files(root: &Path) -> Result<Vec<PathBuf>, String> {
+/// Written by the packer (`PACKAGE_LIST` in `libs/portable/src/main.rs`).
+const PACKAGE_LIST: &str = "sense-package.lst";
+
+/// Pure: the list's files, `(path, md5)`. Anything odd is an error: nothing may be missing.
+fn parse_list(text: &str) -> Result<Vec<(PathBuf, String)>, String> {
     let mut out = Vec::new();
-    let mut stack = vec![(root.to_path_buf(), 0)];
-    while let Some((dir, depth)) = stack.pop() {
-        if depth > MAX_DEPTH {
-            return Err("package folder too deep".to_owned());
+    for line in text.lines() {
+        let (md5, path) = line.split_once(' ').ok_or("package list: bad line")?;
+        let plain = !path.is_empty()
+            && !path.contains([':', '\\'])
+            && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..");
+        if md5.len() != 32 || !md5.bytes().all(|b| b.is_ascii_hexdigit()) || !plain {
+            return Err("package list: bad line".to_owned());
         }
-        for entry in fs::read_dir(&dir).map_err(|err| format!("package folder: {err}"))? {
-            let entry = entry.map_err(|err| format!("package folder: {err}"))?;
-            let kind = entry.file_type().map_err(|err| format!("package file: {err}"))?;
-            if kind.is_dir() {
-                stack.push((entry.path(), depth + 1));
-            } else if kind.is_file() {
-                if let Ok(relative) = entry.path().strip_prefix(root) {
-                    out.push(relative.to_path_buf());
-                }
-            }
-        }
+        out.push((path.split('/').collect(), md5.to_ascii_lowercase()));
     }
     if out.is_empty() {
-        return Err("package is empty".to_owned());
+        return Err("package list is empty".to_owned());
     }
-    out.sort();
     Ok(out)
 }
 
-fn fill(file: &mut fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
-    let mut len = 0;
-    while len < buf.len() {
-        match file.read(&mut buf[len..])? {
-            0 => break,
-            n => len += n,
-        }
-    }
-    Ok(len)
-}
-
-fn same_file(a: &Path, b: &Path) -> std::io::Result<bool> {
-    let (mut a, mut b) = (fs::File::open(a)?, fs::File::open(b)?);
-    if a.metadata()?.len() != b.metadata()?.len() {
-        return Ok(false);
-    }
-    let (mut x, mut y) = (vec![0u8; 256 * 1024], vec![0u8; 256 * 1024]);
+fn has_md5(file: &Path, md5: &str) -> bool {
+    let Ok(mut file) = fs::File::open(file) else {
+        return false;
+    };
+    let mut context = md5::Context::new();
+    let mut buf = vec![0u8; 256 * 1024];
     loop {
-        let (n, m) = (fill(&mut a, &mut x)?, fill(&mut b, &mut y)?);
-        if x[..n] != y[..m] {
-            return Ok(false);
-        }
-        if n == 0 {
-            return Ok(true);
+        match file.read(&mut buf) {
+            Ok(0) => return format!("{:x}", context.compute()) == md5,
+            Ok(n) => context.consume(&buf[..n]),
+            Err(_) => return false,
         }
     }
 }
@@ -123,16 +108,18 @@ pub fn finish(
     tries: u32,
     pause: Duration,
 ) -> Result<usize, String> {
-    let mut wrong: Vec<(PathBuf, PathBuf)> = package_files(package)?
+    let list = fs::read_to_string(package.join(PACKAGE_LIST))
+        .map_err(|err| format!("package list: {err}"))?;
+    // (in the package, installed, md5)
+    let mut wrong: Vec<(PathBuf, PathBuf, String)> = parse_list(&list)?
         .into_iter()
-        .map(|name| {
+        .map(|(name, md5)| {
             let is_program = name.to_str().is_some_and(|n| n.eq_ignore_ascii_case(renamed.0));
             let target = if is_program { install.join(renamed.1) } else { install.join(&name) };
-            (package.join(&name), target)
+            (package.join(&name), target, md5)
         })
         .collect();
-    let equal = |pair: &(PathBuf, PathBuf)| same_file(&pair.0, &pair.1).unwrap_or(false);
-    wrong.retain(|pair| !equal(pair));
+    wrong.retain(|(_, to, md5)| !has_md5(to, md5));
     let repaired = wrong.len();
     let mut last = String::new();
     for round in 0..tries {
@@ -142,11 +129,11 @@ pub fn finish(
         if round > 0 {
             std::thread::sleep(pause);
         }
-        wrong.retain(|pair| {
-            if let Err(err) = copy_again(&pair.0, &pair.1) {
+        wrong.retain(|(from, to, md5)| {
+            if let Err(err) = copy_again(from, to) {
                 last = err.to_string();
             }
-            !equal(pair)
+            !has_md5(to, md5)
         });
     }
     if wrong.is_empty() {
@@ -155,29 +142,39 @@ pub fn finish(
     let names: Vec<_> = wrong
         .iter()
         .take(5)
-        .filter_map(|(_, to)| to.strip_prefix(install).ok())
+        .filter_map(|(_, to, _)| to.strip_prefix(install).ok())
         .collect();
     Err(format!("{} file(s) not copied, {names:?}: {last}", wrong.len()))
 }
 
-/// `--sense-finish-copy "<installation folder>"`.
+/// The setup was started from the installed program itself (an installation without a role):
+/// nothing is copied, so there is nothing to finish.
+fn same_folder(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+/// `--sense-finish-copy "<installation folder>" <attempt>`.
 pub fn run(args: &[String]) -> i32 {
-    let [install] = args else {
+    let [install, attempt] = args else {
         return 1;
     };
+    let attempt = attempt.parse().unwrap_or(0);
     let result = std::env::current_exe()
         .map_err(|err| err.to_string())
         .and_then(|exe| {
             let package = exe.parent().ok_or("no package folder")?;
             let name = exe.file_name().and_then(|n| n.to_str()).ok_or("no program name")?;
             let install = Path::new(install);
-            if !super::apply_win::is_safe_path(install) || install == package {
+            if !super::apply_win::is_safe_path(install) {
                 return Err("bad installation folder".to_owned());
+            }
+            if same_folder(package, install) {
+                return Ok(0);
             }
             finish(package, install, (name, super::apply_win::INSTALLED_EXE), TRIES, PAUSE)
         });
     let result = result.and_then(|repaired| {
-        super::apply_win::copy_finished(true)?;
+        super::apply_win::copy_finished(attempt, true)?;
         Ok(repaired)
     });
     match result {
@@ -187,7 +184,7 @@ pub fn run(args: &[String]) -> i32 {
         }
         Err(err) => {
             hbb_common::log::error!("[sense-update] kopya eksik: {err}");
-            if let Err(err) = super::apply_win::copy_finished(false) {
+            if let Err(err) = super::apply_win::copy_finished(attempt, false) {
                 hbb_common::log::error!("Sense Remote: update state not written: {err}");
             }
             1
@@ -211,6 +208,11 @@ mod tests {
                 fs::write(path, text).unwrap();
             }
             fs::create_dir_all(base.join("install")).unwrap();
+            let list: String = [("rustdesk.exe", "program"), ("lib.dll", "library"), ("data/a/x.bin", "asset")]
+                .iter()
+                .map(|(file, text)| format!("{:x} {file}\n", md5::compute(text)))
+                .collect();
+            fs::write(base.join("package").join(PACKAGE_LIST), list).unwrap();
             Self(base)
         }
         fn finish(&self) -> Result<usize, String> {
@@ -271,23 +273,67 @@ mod tests {
         assert!(dirs.installed("SenseRemote.exe").is_file());
     }
 
+    // The list says what belongs to the package, not what is left of it.
     #[test]
-    fn an_unreadable_or_empty_package_is_never_complete() {
-        let dirs = Dirs::new("empty");
-        fs::remove_dir_all(dirs.0.join("package")).unwrap();
+    fn a_file_missing_from_the_package_is_missed() {
+        let dirs = Dirs::new("quarantine");
+        let lost = dirs.0.join("package/lib.dll");
+        fs::remove_file(&lost).unwrap();
+        let err = dirs.finish().unwrap_err();
+        assert!(err.starts_with("1 file(s) not copied") && err.contains("lib.dll"), "{err}");
+        // Damaged while unpacking (a full disk): the same, though both copies are equal.
+        for file in [lost.clone(), dirs.installed("lib.dll")] {
+            fs::write(file, "libr").unwrap();
+        }
         assert!(dirs.finish().is_err());
-        fs::create_dir_all(dirs.0.join("package")).unwrap();
+        // Copied before it was taken away: complete.
+        fs::remove_file(&lost).unwrap();
+        fs::write(dirs.installed("lib.dll"), "library").unwrap();
+        assert_eq!(dirs.finish(), Ok(0));
+    }
+
+    #[test]
+    fn without_a_whole_list_nothing_is_complete() {
+        let dirs = Dirs::new("list");
+        let list = dirs.0.join("package").join(PACKAGE_LIST);
+        let good = fs::read_to_string(&list).unwrap();
+        let md5 = "0".repeat(32);
+        for bad in [
+            String::new(),
+            good[..good.len() - 4].to_owned() + "\nabc",
+            format!("{md5} ../x"),
+            format!("{md5} C:/x"),
+            format!("{md5} /x"),
+            format!("{md5} a\\..\\x"),
+            format!("{md5} "),
+        ] {
+            fs::write(&list, &bad).unwrap();
+            assert!(dirs.finish().is_err(), "{bad}");
+        }
+        fs::remove_file(&list).unwrap();
         assert!(dirs.finish().is_err());
+        fs::write(&list, good).unwrap();
+        assert_eq!(dirs.finish(), Ok(3));
+    }
+
+    // "Kur" from the installed program: before Sürüm 22 it went on, it still does.
+    #[test]
+    fn an_installation_onto_itself_has_nothing_to_finish() {
+        let dirs = Dirs::new("itself");
+        let package = dirs.0.join("package");
+        assert!(same_folder(&package, &dirs.0.join("install/../package")));
+        assert!(!same_folder(&package, &dirs.0.join("install")));
+        assert!(!same_folder(&package, &dirs.0.join("missing")));
     }
 
     #[test]
     fn the_script_stops_on_every_failure_code() {
         // `||` also takes a negative code (a crash), `if errorlevel 1` does not.
         assert_eq!(
-            script_line("C:\\p\\x.exe", "C:\\Program Files (x86)\\S", ""),
-            "\"C:\\p\\x.exe\" --sense-finish-copy \"C:\\Program Files (x86)\\S\" || (exit /b 1381171216)"
+            script_line("C:\\p\\x.exe", "C:\\Program Files (x86)\\S", 17, ""),
+            "\"C:\\p\\x.exe\" --sense-finish-copy \"C:\\Program Files (x86)\\S\" 17 || (exit /b 1381171216)"
         );
-        assert!(script_line("a", "b", "sc start S").ends_with("|| (sc start S & exit /b 1381171216)"));
+        assert!(script_line("a", "b", 0, "sc start S").ends_with("|| (sc start S & exit /b 1381171216)"));
     }
 
     // The line in a real script: what follows it runs only after a good copy.
@@ -301,7 +347,7 @@ mod tests {
             let marker = dirs.0.join("next");
             let _ = fs::remove_file(&marker);
             // `call`: the stand-in is a script, the real one a program.
-            let line = script_line(&fake.to_string_lossy(), &dirs.0.to_string_lossy(), "");
+            let line = script_line(&fake.to_string_lossy(), &dirs.0.to_string_lossy(), 0, "");
             let script = dirs.0.join("run.cmd");
             fs::write(
                 &script,
