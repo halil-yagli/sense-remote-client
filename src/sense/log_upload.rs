@@ -1387,6 +1387,59 @@ pub fn run_changed(previous: &str, current: &str) -> bool {
     !previous.trim().is_empty() && previous.trim() != current
 }
 
+/// Sense Remote (Sürüm 22, D5): whether this run is the first of a computer or of a version (pure):
+/// the panel then gets one short record, so a good installation or update leaves a trace too.
+fn health_reason(previous: &str, current: &str) -> Option<&'static str> {
+    fn version(stamp: &str) -> &str {
+        stamp.trim().split('|').next().unwrap_or("")
+    }
+    if previous.trim().is_empty() {
+        Some("ilk_kayit")
+    } else {
+        (version(previous) != version(current)).then_some("surum_degisti")
+    }
+}
+
+/// The events of the last quarter of an hour (the update, the start) and no older log lines. Sent
+/// as a chunk (`periodic`), the only fitting reason today's panel takes; tried once, a network
+/// that is away waits in `retry` as every record does.
+fn send_health_note(why: &str) {
+    let now = now_s();
+    if NEW_REASONS_REFUSED.load(Ordering::Relaxed)
+        || !take_slot(OPTION_PERIODIC, PERIODIC_PER_HOUR, now)
+    {
+        return;
+    }
+    super::diag::event_in(
+        None,
+        "sys",
+        "saglik",
+        json!({ "neden": why, "surum": super::update::current_version() }),
+    );
+    // The event writer runs on its own thread.
+    std::thread::sleep(Duration::from_secs(1));
+    let now_ms = super::diag::now_ms();
+    send_first(retry::Pending {
+        reason: Reason::Periodic,
+        meta: Meta {
+            session_id: Some(format!("s{now}")),
+            started: Some(now),
+            ended: Some(now),
+            app_version: Some(super::update::current_version()),
+            platform: Some(platform_name().to_owned()),
+            role: own_role(),
+            ..Meta::default()
+        },
+        since: Some(snapshot_offsets(SystemTime::now())),
+        until: None,
+        from_ms: now_ms - CRASH_BEFORE_MS,
+        to_ms: now_ms + 1000,
+        at_s: now,
+        tries: 0,
+        next_s: 0,
+    });
+}
+
 /// `ver|role` of this run.
 fn run_stamp() -> String {
     format!("{}|{}", super::update::current_version(), own_role().unwrap_or_default())
@@ -1551,12 +1604,12 @@ fn crash_check_once() {
         .spawn(|| {
             let dir = super::diag::writer::events_dir();
             // Sense Remote (O11): the previous run ended with an update or a role change.
-            let stopped_on_purpose = {
+            let (health_note, stopped_on_purpose) = {
                 let _lock = OPTIONS.lock().unwrap_or_else(|e| e.into_inner());
                 let previous = config::LocalConfig::get_option(OPTION_RUN);
                 let current = run_stamp();
                 config::LocalConfig::set_option(OPTION_RUN.to_owned(), current.clone());
-                run_changed(&previous, &current)
+                (health_reason(&previous, &current), run_changed(&previous, &current))
             };
             for open in super::diag::crash::take_open(&dir) {
                 // S21: an ended record the panel never got.
@@ -1612,6 +1665,9 @@ fn crash_check_once() {
                 send_left_open(Reason::Crash, meta, offsets, open.cut_ms);
             }
             scan_panics();
+            if let Some(why) = health_note {
+                send_health_note(why);
+            }
         });
     if let Err(err) = spawned {
         log::warn!("Sense Remote: crash check not started: {err}");
@@ -2632,6 +2688,16 @@ connected peer 123456789
         assert!(!run_changed("11|incoming", "11|incoming"), "same run stamp: a real crash");
         assert!(run_changed("10|incoming", "11|incoming"), "update");
         assert!(run_changed("11|incoming", "11|both"), "role change");
+    }
+
+    // Sense Remote (Sürüm 22, D5): one short record after the installation and after an update.
+    #[test]
+    fn a_first_run_and_a_new_version_leave_one_record() {
+        assert_eq!(health_reason("", "22|incoming"), Some("ilk_kayit"));
+        assert_eq!(health_reason("21|incoming", "22|incoming"), Some("surum_degisti"));
+        assert_eq!(health_reason("22|incoming", "22|incoming"), None, "a plain restart");
+        assert_eq!(health_reason("22|incoming", "22|both"), None, "a role change");
+        assert!(super::super::diag::line::is_kind("saglik"));
     }
 
     // Sense Remote (O14): failed rounds in a row do not use up the hour.

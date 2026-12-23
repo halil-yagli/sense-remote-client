@@ -569,6 +569,42 @@ fn failed_attempt_is_visible_with_its_retry_time() {
 
 // Sense Remote (#134, K-U6): after a restart the stored three attempts do not lock the user
 // out: the press is taken whatever the attempt period says.
+// Sürüm 22: the clock was a year ahead when the download failed, then it was put right.
+#[test]
+fn a_clock_set_back_does_not_hold_an_update_for_ever() {
+    let year = 365 * 86_400;
+    let ahead = Ctx { now_s: NOW + year, ..ctx() };
+    let mut state = available(4);
+    state.source = Some(UpdateSource::Panel);
+    state.attempts = 1;
+    state.first_attempt_s = Some(ahead.now_s);
+    state.not_before_s = Some(ahead.now_s + 1800);
+    // While the clock is ahead it waits its half hour, and says so.
+    assert_eq!(state.status(ahead.now_s, None).retry_at, Some(ahead.now_s + 1800));
+    // Put right: no far away time for the panel, and the download starts.
+    assert_eq!(state.status(NOW, None).retry_at, None);
+    let (next_state, actions) = next(state.clone(), Event::Tick, &ctx());
+    assert_eq!(next_state.phase, UpdateState::Downloading);
+    assert!(actions.contains(&Action::Download));
+    assert_eq!((next_state.attempts, next_state.first_attempt_s), (2, Some(NOW)));
+    // A real wait is kept, up to the longest one.
+    for wait in [1, RETRY_AFTER_S[2]] {
+        state.not_before_s = Some(NOW + wait);
+        assert_eq!(next(state.clone(), Event::Tick, &ctx()).0.phase, UpdateState::Available);
+        assert_eq!(state.status(NOW, None).retry_at, Some(NOW + wait));
+    }
+}
+
+#[test]
+fn idle_time_runs_on_after_the_clock_was_set_back() {
+    let mut since = None;
+    assert_eq!(idle_time(&mut since, NOW), 0);
+    since = Some(NOW);
+    assert_eq!(idle_time(&mut since, NOW + 60), 60);
+    assert_eq!(idle_time(&mut since, NOW - 86_400), 0);
+    assert_eq!(idle_time(&mut since, NOW - 86_400 + 120), 120);
+}
+
 #[test]
 fn restart_with_attempts_used_up_still_takes_the_press() {
     let stored = Ok(Some(Persisted {

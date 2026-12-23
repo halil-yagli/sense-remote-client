@@ -52,6 +52,8 @@ pub const ERR_SEQ_BACK: &str = "seq-not-increasing";
 /// Temp file the new content is written to before the rename. One name is enough: there is
 /// one writer at a time (lock), and a leftover of a crashed writer is removed first.
 const TEMP_FILE: &str = ".state.json.tmp";
+/// Name part of a record `install` moved aside.
+const BROKEN_SUFFIX: &str = "bozuk";
 const DIR_MODE: u32 = 0o755;
 const FILE_MODE: u32 = 0o644;
 /// Group or others may not write: they could change the role or roll the seq back.
@@ -130,6 +132,45 @@ pub fn update_in(
     f(&mut state);
     check_seq(stored.envelope_seq, state.envelope_seq)?;
     write_atomic(dir, &encode(&state)?, require_root)
+}
+
+/// Sense Remote (Sürüm 22, KG-4): the setup wizard's write (administrator password, signed-in
+/// employee). As `update`, but a record that can not be read or trusted is first moved aside
+/// (`state.json.bozuk`, or the whole directory when that is the untrusted part), so a new
+/// installation repairs the computer. The envelope counter then starts at 0, as after an
+/// uninstall; the content of the old record is never used. Everything else keeps `update`,
+/// which refuses.
+pub fn install(f: impl FnOnce(&mut MacState)) -> Result<(), String> {
+    install_in(Path::new(STATE_DIR), true, f)
+}
+
+pub fn install_in(
+    dir: &Path,
+    require_root: bool,
+    f: impl FnOnce(&mut MacState),
+) -> Result<(), String> {
+    if require_root && !is_root() {
+        return Err(ERR_NOT_ROOT.to_owned());
+    }
+    if let Err(err) = ensure_dir(dir, require_root) {
+        if fs::symlink_metadata(dir).is_err() {
+            return Err(err); // not there and can not be made
+        }
+        log::warn!("Sense Remote: state directory not usable ({err}), moved aside");
+        let now = hbb_common::get_time();
+        fs::rename(dir, dir.with_extension(format!("{BROKEN_SUFFIX}-{now}")))
+            .map_err(|err| format!("move-dir: {err}"))?;
+        ensure_dir(dir, require_root)?;
+    }
+    {
+        let _lock = lock_dir(dir)?;
+        if let Err(err) = read_in(dir, require_root) {
+            log::warn!("Sense Remote: state file not usable ({err}), moved aside");
+            fs::rename(dir.join(STATE_FILE), dir.join(format!("{STATE_FILE}.{BROKEN_SUFFIX}")))
+                .map_err(|err| format!("move-file: {err}"))?;
+        }
+    }
+    update_in(dir, require_root, f)
 }
 
 /// The counter stays or moves forward; a lower value is refused.
@@ -462,6 +503,52 @@ mod tests {
         fs::create_dir(&sandbox.state).unwrap();
         chmod(&sandbox.state, DIR_MODE);
         assert_eq!(sandbox.read(), Ok(None));
+    }
+
+    // Sense Remote (Sürüm 22, KG-4): the wizard repairs what every other writer refuses.
+    #[test]
+    fn only_an_installation_replaces_an_unreadable_record() {
+        for broken in ["", "{\"v\":1,\"role\":\"bo", r#"{"v":9,"role":"both"}"#] {
+            let sandbox = Sandbox::with_file(broken);
+            assert!(sandbox.update(|s| s.role = Some(SenseRole::Host)).is_err());
+            assert_eq!(fs::read_to_string(sandbox.file()).unwrap(), broken);
+            install_in(&sandbox.state, false, |s| s.role = Some(SenseRole::Host)).unwrap();
+            let state = sandbox.read().unwrap().unwrap();
+            assert_eq!((state.role, state.envelope_seq), (Some(SenseRole::Host), 0));
+            // The old record is kept beside it; stopping right after that move (no state file
+            // yet) reads as "not installed", so the wizard opens again.
+            let aside = sandbox.state.join("state.json.bozuk");
+            assert_eq!(fs::read_to_string(aside).unwrap(), broken);
+            fs::remove_file(sandbox.file()).unwrap();
+            assert_eq!(sandbox.read(), Ok(None));
+        }
+        // A record others may write is not trusted either, whatever it says.
+        let sandbox = Sandbox::with_file(VALID);
+        chmod(&sandbox.file(), 0o666);
+        install_in(&sandbox.state, false, |s| s.role = Some(SenseRole::Host)).unwrap();
+        assert_eq!(sandbox.read().unwrap().unwrap().envelope_seq, 0);
+        assert_eq!(mode_of(&sandbox.file()), FILE_MODE);
+    }
+
+    #[test]
+    fn an_untrusted_state_directory_is_moved_aside_as_a_whole() {
+        let sandbox = Sandbox::with_file(VALID);
+        chmod(&sandbox.state, 0o777);
+        assert!(sandbox.update(|_| {}).is_err());
+        install_in(&sandbox.state, false, |s| s.role = Some(SenseRole::Host)).unwrap();
+        assert_eq!(sandbox.read().unwrap().unwrap().envelope_seq, 0);
+        assert_eq!(mode_of(&sandbox.state), DIR_MODE);
+        let moved = fs::read_dir(&sandbox.base).unwrap().count();
+        assert_eq!(moved, 2);
+    }
+
+    #[test]
+    fn an_installation_over_a_good_record_keeps_the_counter() {
+        let sandbox = Sandbox::with_file(VALID);
+        install_in(&sandbox.state, false, |s| s.role = Some(SenseRole::Host)).unwrap();
+        let state = sandbox.read().unwrap().unwrap();
+        assert_eq!((state.role, state.envelope_seq), (Some(SenseRole::Host), 42));
+        assert!(!sandbox.names().iter().any(|n| n.contains("bozuk")));
     }
 
     #[test]

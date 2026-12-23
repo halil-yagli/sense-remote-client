@@ -5852,7 +5852,12 @@ pub mod peer_online {
         let mut socket = match create_online_stream().await {
             Ok(s) => s,
             Err(e) => {
-                log::debug!("Failed to create peers online stream, {e}");
+                // Sense Remote (Sürüm 22, D2): asked every few seconds, also while there is no network.
+                hbb_common::throttled_log!(
+                    std::time::Duration::from_secs(60),
+                    debug,
+                    "Failed to create peers online stream, {e}"
+                );
                 return Ok((vec![], ids.clone()));
             }
         };

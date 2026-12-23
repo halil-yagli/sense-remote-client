@@ -53,8 +53,16 @@ pub fn is_daemon() -> bool {
     })
 }
 
-/// Where this process writes its events.
-fn own_dir() -> PathBuf {
+/// Sense Remote (Sürüm 22): every user of the computer can read this process's events.
+pub fn readable_by_all() -> bool {
+    #[cfg(target_os = "macos")]
+    return is_daemon();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+/// Where this process writes its events and its panic flag.
+pub fn own_dir() -> PathBuf {
     #[cfg(target_os = "macos")]
     if is_daemon() {
         return daemon_events_dir();
@@ -126,6 +134,14 @@ fn run(rx: Receiver<String>, dir: &Path, process: &str) {
     }
 }
 
+/// The root daemon's directory and file: written by root, read by everybody.
+#[cfg(target_os = "macos")]
+pub fn open_to_readers(dir: &Path, file: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o755));
+    let _ = fs::set_permissions(file, fs::Permissions::from_mode(0o644));
+}
+
 fn open(dir: &Path, process: &str) -> Option<(fs::File, u64)> {
     fs::create_dir_all(dir).ok()?;
     let path = file_path(dir, process);
@@ -133,9 +149,7 @@ fn open(dir: &Path, process: &str) -> Option<(fs::File, u64)> {
     // Read by the user's processes whatever umask launchd gave.
     #[cfg(target_os = "macos")]
     if is_daemon() {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o755));
-        let _ = handle.set_permissions(fs::Permissions::from_mode(0o644));
+        open_to_readers(dir, &path);
     }
     let size = handle.metadata().map(|m| m.len()).unwrap_or(0);
     Some((handle, size))
@@ -164,7 +178,12 @@ pub fn append_now(dir: &Path, process: &str, line: &str) -> bool {
     };
     let mut bytes = line.as_bytes().to_vec();
     bytes.push(b'\n');
-    handle.write_all(&bytes).is_ok()
+    let written = handle.write_all(&bytes).is_ok();
+    #[cfg(target_os = "macos")]
+    if is_daemon() && dir == daemon_events_dir() {
+        open_to_readers(dir, &file_path(dir, process));
+    }
+    written
 }
 
 /// [`append_now`] in this process's event directory.
@@ -181,6 +200,22 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    // Sürüm 22: the `--server` (another user) reads the root daemon's events and panic flag.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_daemons_files_can_be_read_by_the_server() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("readers");
+        let file = dir.join("service.panic");
+        fs::write(&file, "{}").unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        open_to_readers(&dir, &file);
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(&dir), mode(&file)), (0o755, 0o644));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

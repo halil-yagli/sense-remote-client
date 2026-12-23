@@ -46,7 +46,14 @@ pub fn write_panic_flag(dir: &Path, t: i64, process: &str, session: Option<&str>
     };
     if let Ok(text) = serde_json::to_string(&flag) {
         let _ = fs::create_dir_all(dir);
-        let _ = fs::write(flag_path(dir, process), text);
+        let path = flag_path(dir, process);
+        let _ = fs::write(&path, text);
+        // Sense Remote (Sürüm 22): the root daemon's flag is read by the `--server`, whatever
+        // umask launchd gave.
+        #[cfg(target_os = "macos")]
+        if super::writer::readable_by_all() {
+            super::writer::open_to_readers(dir, &path);
+        }
     }
 }
 

@@ -1346,6 +1346,41 @@ fn verify_update_app_identity(installed: &Path, candidate: &Path) -> ResultType<
     Ok(())
 }
 
+/// Sense Remote (Sürüm 22): part of the root update script: which sessions must have their agent
+/// (`--server`) running after the update. The idle check counts a session without one as idle
+/// (`update/idle_ipc.rs`), but upstream's script then refused at its first step, so such a Mac
+/// (an agent that keeps failing, a session just opened) could never be updated, and each try ended
+/// as `health_timeout`. The agents get some seconds; after that only the sessions that have one
+/// before the update must have one after it. The daemon is always required.
+/// Uses `agent_pid_for_uid` and `agent_process_matches` of the script.
+fn sense_agent_choice(app_name: &str, uid_list: &str) -> String {
+    format!(
+        r#"required_uids="{uid_list}"
+agent_required() {{
+    case " $required_uids " in
+        *" $1 "*) return 0 ;;
+    esac
+    return 1
+}}
+running_agent_uids() {{
+    for checked_uid in {uid_list}; do
+        checked_pid=$(agent_pid_for_uid "$checked_uid" || true)
+        if [ -n "$checked_pid" ] && [ -S "/tmp/{app_name}-$checked_uid/ipc" ] && \
+           agent_process_matches "$checked_uid" "$checked_pid"; then
+            printf '%s ' "$checked_uid"
+        fi
+    done
+}}
+choose_required_agents() {{
+    for _ in $(/usr/bin/seq 1 "$1"); do
+        capture_agent_snapshot && return 0
+        sleep 1
+    done
+    required_uids=$(running_agent_uids)
+}}"#
+    )
+}
+
 /// Performs a silent update from a DMG file without any osascript dialog.
 /// Must be called from a process running as root (e.g. the service binary).
 pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> ResultType<()> {
@@ -1521,7 +1556,7 @@ bootstrap_agent() {{
 }}
 bootstrap_agents() {{
     for agent_uid in {uid_list}; do
-        bootstrap_agent "$agent_uid" || return 1
+        bootstrap_agent "$agent_uid" || ! agent_required "$agent_uid" || return 1
     done
 }}
 loginwindow_asid() {{
@@ -1695,9 +1730,10 @@ stop_agents() {{
     done
     return 1
 }}
+{agent_choice}
 capture_agent_snapshot() {{
     agent_pids=""
-    for agent_uid in {uid_list}; do
+    for agent_uid in $required_uids; do
         agent_pid=$(agent_pid_for_uid "$agent_uid" || true)
         [ -n "$agent_pid" ] || return 1
         [ -S "/tmp/{app_name}-$agent_uid/ipc" ] || return 1
@@ -1862,6 +1898,7 @@ for agent_uid in {uid_list}; do
         fi
     done
 done
+choose_required_agents 30
 if ! capture_agent_snapshot; then
     echo "[root-update] old LaunchAgent readiness check failed before shutdown" >> {tmp_dir}/rustdesk_root_update.log
     exit 1
@@ -1993,6 +2030,7 @@ rm -rf {tmp_dir}
         app_bundle = app_bundle,
         src_app = src_app,
         uid_list = uid_list,
+        agent_choice = sense_agent_choice(&app_name, &uid_list),
         daemon_plist = daemon_plist,
         agent_plist = agent_plist,
         tmp_dir = tmp_dir,
@@ -2322,6 +2360,54 @@ mod network_error_tests {
 #[cfg(test)]
 mod update_tests {
     use super::*;
+
+    /// Runs `sense_agent_choice` with stand-ins for the script's own functions: agents run for
+    /// `running`; `late` = the agent of 502 appears after the first look.
+    fn required_after_choice(name: &str, running: &str, late: bool) -> String {
+        let app = format!("SenseChoice{name}{}", std::process::id());
+        let mut sockets = Vec::new();
+        for uid in ["501", "502"] {
+            let dir = format!("/tmp/{app}-{uid}");
+            std::fs::create_dir_all(&dir).unwrap();
+            let socket = format!("{dir}/ipc");
+            let _ = std::fs::remove_file(&socket);
+            sockets.push(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+        }
+        let script = format!(
+            r#"looks=0
+running="{running}"
+agent_process_matches() {{ return 0; }}
+agent_pid_for_uid() {{ case " $running " in *" $1 "*) echo 1 ;; *) return 1 ;; esac; }}
+capture_agent_snapshot() {{
+    looks=$((looks + 1))
+    [ "$looks" -gt 1 ] && [ {late} = true ] && running="501 502"
+    for uid in $required_uids; do agent_pid_for_uid "$uid" >/dev/null || return 1; done
+}}
+{}
+choose_required_agents 2
+for uid in 501 502; do agent_required "$uid" && printf '%s ' "$uid"; done
+capture_agent_snapshot && echo ready
+"#,
+            sense_agent_choice(&app, "501 502")
+        );
+        let output = Command::new("/bin/bash").args(["-c", &script]).output().unwrap();
+        for uid in ["501", "502"] {
+            let _ = std::fs::remove_dir_all(format!("/tmp/{app}-{uid}"));
+        }
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
+    #[test]
+    fn a_session_without_an_agent_does_not_stop_the_update() {
+        // Both run: both must run afterwards.
+        assert_eq!(required_after_choice("a", "501 502", false), "501 502 ready");
+        // A session just opened: waited for.
+        assert_eq!(required_after_choice("b", "501", true), "501 502 ready");
+        // One never has an agent: only the other one is required.
+        assert_eq!(required_after_choice("c", "501", false), "501 ready");
+        // None: the daemon alone decides.
+        assert_eq!(required_after_choice("d", "", false), "ready");
+    }
 
     #[test]
     fn update_tree_rejects_framework_root_symlink() {

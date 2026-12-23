@@ -152,7 +152,11 @@ fn ui_visible() -> bool {
 fn request(url: String, header: String) -> hbb_common::ResultType<String> {
     match crate::http_request_sync(url.clone(), "GET".to_owned(), None, header.clone()) {
         Err(err) if retry_at_once(&err.to_string()) => {
-            log::debug!("Sense Remote: grants request failed ({err}), trying again at once");
+            hbb_common::throttled_log!(
+                std::time::Duration::from_secs(60),
+                debug,
+                "Sense Remote: grants request failed ({err}), trying again at once"
+            );
             crate::http_request_sync(url, "GET".to_owned(), None, header)
         }
         result => result,
@@ -661,7 +665,11 @@ fn fetch_once(session: &Session) -> bool {
     let response = match request(url, Value::Object(header).to_string()) {
         Ok(response) => response,
         Err(err) => {
-            log::debug!("Sense Remote: grants request failed: {err}");
+            hbb_common::throttled_log!(
+                std::time::Duration::from_secs(60),
+                debug,
+                "Sense Remote: grants request failed: {err}"
+            );
             return false;
         }
     };
