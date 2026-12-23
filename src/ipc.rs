@@ -2322,7 +2322,9 @@ pub async fn set_data(data: &Data) -> ResultType<()> {
     set_data_async(data).await
 }
 
-async fn set_data_async(data: &Data) -> ResultType<()> {
+/// Sense Remote: also for our one-way messages (no answer read): on macOS the listener has to
+/// accept the sender before the connection closes.
+pub(crate) async fn set_data_async(data: &Data) -> ResultType<()> {
     const TIMEOUT_MS: u64 = 1_000;
     let mut c = connect(TIMEOUT_MS, "").await?;
     #[cfg(target_os = "macos")]

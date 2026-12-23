@@ -256,8 +256,18 @@ void main() {
     });
   }
 
+  // Sense Remote: "Switch Sides" is never offered (role lock, decision 2), option or not.
+  testWidgets('Switch Sides has no menu entry', (tester) async {
+    platformFFI.setBindingForTesting(_ToolbarBinding());
+    await tester.pumpWidget(const SizedBox());
+    final context = tester.element(find.byType(SizedBox));
+    expect(
+        toolbarControls(context, session.id, session)
+            .any((item) => item.actionId == kShortcutActionSwitchSides),
+        isFalse);
+  });
+
   for (final (option, action) in [
-    (kOptionHideToolbarSwitchSides, kShortcutActionSwitchSides),
     (kOptionHideToolbarScreenshot, kShortcutActionScreenshot),
   ]) {
     testWidgets('hiding $action removes its menu entry', (tester) async {

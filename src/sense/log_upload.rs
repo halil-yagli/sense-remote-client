@@ -2126,19 +2126,17 @@ fn send_in_thread(message: SenseLogIpc) {
 /// the identity requests; macOS: the user `--server`.
 #[tokio::main(flavor = "current_thread")]
 async fn send_to_server(message: SenseLogIpc) {
+    let data = crate::ipc::Data::SenseLog(message);
     #[cfg(windows)]
-    let mut conn = match crate::ipc::connect_main_system(1_000).await {
-        Ok(conn) => conn,
-        Err(err) => {
-            log::debug!("Sense Remote: the main IPC is not served by the service: {err}");
-            return;
+    match crate::ipc::connect_main_system(1_000).await {
+        Ok(mut conn) => {
+            let _ = conn.send(&data).await;
         }
-    };
+        Err(err) => log::debug!("Sense Remote: the main IPC is not served by the service: {err}"),
+    }
+    // One way: not a bare send (see `set_data_async`).
     #[cfg(not(windows))]
-    let Ok(mut conn) = crate::ipc::connect(1_000, "").await else {
-        return;
-    };
-    let _ = conn.send(&crate::ipc::Data::SenseLog(message)).await;
+    let _ = crate::ipc::set_data_async(&data).await;
 }
 
 /// Main IPC handler (`ipc::handle`): acts only in the `--server` process, only on clean ids and
