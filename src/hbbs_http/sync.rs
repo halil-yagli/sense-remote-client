@@ -330,35 +330,30 @@ async fn start_hbbs_sync_async() {
     loop {
         tokio::select! {
             // Sense Remote (Sürüm 22, Y1-b): one last heartbeat that says so.
+            // `last_tick_end` stays: the next tick still sees the gap of the sleep.
             _ = crate::sense::power::going_to_sleep() => {
                 loop_beat();
-                st.trigger = Some("uyuyor");
-                sense_tick(&mut st, process_start).await;
-                crate::sense::power::told();
-                last_tick_end = Some((Instant::now(), now_s()));
+                if crate::sense::power::take_notice() {
+                    st.trigger = Some("uyuyor");
+                    sense_tick(&mut st, process_start).await;
+                    crate::sense::power::told();
+                }
             }
             _ = interval.tick() => {
                 loop_beat();
                 // Sense Remote (Sürüm 14, #188): a long gap since the last tick = woke from sleep.
-                let mut slept = false;
                 if let Some((end, end_wall)) = last_tick_end {
                     if let Some(secs) = slept_secs(now_s() - end_wall, end.elapsed()) {
                         log::info!("Sense Remote: sistem.uyandi uyku_sn={secs}");
                         st.trigger = st.trigger.or(Some("uyandi"));
                         // Start the retries from the short wait again.
                         st.failures = 0;
-                        slept = true;
+                        crate::sense::power::slept();
                     }
                 }
                 // Sense Remote (Sürüm 22, Y1-b): a Mac's dark wake is still asleep for the panel.
-                if slept {
-                    crate::sense::power::awake();
-                }
-                if slept || crate::sense::power::dark() {
-                    let look = tokio::task::spawn_blocking(crate::sense::power::refresh_dark);
-                    if look.await.unwrap_or(false) {
-                        st.trigger = st.trigger.or(Some("uyandi"));
-                    }
+                if crate::sense::power::look().await {
+                    st.trigger = st.trigger.or(Some("uyandi"));
                 }
                 sense_tick(&mut st, process_start).await;
                 last_tick_end = Some((Instant::now(), now_s()));
