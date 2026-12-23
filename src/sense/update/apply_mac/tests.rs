@@ -85,6 +85,45 @@ fn self_check_only_for_this_version() {
     assert_eq!(self_check_verdict(&unhealthy, 4, &facts(), 160), None);
 }
 
+// Sürüm 22: the new daemon said "healthy", then the script failed at the session's agent and put
+// the old version back. The old version must not report the new one as installed.
+#[test]
+fn an_update_the_script_undid_is_reported_as_rolled_back() {
+    let installed = self_check_verdict(&installing(), 4, &facts(), 160).unwrap();
+    let next = self_check_verdict(&installed, 3, &facts(), 260).unwrap();
+    assert_eq!(next.state, StoredState::RolledBack);
+    assert_eq!(next.last_error, Some(UpdateError::HealthTimeout));
+    assert_eq!(next.healthy_at, None);
+    // Told once; a real update, an old record and another version are left alone.
+    assert_eq!(self_check_verdict(&next, 3, &facts(), 260), None);
+    assert_eq!(self_check_verdict(&installed, 4, &facts(), 260), None);
+    assert_eq!(self_check_verdict(&installed, 3, &facts(), 160 + 86_400), None);
+    assert_eq!(self_check_verdict(&installed, 5, &facts(), 260), None);
+}
+
+// Sürüm 22: the update script was cut after it had unloaded the jobs.
+#[test]
+fn an_unloaded_job_is_loaded_again_after_a_rollback() {
+    use std::cell::RefCell;
+    let calls = RefCell::new(Vec::new());
+    let run = |loaded: bool, bootstraps: bool| {
+        calls.borrow_mut().clear();
+        start_job("system", "system/x", "/x.plist", |args| {
+            calls.borrow_mut().push(args.join(" "));
+            match args[0] {
+                "kickstart" => loaded,
+                "bootstrap" => bootstraps,
+                _ => true,
+            }
+        })
+    };
+    assert!(run(true, false));
+    assert_eq!(*calls.borrow(), ["kickstart -k system/x"]);
+    assert!(run(false, true));
+    assert_eq!(calls.borrow()[1..], ["enable system/x", "bootstrap system /x.plist"]);
+    assert!(!run(false, false));
+}
+
 #[test]
 fn rollback_records() {
     let mut unhealthy = installing();
@@ -155,6 +194,7 @@ fn other_platforms_install_nothing() {
     assert_eq!(remove_guard(), Err(UpdateError::Unsupported));
     assert_eq!(self_check(), Ok(()));
     assert_eq!(download_dir_path(), None);
+    assert_eq!(guard_watch_file(), None);
     assert_eq!(prepare_download_dir(), None);
 }
 

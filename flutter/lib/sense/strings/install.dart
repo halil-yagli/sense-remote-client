@@ -152,9 +152,10 @@ const Map<String, String> kSenseInstallTr = {
       'Sense Remote Uygulamalar klasöründen çalışmıyor. Uygulamayı Uygulamalar klasörüne sürükle, oradan yeniden aç.',
   'error-daemon-timeout':
       'Arka plan hizmeti başlatılamadı. Kurulumu yeniden dene; sorun sürerse Sense ekibine bildir.',
-  // Sürüm 21 (KG-4), macOS: the stored role record can not be read, so it is not written over.
+  // Sürüm 22 (KG-4), macOS: an unreadable role record is replaced by the installation; this is left
+  // for a disk that takes no new one.
   'error-install-failed:state':
-      'Bu bilgisayarın rol kaydı okunamadığı için kurulum tamamlanamadı. Yeniden denemek düzeltmez; Sense ekibine bildir.',
+      'Bu bilgisayarın rol kaydı yazılamadı. Diskte yer olduğundan emin olup yeniden dene; sürerse Sense ekibine bildir.',
   'error-not-signed-in': 'Önce Sense hesabınla giriş yap.',
   'error-invalid-name': 'Bilgisayar adı boş ya da çok uzun.',
   'error-invalid-location': 'Yer adı çok uzun.',

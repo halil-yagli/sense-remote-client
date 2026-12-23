@@ -489,6 +489,8 @@ impl State {
             have: (have != Have::default()).then_some(have),
             sign,
             at: now_s,
+            // Sense Remote (Sürüm 22, Y1-b): only a real time ahead (see `due`).
+            retry_at: self.retry_at().filter(|t| *t > now_s && !due(self, now_s)),
         }
     }
 
@@ -861,8 +863,20 @@ fn drop_release(s: &mut State, actions: &mut Vec<Action>) {
     }
 }
 
+/// Sense Remote (Sürüm 22): a start time further ahead than any wait means the clock was set back:
+/// due now, instead of when the clock gets there again.
 fn due(s: &State, now_s: i64) -> bool {
-    s.not_before_s.map_or(true, |t| now_s >= t)
+    let longest = RETRY_AFTER_S[RETRY_AFTER_S.len() - 1];
+    s.not_before_s.map_or(true, |t| now_s >= t || t - now_s > longest)
+}
+
+/// Sense Remote (Sürüm 22): seconds idle since `idle_since`; a start "in the future" (clock set
+/// back) becomes now, so the time runs on.
+pub fn idle_time(idle_since: &mut Option<i64>, now_s: i64) -> u64 {
+    if let Some(since) = idle_since {
+        *since = (*since).min(now_s);
+    }
+    idle_since.map_or(0, |t| (now_s - t).unsigned_abs())
 }
 
 fn blocked_by(s: &State, ctx: &Ctx) -> Option<Blocked> {
@@ -887,6 +901,8 @@ fn blocked_by(s: &State, ctx: &Ctx) -> Option<Blocked> {
 }
 
 fn tick(s: &mut State, ctx: &Ctx, actions: &mut Vec<Action>) {
+    // Sense Remote (Sürüm 22): clock set back; the attempts of the period are kept.
+    s.first_attempt_s = s.first_attempt_s.map(|t| t.min(ctx.now_s));
     if !s.started() {
         let skewed = |exp: i64| ctx.now_s > exp + CLOCK_SKEW_S;
         if s.order.as_ref().is_some_and(|o| skewed(o.exp)) {

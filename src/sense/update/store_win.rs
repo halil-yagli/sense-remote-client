@@ -160,6 +160,20 @@ pub fn write(state: &Persisted) -> Result<(), String> {
     Err(super::UNSUPPORTED.to_owned())
 }
 
+/// Sense Remote (Sürüm 22, KG-1): the installation (`StartedAt`) whose copy was checked complete.
+/// Outside `VALUE_NAMES`: older versions neither read nor remove it.
+pub const VALUE_COPIED_FOR: &str = "CopiedFor";
+
+#[cfg(windows)]
+pub fn copied_for() -> Option<i64> {
+    win::copied_for_in(REG_SUBKEY_UPDATE)
+}
+
+#[cfg(windows)]
+pub fn store_copied_for(started_at: i64) -> Result<(), String> {
+    win::store_copied_for_in(REG_SUBKEY_UPDATE, started_at)
+}
+
 /// HKLM `Version`; 0 when missing or not a version number. Reads what the installer wrote.
 pub fn installed_version() -> u32 {
     crate::sense::installed_version().unwrap_or(0)
@@ -226,6 +240,19 @@ pub(super) mod win {
             }
         }
         Ok(())
+    }
+
+    pub fn copied_for_in(subkey: &str) -> Option<i64> {
+        let key = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(subkey).ok()?;
+        key.get_value::<String, _>(VALUE_COPIED_FOR).ok()?.parse().ok()
+    }
+
+    pub fn store_copied_for_in(subkey: &str, started_at: i64) -> Result<(), String> {
+        let (key, _) = RegKey::predef(HKEY_LOCAL_MACHINE)
+            .create_subkey(subkey)
+            .map_err(|err| err.to_string())?;
+        key.set_value(VALUE_COPIED_FOR, &started_at.to_string())
+            .map_err(|err| err.to_string())
     }
 
     pub fn store_version_in(subkey: &str, version: u32) -> Result<(), String> {

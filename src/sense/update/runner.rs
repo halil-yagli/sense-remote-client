@@ -159,7 +159,7 @@ impl Runner {
             now_s: now,
             local_hour: local_hour(),
             installed: super::current_version(),
-            idle_s: self.idle_since.map_or(0, |t| (now - t).max(0) as u64),
+            idle_s: engine::idle_time(&mut self.idle_since, now),
             connected: !idle,
             free_bytes,
             jitter_s: hbb_common::rand::random::<u64>() % (MAX_JITTER_S + 1),

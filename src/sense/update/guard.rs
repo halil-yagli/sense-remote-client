@@ -12,6 +12,8 @@
 //! - `unhealthy` → roll back at once
 //! - `installed` (healthy), `rolled_back`, `failed` → remove the guard (the copy of the old
 //!   version stays until the next update)
+//! - Sense Remote (Sürüm 22): the 300 s are time the computer was awake (`guard_watch`), and on
+//!   macOS the update script, which checks and undoes its own work, is left to finish first
 //! - store unreadable or breaking its rules → do nothing and log (safe side)
 //! - anything else → nothing
 
@@ -20,6 +22,8 @@ use hbb_common::log;
 
 /// How long a new version has to declare itself healthy.
 pub const HEALTH_TIMEOUT_S: i64 = 300;
+/// How long (awake) a running update script holds the guard back.
+const SCRIPT_MAX_S: i64 = 900;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuardAction {
@@ -54,6 +58,36 @@ pub fn decide(state: &Result<Option<Persisted>, String>, now_s: i64) -> GuardAct
     }
 }
 
+/// Pure: the time `decide` works with. `awake_s` = awake time since `started_at` (`None` = not
+/// known: the wall clock, as before Sürüm 22).
+pub fn decision_time(
+    started_at: Option<i64>,
+    now_s: i64,
+    awake_s: Option<i64>,
+    script_running: bool,
+) -> i64 {
+    let (Some(started), Some(mut awake)) = (started_at, awake_s) else {
+        return now_s;
+    };
+    if script_running && awake <= SCRIPT_MAX_S {
+        awake = awake.min(HEALTH_TIMEOUT_S);
+    }
+    started.saturating_add(awake)
+}
+
+/// The update script of macOS (`platform/macos.rs`) still works on the installation.
+fn update_script_running() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("/usr/bin/pgrep")
+            .args(["-U", "0", "-f", "/rustdesk_update.sh"])
+            .output()
+            .is_ok_and(|output| output.status.success())
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
 /// `--sense-update-guard`: reads the store, decides, acts. Returns the exit code (0 = nothing
 /// to do or done, 1 = the action failed; the guard runs again a minute later).
 pub fn run() -> i32 {
@@ -65,7 +99,16 @@ pub fn run() -> i32 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    let action = decide(&stored, now_s);
+    let installing = match &stored {
+        Ok(Some(state)) if state.state == StoredState::Installing => state.started_at,
+        _ => None,
+    };
+    let awake_s = installing.and_then(|started| {
+        let file = super::apply::guard_watch_file()?;
+        super::guard_watch::awake_s(&file, started, super::guard_watch::clock())
+    });
+    let script = installing.is_some() && update_script_running();
+    let action = decide(&stored, decision_time(installing, now_s, awake_s, script));
     let result = match action {
         GuardAction::Nothing => return 0,
         GuardAction::RollBack => super::apply::roll_back(),
@@ -107,6 +150,28 @@ mod tests {
 
     fn decide_on(state: StoredState, started_at: Option<i64>, healthy_at: Option<i64>) -> GuardAction {
         decide(&Ok(Some(stored(state, started_at, healthy_at))), NOW)
+    }
+
+    // Sense Remote (Sürüm 22): sleep, a long power cut, a clock set back, a slow script.
+    #[test]
+    fn only_awake_time_ends_the_wait() {
+        use GuardAction::*;
+        let state = Ok(Some(stored(StoredState::Installing, Some(NOW), None)));
+        let act = |now, awake, script| decide(&state, decision_time(Some(NOW), now, awake, script));
+        // Two days asleep or without power: the new version has not had its time yet.
+        assert_eq!(act(NOW + 172_800, Some(40), false), Nothing);
+        assert_eq!(act(NOW + 172_800, Some(301), false), RollBack);
+        // The clock was set back: it does not wait for the old time.
+        assert_eq!(act(NOW - 86_400, Some(301), false), RollBack);
+        // The script still works: left alone, but not for ever.
+        assert_eq!(act(NOW + 400, Some(400), true), Nothing);
+        assert_eq!(act(NOW + 1000, Some(901), true), RollBack);
+        // The awake time is not known: the wall clock, as before.
+        assert_eq!(act(NOW + 301, None, false), RollBack);
+        assert_eq!(act(NOW + 299, None, true), Nothing);
+        // A broken new version never waits.
+        let broken = Ok(Some(stored(StoredState::Unhealthy, Some(NOW), None)));
+        assert_eq!(decide(&broken, decision_time(None, NOW, None, true)), RollBack);
     }
 
     // The table of plan §5.2.

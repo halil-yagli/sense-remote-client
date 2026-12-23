@@ -311,9 +311,14 @@ fn heartbeat_status_survives_the_channel() {
         }),
         sign: Some(SignKind::Adhoc),
         at: 1_795_000_000,
+        retry_at: Some(1_795_000_900),
     };
     let text = serde_json::to_string(&status).unwrap();
     assert_eq!(serde_json::from_str::<UpdateStatus>(&text).unwrap(), status);
+    // A daemon older than Sürüm 22 does not say it.
+    let older = text.replace(",\"retry_at\":1795000900", "");
+    assert!(older != text);
+    assert_eq!(serde_json::from_str::<UpdateStatus>(&older).unwrap().retry_at, None);
 }
 
 // Sense Remote (Sürüm 13, karar #181): an offer with a rollback order (the shared vector's macOS

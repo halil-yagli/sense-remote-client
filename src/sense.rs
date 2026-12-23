@@ -960,6 +960,9 @@ pub mod tray_menu;
 pub mod log_upload;
 // Sense Remote (Sürüm 9, R1): signed Wake-on-LAN orders from the panel for this LAN.
 pub mod wol;
+/// Sense Remote (Sürüm 22): `sense.asleep` (going to sleep, macOS dark wake).
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod power;
 // Sense Remote (#103): structured event record, panic hook, crash records (log_upload sends them).
 pub mod diag;
 // Sense Remote (S11 E1a): camera of the two-way video call; E1b wires it to the connection.

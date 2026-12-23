@@ -1806,6 +1806,7 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
 chcp 65001
 md \"{path}\"
 {copy_exe}
+{finish_copy}
 reg add {subkey} /f
 reg add {subkey} /f /v DisplayIcon /t REG_SZ /d \"{display_icon}\"
 reg add {subkey} /f /v DisplayName /t REG_SZ /d \"{display_name}\"
@@ -1845,6 +1846,9 @@ copy /Y \"{tmp_path}\\{uninstall_shortcut_name}.lnk\" \"{path}\\\"
         sleep = if debug { "timeout 300" } else { "" },
         dels = if debug { "" } else { &dels },
         copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
+        // Sense Remote (Sürüm 22, KG-1): an incomplete copy ends here, before the role, the
+        // version and the service.
+        finish_copy = crate::sense::update::copy_check::script_line(&src_exe, &path, ""),
         import_config = get_import_config(&exe),
     );
     run_cmds(
@@ -3823,6 +3827,7 @@ taskkill /F /IM {app_name}.exe{filter}
 {reg_cmd}
 {copy_exe}
 {rename_exe}
+{finish_copy}
 {remove_meta_toml}
 {restore_service_cmd}
 {uninstall_printer_cmd}
@@ -3832,6 +3837,13 @@ taskkill /F /IM {app_name}.exe{filter}
         app_name = app_name,
         copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
         rename_exe = rename_exe_cmd(&src_exe, &path)?,
+        // Sense Remote (Sürüm 22, KG-1): after an incomplete copy the service still starts (the
+        // computer stays reachable) and the guard puts the old version back.
+        finish_copy = crate::sense::update::copy_check::script_line(
+            &src_exe,
+            &path,
+            &restore_service_cmd,
+        ),
         remove_meta_toml = remove_meta_toml_cmd(is_msi.unwrap_or(true), &path),
         sleep = if debug { "timeout 300" } else { "" },
     );

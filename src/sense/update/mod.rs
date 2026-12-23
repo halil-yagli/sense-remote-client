@@ -85,9 +85,14 @@ pub mod cancel_log;
 // Sense Remote (S9 P5, #96): own Controller session count that expires when not refreshed.
 #[allow(dead_code)]
 pub mod controlling;
+// Sense Remote (Sürüm 22, KG-1): the copied package is checked before it counts as installed.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod copy_check;
 pub mod download;
 pub mod engine;
 pub mod guard;
+// Sense Remote (Sürüm 22): awake time since an installation started.
+mod guard_watch;
 // Sense Remote (#77): a session without an IPC listener has no connection (macOS updater).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub mod idle_ipc;
@@ -155,6 +160,8 @@ pub const UNSUPPORTED: &str = "unsupported";
 pub const ARG_GUARD: &str = "--sense-update-guard";
 /// Elevated step of the manual move from version 2 on Windows (§8).
 pub const ARG_UPGRADE_LOCAL: &str = "--sense-upgrade-local";
+/// Step of the Windows install and update scripts after the copy (`copy_check`).
+pub const ARG_FINISH_COPY: &str = "--sense-finish-copy";
 
 wire_enum!(
     /// `SenseUpdateState` (§3.5, §3.6).
@@ -256,6 +263,24 @@ pub struct UpdateStatus {
     pub sign: Option<SignKind>,
     /// Local clock, Unix seconds; information only.
     pub at: i64,
+    /// Sense Remote (Sürüm 22, Y1-b): Unix seconds (this clock) of the next automatic attempt
+    /// after a failed one. Sent only to a panel that names `PANEL_CAP_RETRY` (`for_panel`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_at: Option<i64>,
+}
+
+/// `sense_panel_caps` name: the panel knows `sense.update.retry_at`. An older panel would refuse
+/// the whole heartbeat extension with it.
+const PANEL_CAP_RETRY: &str = "update_retry";
+
+impl UpdateStatus {
+    /// Pure: without the fields this panel does not know.
+    fn for_panel(mut self, takes_retry: bool) -> Self {
+        if !takes_retry {
+            self.retry_at = None;
+        }
+        self
+    }
 }
 
 /// What this computer already holds, so the panel does not send it again (§3.4).
@@ -542,6 +567,7 @@ pub fn extend_heartbeat(sense: &mut Value) {
     // Sense Remote (#134, Ö7): also after a failed attempt that is retried by itself (it stays
     // `available` with the error), not only after the last one.
     super::log_upload::on_update_state(upload_logs_for(&status));
+    let status = status.for_panel(super::report_sig::panel_has(PANEL_CAP_RETRY));
     match serde_json::to_value(&status) {
         Ok(status) => sense["update"] = status,
         Err(err) => log::error!("Sense Remote: update status not serialized: {err}"),
@@ -889,6 +915,8 @@ pub fn run_cli(args: &[String]) -> Option<i32> {
     match args.first().map(String::as_str) {
         Some(ARG_GUARD) => Some(guard::run()),
         Some(ARG_UPGRADE_LOCAL) => Some(apply_win::upgrade_local(&args[1..])),
+        #[cfg(windows)]
+        Some(ARG_FINISH_COPY) => Some(copy_check::run(&args[1..])),
         _ => None,
     }
 }
@@ -980,7 +1008,12 @@ mod tests {
             }),
             sign: Some(SignKind::Unsigned),
             at: 1_794_000_000,
+            retry_at: Some(1_794_000_600),
         };
+        // Sense Remote (Sürüm 22): the next attempt goes only to a panel that knows the field.
+        let told = serde_json::to_value(status.clone().for_panel(true)).unwrap();
+        assert_eq!(told["retry_at"], 1_794_000_600);
+        let status = status.for_panel(false);
         assert_eq!(
             serde_json::to_value(&status).unwrap(),
             json!({
@@ -1095,6 +1128,7 @@ mod tests {
             have: None,
             sign: None,
             at: 0,
+            retry_at: None,
         };
         let fail = Some(UpdateError::DownloadFailed);
         assert!(upload_logs_for(&status(UpdateState::Failed, fail, Some(3))));

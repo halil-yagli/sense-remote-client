@@ -326,17 +326,38 @@ async fn start_hbbs_sync_async() {
     let mut last_tick_end: Option<(Instant, i64)> = None;
     loop_beat();
     start_watchdog();
+    crate::sense::power::start();
     loop {
         tokio::select! {
+            // Sense Remote (Sürüm 22, Y1-b): one last heartbeat that says so.
+            _ = crate::sense::power::going_to_sleep() => {
+                loop_beat();
+                st.trigger = Some("uyuyor");
+                sense_tick(&mut st, process_start).await;
+                crate::sense::power::told();
+                last_tick_end = Some((Instant::now(), now_s()));
+            }
             _ = interval.tick() => {
                 loop_beat();
                 // Sense Remote (Sürüm 14, #188): a long gap since the last tick = woke from sleep.
+                let mut slept = false;
                 if let Some((end, end_wall)) = last_tick_end {
                     if let Some(secs) = slept_secs(now_s() - end_wall, end.elapsed()) {
                         log::info!("Sense Remote: sistem.uyandi uyku_sn={secs}");
                         st.trigger = st.trigger.or(Some("uyandi"));
                         // Start the retries from the short wait again.
                         st.failures = 0;
+                        slept = true;
+                    }
+                }
+                // Sense Remote (Sürüm 22, Y1-b): a Mac's dark wake is still asleep for the panel.
+                if slept {
+                    crate::sense::power::awake();
+                }
+                if slept || crate::sense::power::dark() {
+                    let look = tokio::task::spawn_blocking(crate::sense::power::refresh_dark);
+                    if look.await.unwrap_or(false) {
+                        st.trigger = st.trigger.or(Some("uyandi"));
                     }
                 }
                 sense_tick(&mut st, process_start).await;
@@ -473,6 +494,8 @@ async fn sense_heartbeat(
         // Sense Remote (W16): wake orders carried out lately (`wol_done`), also
         // outside the signed report.
         crate::sense::wol::extend_heartbeat(&mut sense);
+        // Sense Remote (Sürüm 22, Y1-b): `sense.asleep`, likewise unsigned.
+        crate::sense::power::extend_heartbeat(&mut sense);
         // Sense Remote (permanent password plan §3.5): `sense.access`, likewise
         // outside the signed report (the ack signs itself); left out while `None`.
         crate::sense::password::status::extend_heartbeat(&mut sense);

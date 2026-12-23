@@ -205,10 +205,9 @@ pub fn start_service_again() -> String {
 /// agent, removes the plists and the Sense state directory. Root's config (ID + key pair)
 /// stays, so a reinstall keeps the identity the panel knows.
 pub fn run_uninstall_script() -> Result<(), String> {
-    // Sürüm 14 (YŞ, #58): "Panelden de kaldırılsın mı?" first; the answer goes to the panel signed
-    // while the user's `--server` (the device key) still runs. Cancel = nothing is removed.
-    if !crate::sense::lifecycle::before_uninstall() {
-        log::info!("Sense Remote: uninstall cancelled at the panel question");
+    // Sürüm 14 (YŞ, #58): "Panelden de kaldırılsın mı?" first. Cancel = nothing is removed.
+    let asked = crate::sense::lifecycle::ask_before_uninstall();
+    if asked == crate::sense::lifecycle::Asked::Cancel {
         return Ok(());
     }
     let env = script_env()?;
@@ -216,7 +215,16 @@ pub fn run_uninstall_script() -> Result<(), String> {
     let (success, stderr) =
         crate::platform::macos::sense_run_privileged(UNINSTALL_SCRIPT, &script, PROMPT_UNINSTALL)
             .map_err(|err| err.to_string())?;
-    match mac_script::classify_osascript(success, &stderr) {
+    let outcome = mac_script::classify_osascript(success, &stderr);
+    // Sürüm 22: the panel hears of it only once the program is really gone (the administrator
+    // prompt can be cancelled). `--server` is stopped then; the user's own config, which the
+    // uninstaller leaves, has the same device key (`notify_uninstalled` signs here).
+    if let Some(remove_from_panel) =
+        crate::sense::lifecycle::notice_after(asked, outcome == ScriptOutcome::Done)
+    {
+        let _ = crate::sense::lifecycle::notify_uninstalled(remove_from_panel);
+    }
+    match outcome {
         ScriptOutcome::Done => Ok(()),
         ScriptOutcome::Cancelled => {
             log::info!("Sense Remote: uninstall cancelled at the administrator prompt");
@@ -266,16 +274,17 @@ pub fn finish_install(open_app: bool) {
 }
 
 /// Root side of `service --sense-install-state <role> <setup_hex>`: validates both values
-/// and writes them with `mac_state::update` (keeps the stored `envelope_seq`). `Err` when not
+/// and writes them with `mac_state::install` (keeps the stored `envelope_seq` of a readable
+/// record; an unreadable one is moved aside, KG-4). `Err` when not
 /// root or a value is not allowed; the `service` binary then exits with 1.
 pub fn store_install_state(role: &str, setup_hex: &str) -> Result<(), String> {
     let (role, setup_hex) = mac_script::parse_install_state(role, setup_hex)?;
-    // `mac_state::update` refuses too; checked here as well so the flag is a no-op for every
+    // `mac_state::install` refuses too; checked here as well so the flag is a no-op for every
     // other user whatever the state module does.
     if unsafe { libc::geteuid() } != 0 {
         return Err(mac_state::ERR_NOT_ROOT.to_owned());
     }
-    mac_state::update(move |state| {
+    mac_state::install(move |state| {
         state.role = Some(role);
         state.setup_hex = setup_hex;
     })
