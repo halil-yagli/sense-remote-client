@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/sense/data/option_keys.dart';
+import 'package:flutter_hbb/sense/components/toggle.dart' show SenseToggle;
 import 'package:flutter_hbb/sense/screens/controller/sense_home_strings.dart';
 import 'package:flutter_hbb/sense/screens/session/data/account_view_prefs.dart';
 import 'package:flutter_hbb/sense/screens/controller/settings/data/incoming.dart';
