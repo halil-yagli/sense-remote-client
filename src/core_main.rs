@@ -814,6 +814,16 @@ fn import_config(path: &str) {
         }
     }
     let config2: Config2 = load_path(path2.into());
+    // Sense Remote (S22): over an installed service its panel settings stay, like its identity.
+    let config2 = if plan == crate::sense::device_key::ImportPlan::KeepService {
+        crate::sense::device_key::keep_service_settings(
+            &crate::sense::installed_role_state(),
+            config2,
+            &load_path(Config2::file()),
+        )
+    } else {
+        config2
+    };
     if get_modified_time(&path2) > get_modified_time(&Config2::file()) {
         if store_path(Config2::file(), config2).is_err() {
             log::info!("config2 written");

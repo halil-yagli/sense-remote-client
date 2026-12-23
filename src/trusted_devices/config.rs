@@ -52,7 +52,7 @@ pub fn sync_config(value: Config, options: Config2) -> ResultType<()> {
     let value = crate::sense::device_key::for_profile(
         value,
         Config::get(),
-        crate::sense::device_key::published().is_some(),
+        crate::sense::device_key::may_settle(),
     );
     Config::set(value);
     Config2::set(options.clone());

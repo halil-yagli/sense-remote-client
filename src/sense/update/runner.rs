@@ -107,10 +107,11 @@ pub fn start() {
     }
     std::thread::spawn(|| {
         match apply::self_check() {
-            // Sense Remote (S22, IG-6): from here on the profiles' older key copies may go.
+            // Sense Remote (S22, IG-6): from here on the profiles' older key copies may go
+            // (not while an installation still waits for its verdict or its rollback).
             Ok(()) => {
                 #[cfg(windows)]
-                crate::sense::device_key::publish();
+                crate::sense::device_key::publish_after_self_check();
             }
             Err(err) => {
                 log::error!("Sense Remote: update self-check failed: {}", err.as_str());

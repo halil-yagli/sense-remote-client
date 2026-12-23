@@ -992,7 +992,7 @@ fn sense_keep_options_from(
 // `hbb_common`, so this goes through the serde form this IPC carries anyway (JSON). If that
 // fails, `own` is kept as a whole (nothing of the sync applies) and it is logged; the proxy
 // values themselves are never logged.
-fn sense_keep_socks(incoming: Config2, own: &Config2) -> Config2 {
+pub(crate) fn sense_keep_socks(incoming: Config2, own: &Config2) -> Config2 {
     let merged = (|| {
         let own_socks = serde_json::to_value(own)
             .ok()?

@@ -15,10 +15,14 @@
 //! macOS is not covered: there the user's own `--server` signs, so the key has to be readable by
 //! that user.
 
-use crate::sense::mac_apply;
+use crate::sense::{
+    mac_apply,
+    password::guard,
+    update::store::{Persisted, StoredState},
+};
 use hbb_common::{
     base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _},
-    config::Config,
+    config::{Config, Config2},
 };
 use serde_json::{json, Value};
 
@@ -88,6 +92,31 @@ pub fn import_plan(service_complete: bool, source: Result<(), &'static str>) -> 
     }
 }
 
+/// The wizard's settings file over an installed service: what the panel manages (permissions,
+/// access, person limits, proxy) stays the service's, as for a settings message of a user process.
+pub fn keep_service_settings(
+    state: &guard::RoleState,
+    mut incoming: Config2,
+    own: &Config2,
+) -> Config2 {
+    guard::keep_options(state, &mut incoming.options, || own.options.clone());
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let incoming = crate::ipc::sense_keep_socks(incoming, own);
+    incoming
+}
+
+/// No installation waits for its verdict or for its rollback. Until then the older copies stay
+/// and nothing is published; a store that can not be read counts as waiting.
+pub fn update_is_settled(stored: &Result<Option<Persisted>, String>) -> bool {
+    match stored {
+        Ok(None) => true,
+        Ok(Some(update)) => {
+            !matches!(update.state, StoredState::Installing | StoredState::Unhealthy)
+        }
+        Err(_) => false,
+    }
+}
+
 #[cfg(windows)]
 pub use win::*;
 
@@ -118,6 +147,21 @@ mod win {
     pub(super) fn write_in(subkey: &str, identity: &DeviceIdentity) -> std::io::Result<()> {
         let (key, _) = RegKey::predef(HKEY_LOCAL_MACHINE).create_subkey(subkey)?;
         key.set_value(REG_VALUE_DEVICE, &identity.encode())
+    }
+
+    /// The older copies in the profiles may go: the service has its identity, and no update is
+    /// open (the value can be from an earlier installation of this version, before a rollback).
+    pub fn may_settle() -> bool {
+        published().is_some() && update_is_settled(&crate::sense::update::store::read())
+    }
+
+    /// The service's start, after the update's self-check.
+    pub fn publish_after_self_check() {
+        if update_is_settled(&crate::sense::update::store::read()) {
+            publish();
+        } else {
+            log::warn!("Sense Remote: an update is not settled, device identity not published");
+        }
     }
 
     /// SYSTEM: writes the identity that is on its disk. A key pair that was just made is stored
@@ -158,7 +202,7 @@ mod win {
 
     /// Takes the secret key out of this user's profile; `true` when there is nothing left to do.
     pub fn settle() -> bool {
-        published().is_some() && Config::sense_drop_secret()
+        may_settle() && Config::sense_drop_secret()
     }
 
     /// Start of every process: a user process never makes a key pair, and its older copy goes as
@@ -190,7 +234,7 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sense::identity::import_runs;
+    use crate::sense::{identity::import_runs, SenseRole};
     use hbb_common::sodiumoxide::crypto::sign;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -405,6 +449,69 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_wizard_keeps_the_panel_settings_of_an_installed_service() {
+        let options = |pairs: &[(&str, &str)]| {
+            let mut config = Config2::default();
+            for (key, value) in pairs {
+                config.options.insert((*key).to_owned(), (*value).to_owned());
+            }
+            config
+        };
+        // The panel took file transfer and the terminal away; the profile has the older state.
+        let own = options(&[
+            ("enable-file-transfer", "N"),
+            ("enable-terminal", "N"),
+            ("approve-mode", "password"),
+        ]);
+        let profile = options(&[
+            ("enable-file-transfer", "Y"),
+            ("enable-terminal", "Y"),
+            ("whitelist", "10.0.0.1"),
+            ("audio-input", "mic"),
+        ]);
+        for state in [Ok(Some(SenseRole::Host)), Ok(Some(SenseRole::Both)), Err("x".to_owned())] {
+            let kept = keep_service_settings(&state, profile.clone(), &own).options;
+            assert_eq!(kept["enable-file-transfer"], "N");
+            assert_eq!(kept["enable-terminal"], "N");
+            assert_eq!(kept["approve-mode"], "password");
+            assert!(!kept.contains_key("whitelist"));
+            // The user's own settings still come over.
+            assert_eq!(kept["audio-input"], "mic");
+        }
+    }
+
+    #[test]
+    fn nothing_is_published_or_cleared_while_an_update_is_open() {
+        let stored = |state| {
+            Ok(Some(Persisted {
+                state,
+                target: Some(22),
+                from: Some(21),
+                from_id: None,
+                from_key_hash: None,
+                oid: None,
+                source: None,
+                attempts: 1,
+                last_error: None,
+                started_at: None,
+                healthy_at: None,
+            }))
+        };
+        assert!(!update_is_settled(&stored(StoredState::Installing)));
+        assert!(!update_is_settled(&stored(StoredState::Unhealthy)));
+        assert!(!update_is_settled(&Err("unreadable".to_owned())));
+        assert!(update_is_settled(&Ok(None)));
+        for state in [
+            StoredState::Idle,
+            StoredState::Installed,
+            StoredState::RolledBack,
+            StoredState::Failed,
+        ] {
+            assert!(update_is_settled(&stored(state)));
+        }
+    }
+
     // The Windows-only call sites (the PR check runs on Linux).
     #[test]
     fn the_windows_paths_go_through_this_module() {
@@ -431,7 +538,11 @@ mod tests {
         let runner = include_str!("update/runner.rs");
         let ok = &runner[runner.find("match apply::self_check() {").unwrap()..];
         let ok = &ok[ok.find("Ok(()) => {").unwrap()..ok.find("Err(err) =>").unwrap()];
-        assert!(ok.contains("crate::sense::device_key::publish();"));
+        assert!(ok.contains("crate::sense::device_key::publish_after_self_check();"));
+        // The import keeps the service's settings before it writes the second file.
+        let kept = core.find("device_key::keep_service_settings(").unwrap();
+        assert!(kept < core.find("store_path(Config2::file(), config2)").unwrap());
+        assert!(trusted.contains("crate::sense::device_key::may_settle(),"));
     }
 
     // Windows CI (elevated runner), a test key: what SYSTEM writes is what a reader gets.
