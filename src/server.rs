@@ -756,6 +756,19 @@ pub async fn start_server(is_server: bool, no_server: bool) {
             crate::sense::diag::kinds::sec_unconfigured("in_process_server");
             return;
         }
+        // Sense Remote (S22, IG-6): the service has the device key. A window that has none does
+        // not serve (and makes no key); it waits for the service and then syncs with it.
+        #[cfg(windows)]
+        if !crate::sense::device_key::may_serve_here() {
+            log::warn!("Sense Remote: no device key in this process, waiting for the service");
+            if !crate::is_server() {
+                while crate::ipc::connect(1000, "").await.is_err() {
+                    hbb_common::sleep(3.0).await;
+                }
+                std::thread::spawn(|| start_server(false, true));
+            }
+            return;
+        }
         #[cfg(windows)]
         if !crate::is_server() {
             if let Err(err) = start_gui_ipc().await {

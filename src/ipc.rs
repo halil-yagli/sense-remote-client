@@ -1261,7 +1261,14 @@ async fn handle(data: Data, stream: &mut Connection) {
         }
         Data::ConfirmedKey(None) => {
             let out = if Config::get_key_confirmed() {
-                Some(Config::get_key_pair())
+                let pair = Config::get_key_pair();
+                // Sense Remote (S22, IG-6): the secret half stays with the service.
+                #[cfg(windows)]
+                let pair = {
+                    let (_, pk) = pair;
+                    (Vec::new(), pk)
+                };
+                Some(pair)
             } else {
                 None
             };
@@ -1599,9 +1606,15 @@ async fn handle(data: Data, stream: &mut Connection) {
             };
             #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
             let config2 = Config2::get();
+            // Sense Remote (S22, IG-6): the secret device key stays with the service. (macOS: the
+            // user's `--server` signs and needs it.)
+            #[cfg(windows)]
+            let config = crate::sense::device_key::for_client(Config::get());
+            #[cfg(not(windows))]
+            let config = Config::get();
             allow_err!(
                 stream
-                    .send(&Data::SyncConfig(Some((Config::get(), config2).into())))
+                    .send(&Data::SyncConfig(Some((config, config2).into())))
                     .await
             );
         }

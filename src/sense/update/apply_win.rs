@@ -900,6 +900,11 @@ mod win {
             verified.cleanup();
             return Err(UpdateError::InstallFailed);
         }
+        // Sense Remote (S22, IG-6): an older version's window makes a key of its own when it
+        // opens before the service answers, so a rollback does not bring the window back.
+        if job.kind == JobKind::Rollback {
+            crate::platform::windows::sense_close_main_windows();
+        }
         match crate::platform::launch_privileged_process(session, &command) {
             Ok(handle) if !handle.is_null() => {
                 unsafe { winapi::um::handleapi::CloseHandle(handle) };

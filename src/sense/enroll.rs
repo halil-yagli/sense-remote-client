@@ -365,8 +365,12 @@ pub fn precheck(role: &str) -> String {
     let Some(token) = OidcSession::sense_access_token() else {
         return refused("not-signed-in");
     };
-    // Same pair the installer stores and the registration sends (`sense::install`, `enroll`).
-    let body = precheck_body(role, &Config::get_id(), &crate::ui_interface::get_uuid());
+    // An installed service's own ID (S22), else the one this process has.
+    #[cfg(windows)]
+    let id = super::device_key::published().map_or_else(Config::get_id, |device| device.id);
+    #[cfg(not(windows))]
+    let id = Config::get_id();
+    let body = precheck_body(role, &id, &crate::ui_interface::get_uuid());
     let url = format!("{}{PRECHECK_PATH}", super::api_server());
     let header = format!("Authorization: Bearer {token}");
     match post_json(url, body.to_string(), header) {
@@ -670,13 +674,23 @@ pub fn enroll(input_json: &str) -> String {
     let (Some(platform), Some(app_version)) = (report::platform(), report::app_version()) else {
         return error("build");
     };
-    // Sense Remote (K3-2): ID and public key from one source, this process's config file,
-    // which `sense::install` stored and the service imported (`--import-config`). The
-    // service's IPC is not used: it accepts only its own executable, so `ipc::get_id` here
-    // fell back to this file anyway, and when it did answer the ID and key could disagree.
-    let (_, public_key) = Config::get_key_pair();
+    // Sense Remote (K3-2): ID and public key from one source. Windows (S22, IG-6): what the
+    // service stored and published during the installation; this process has no key. The
+    // service's IPC is not used: it accepts only its own executable. macOS: this process's
+    // config file, which `sense::install` copied to the root daemon.
+    #[cfg(windows)]
+    let (id, public_key) = {
+        let Some(device) = super::device_key::wait_published(15) else {
+            log::error!("Sense Remote: the service has not published its identity");
+            return error("retry");
+        };
+        super::device_key::settle();
+        (device.id, device.public_key)
+    };
+    #[cfg(not(windows))]
+    let (id, public_key) = (Config::get_id(), Config::get_key_pair().1);
     let me = Identity {
-        id: Config::get_id(),
+        id,
         uuid: crate::ui_interface::get_uuid(),
         platform,
         app_version,

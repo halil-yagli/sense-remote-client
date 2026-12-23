@@ -55,6 +55,9 @@ pub fn core_main() -> Option<CoreMainAction> {
         // return None to terminate the process
         return None;
     }
+    // Sense Remote (S22, IG-6): the device key is the service's.
+    #[cfg(windows)]
+    crate::sense::device_key::start_user_process();
     let mut args = Vec::new();
     let mut flutter_args = Vec::new();
     let mut i = 0;
@@ -791,30 +794,37 @@ fn import_config(path: &str) {
     let path = std::path::Path::new(path);
     log::info!("import config from {:?} and {:?}", path, path2);
     let config: Config = load_path(path.into());
-    if config.is_empty() {
-        log::info!("Empty source config, skipped");
-        return;
-    }
-    // Sense Remote (K3-2): same rule as upstream, in `sense::identity` (tested); the reason is
-    // logged because a skipped import leaves the service with another ID and device key.
-    match crate::sense::identity::import_runs(
-        false,
+    // Sense Remote (K3-2): same rule as upstream, in `sense::identity` (tested).
+    // Sense Remote (S22, IG-6): a service that has an identity keeps it; the wizard's profile
+    // normally has no key any more, so a missing one is made here, by SYSTEM.
+    let source = crate::sense::identity::import_runs(
+        config.sense_identity().is_none(),
         get_modified_time(&path),
         get_modified_time(&Config::file()),
         get_exe_time(),
-    ) {
-        Ok(()) => {
-            if store_path(Config::file(), config).is_err() {
-                log::info!("config written");
-            }
+    );
+    let plan = crate::sense::device_key::import_plan(
+        Config::sense_identity_on_disk().is_some(),
+        source,
+    );
+    log::info!("Sense Remote: config import: {plan:?} (source: {source:?})");
+    if plan == crate::sense::device_key::ImportPlan::TakeSource {
+        if let Err(err) = store_path(Config::file(), config) {
+            log::error!("Sense Remote: config not written: {err}");
         }
-        Err(reason) => log::warn!("Sense Remote: config import skipped: {reason}"),
     }
     let config2: Config2 = load_path(path2.into());
     if get_modified_time(&path2) > get_modified_time(&Config2::file()) {
         if store_path(Config2::file(), config2).is_err() {
             log::info!("config2 written");
         }
+    }
+    #[cfg(windows)]
+    {
+        if plan == crate::sense::device_key::ImportPlan::Make {
+            crate::sense::device_key::make();
+        }
+        crate::sense::device_key::publish();
     }
 }
 

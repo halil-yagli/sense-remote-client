@@ -106,8 +106,15 @@ pub fn start() {
         return;
     }
     std::thread::spawn(|| {
-        if let Err(err) = apply::self_check() {
-            log::error!("Sense Remote: update self-check failed: {}", err.as_str());
+        match apply::self_check() {
+            // Sense Remote (S22, IG-6): from here on the profiles' older key copies may go.
+            Ok(()) => {
+                #[cfg(windows)]
+                crate::sense::device_key::publish();
+            }
+            Err(err) => {
+                log::error!("Sense Remote: update self-check failed: {}", err.as_str());
+            }
         }
         let state = State::restore(&store::read(), now_s());
         let (jobs, receiver) = tokio::sync::mpsc::unbounded_channel();
