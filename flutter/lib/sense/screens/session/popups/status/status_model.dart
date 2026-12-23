@@ -161,7 +161,10 @@ class SenseStatusCategory {
 }
 
 class SenseStatusView {
-  const SenseStatusView({required this.meters, required this.categories});
+  const SenseStatusView({required this.meters, required this.categories, this.measured = true});
+
+  /// S22: false = the panel has no health values of this computer: never "Her şey normal".
+  final bool measured;
 
   /// Rows of the overall box.
   final List<SenseStatusMeter> meters;
@@ -170,12 +173,14 @@ class SenseStatusView {
   /// Worst category; drives the box frame and title.
   SenseLevel get level {
     final ls = categories.map((c) => c.level).where((l) => l != SenseLevel.unknown);
-    return ls.isEmpty ? SenseLevel.ok : senseWorstLevel(ls);
+    final worst = ls.isEmpty ? SenseLevel.ok : senseWorstLevel(ls);
+    return worst == SenseLevel.ok && !measured ? SenseLevel.unknown : worst;
   }
 
   String get title => switch (level) {
         SenseLevel.hot => _S.hot,
         SenseLevel.warn => _S.warn,
+        SenseLevel.unknown => _S.noMeasurement,
         _ => _S.allOk,
       };
 
@@ -238,6 +243,7 @@ SenseStatusView senseBuildStatusView(SensePeerStatusFull full) {
   final soft = _software(st, h, inv, os);
 
   return SenseStatusView(
+    measured: h != null,
     meters: _overview(h, inv),
     categories: [cpu, gpu, mem, disk, net, disp, comp, soft],
   );

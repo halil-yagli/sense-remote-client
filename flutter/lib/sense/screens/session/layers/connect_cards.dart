@@ -31,7 +31,9 @@ import 'layer_spec.dart';
 import '../../tunnel/tunnel_connect.dart' show SenseTunnelConnectHost;
 import 'data/owner_registry.dart';
 import 'data/session_bridge.dart' show SenseFfiConnectHost;
+import 'layer_strings.dart';
 import 'layer_views.dart' show SenseLayerCard, SenseLayerVeil;
+import 'session_end.dart';
 
 /// What the window connects for.
 enum SenseConnectKind { screen, file, terminal, tunnel, camera }
@@ -325,6 +327,10 @@ class SenseConnectController extends ChangeNotifier {
   /// S21 (IA-1): the message of the "error" and "security" cards, as the core sent it.
   String message = '';
 
+  /// S22: the "error" / "security" card came while the picture was up (camera window, which has no
+  /// session layers): "Bağlantı kesildi", not "Bağlanılamadı".
+  bool dropped = false;
+
   /// S21 (IA-5): `relay-hint2` (nothing was received at all): the relay is the first choice.
   bool relayFirst = false;
 
@@ -463,11 +469,19 @@ class SenseConnectController extends ChangeNotifier {
     var card = senseConnectCardOf(type, title, text);
     // A tunnel is connected by the program that uses it; there is nothing to retry here.
     if (card == SenseConnectCard.relay && kind == SenseConnectKind.tunnel) card = SenseConnectCard.timeout;
+    // S22: the camera window has no lost / ended card of its own: a connection that drops there is
+    // said on the card, not in RustDesk's box over the frozen picture.
+    dropped = kind == SenseConnectKind.camera &&
+        host.connected &&
+        senseConnectIsError(type, title) &&
+        !text.contains('sense_ended_here');
+    // These two speak of a connection that was never made.
+    if (dropped && (card == SenseConnectCard.denied || card == SenseConnectCard.failed)) card = null;
     if (card == null) {
       // S21 (IA-1): while a card covers the window, RustDesk's box would open under it.
       final layer = _layer;
       final layerWaits = layer != null && layer.waitingImage;
-      final covered = layerWaits || (_card != null && !host.connected);
+      final covered = dropped || layerWaits || (_card != null && !host.connected);
       if (!covered || text.contains('sense_ended_here')) return false;
       if (!senseConnectIsError(type, title)) {
         if (_isControl(type, title, text)) return false;
@@ -486,7 +500,7 @@ class SenseConnectController extends ChangeNotifier {
         card == SenseConnectCard.otp ||
         card == SenseConnectCard.otpWrong ||
         card == SenseConnectCard.waitingAccept;
-    if (host.connected && !loginCard) return false;
+    if (host.connected && !loginCard && !dropped) return false;
     // S21: the lost / ended card gives its place to the question: one card at a time.
     if (loginCard) _layer?.yieldToConnectCard();
     _loginSent = false;
@@ -986,6 +1000,13 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
     }
   }
 
+  /// S22: why a running camera connection went away; the same words as the ended card.
+  static String? _droppedBody(String text) => switch (senseClassifyMessage('error', '', text)) {
+        SenseMessageKind.hostEnded => SenseLayerStrings.reasonHost,
+        SenseMessageKind.peerGone => SenseLayerStrings.reasonGone,
+        _ => null,
+      };
+
   void _submitPassword() {
     _c.submitPassword(_field.text);
     _field.clear();
@@ -1159,8 +1180,10 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
         ];
       case SenseConnectCard.error:
         children
-          ..add(title(SenseConnectStrings.failedTitle, SenseColors.dangerText))
-          ..add(sub(SenseConnectStrings.errorBody(_c.message) ?? _stockText(_c.message)));
+          ..add(title(_c.dropped ? SenseLayerStrings.lostTitle : SenseConnectStrings.failedTitle, SenseColors.dangerText))
+          ..add(sub((_c.dropped ? _droppedBody(_c.message) : null) ??
+              SenseConnectStrings.errorBody(_c.message) ??
+              _stockText(_c.message)));
         buttons = [close, retry];
       case SenseConnectCard.security:
         children
