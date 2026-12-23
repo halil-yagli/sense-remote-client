@@ -88,6 +88,11 @@ env:
   # Sense Remote (G3-2): RustDesk'in Flutter motoru (rustdesk/engine, surum eki "main",
   # varlik kimligi 210168939, 2024-12-01). Ozet sabit: dosya degisirse derleme duser.
   # Motor guncellemesi ayri PR'da: yeni ozet + kimlik buraya, gerekce PR'a.
+  # Surum 22: kurulum yolu dumaninin (tools/smoke/kurulum-yolu-dumani.ps1) guncelleme denemesine
+  # baslangic olan, yayindaki onceki surum; site /indir/ adresinden alinir, ozet tutmazsa adim
+  # duser. Her yayindan sonra ikisi birlikte yeni surume gecirilir.
+  SMOKE_OLD_VERSION: "21"
+  SMOKE_OLD_SHA256: "ba43bdd22ac3db569b120082da8bd5f83a94e80c2e71d72e14b63c61da9074ec"
   ENGINE_WINDOWS_URL: "https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip"
   ENGINE_WINDOWS_SHA256: "ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e"
   # Sense Remote (G4-5): macOS isindeki NASM 2.16.03 zip dosyasinin sabit ozeti.
@@ -513,6 +518,14 @@ jobs:
       - name: Startup smoke test
         shell: powershell
         run: ./tools/smoke/acilis-dumani.ps1 -Exe ./rustdesk/SenseRemote.exe -OutDir smoke-out -Rol both
+
+      # Surum 22: gercek kurulum dosyasiyla temiz kurulum, eksik paket, onceki surumden guncelleme
+      # (bekcinin geri almasi dahil) ve geri donus. SON duman adimi olmali: giden agi sunuculara ve
+      # programa kapatir (bilgisayar panele ve ID sunucusuna kayit olmaz) ve engeli kaldirmaz.
+      - name: Install path smoke test (clean, update from the previous version, rollback)
+        timeout-minutes: 45
+        shell: powershell
+        run: ./tools/smoke/kurulum-yolu-dumani.ps1 -Kurulum "./out/SenseRemote-Kurulum-$env:SENSE_VERSION.exe" -Surum $env:SENSE_VERSION -EskiSurum $env:SMOKE_OLD_VERSION -EskiSha256 $env:SMOKE_OLD_SHA256 -OutDir smoke-out/kurulum-yolu
 
       - name: Upload startup smoke test output
         if: ${{ always() }}

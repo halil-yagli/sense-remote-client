@@ -27,6 +27,7 @@ use hbb_common::{
     config::{Config, Config2},
 };
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// HKLM value next to `Role`: `{"id": ..., "pk": <base64url>}`. Public data; only
 /// administrators can write it.
@@ -128,6 +129,28 @@ pub fn keep_service_settings(
     incoming
 }
 
+/// An ID change that could not be published because an update was not settled yet. The runner
+/// looks again at every tick, so HKLM does not keep the old ID until the next service start.
+#[derive(Default)]
+pub struct Unpublished(AtomicBool);
+
+impl Unpublished {
+    pub const fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
+    /// Whether to publish now; otherwise it is remembered.
+    pub fn ask(&self, settled: bool) -> bool {
+        self.0.store(!settled, Ordering::SeqCst);
+        settled
+    }
+
+    /// `true` once, as soon as the update is settled. The store is only read while one waits.
+    pub fn due(&self, settled: impl FnOnce() -> bool) -> bool {
+        self.0.load(Ordering::SeqCst) && settled() && self.0.swap(false, Ordering::SeqCst)
+    }
+}
+
 /// No installation waits for its verdict or for its rollback. Until then the older copies stay
 /// and nothing is published; a store that can not be read counts as waiting.
 pub fn update_is_settled(stored: &Result<Option<Persisted>, String>) -> bool {
@@ -155,6 +178,7 @@ mod win {
 
     static PROFILE: Mutex<()> = Mutex::new(());
     static PUBLISH: Mutex<()> = Mutex::new(());
+    static UNPUBLISHED: Unpublished = Unpublished::new();
 
     /// Held while this process rewrites its config from a sync or takes the key out of it.
     pub fn lock_profile() -> MutexGuard<'static, ()> {
@@ -185,10 +209,17 @@ mod win {
 
     /// The service's start, after the update's self-check, and every change of its ID.
     pub fn publish_after_self_check() {
-        if update_is_settled(&crate::sense::update::store::read()) {
+        if UNPUBLISHED.ask(update_is_settled(&crate::sense::update::store::read())) {
             publish();
         } else {
-            log::warn!("Sense Remote: an update is not settled, device identity not published");
+            log::warn!("Sense Remote: an update is not settled, device identity not published yet");
+        }
+    }
+
+    /// Every tick of the update runner (same process): what had to wait for the update.
+    pub fn publish_when_settled() {
+        if UNPUBLISHED.due(|| update_is_settled(&crate::sense::update::store::read())) {
+            std::thread::spawn(publish);
         }
     }
 
@@ -571,6 +602,30 @@ mod tests {
         let change = &mediator[mediator.find("Config::update_id();").unwrap()..];
         let publish = change.find("device_key::publish_after_self_check").unwrap();
         assert!(publish < change.find("self.register_pk(socket)").unwrap());
+    }
+
+    // The ID changes while an installation waits for its verdict; no restart follows.
+    #[test]
+    fn an_id_change_during_an_update_is_published_when_it_is_settled() {
+        let mut pc = Computer::old("111");
+        pc.publish();
+        let waiting = Unpublished::new();
+        assert!(!waiting.due(|| panic!("nothing waits: the store is not read")));
+        pc.service.id = "1222333444".to_owned();
+        assert!(!waiting.ask(false));
+        assert!(!waiting.due(|| false));
+        assert_eq!(pc.registers().unwrap().id, "111");
+        assert!(waiting.due(|| true));
+        pc.publish();
+        assert_eq!(pc.registers().unwrap().id, "1222333444");
+        // Once; and one published directly leaves nothing behind.
+        assert!(!waiting.due(|| true));
+        assert!(!waiting.ask(false) && waiting.ask(true) && !waiting.due(|| true));
+
+        let runner = include_str!("update/runner.rs");
+        let tick = &runner[runner.find("timer.tick()").unwrap()..];
+        let publish = tick.find("device_key::publish_when_settled()").unwrap();
+        assert!(publish < tick.find("step(Event::Tick)").unwrap());
     }
 
     #[test]

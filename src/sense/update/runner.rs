@@ -140,7 +140,12 @@ async fn run(mut jobs: tokio::sync::mpsc::UnboundedReceiver<Job>) {
     let mut timer = tokio::time::interval(Duration::from_secs(TICK_S));
     loop {
         tokio::select! {
-            _ = timer.tick() => step(Event::Tick),
+            _ = timer.tick() => {
+                // Sense Remote (S22): an ID change that had to wait for the update's verdict.
+                #[cfg(windows)]
+                crate::sense::device_key::publish_when_settled();
+                step(Event::Tick)
+            }
             job = jobs.recv() => match job {
                 Some(job) => perform(job),
                 None => return,

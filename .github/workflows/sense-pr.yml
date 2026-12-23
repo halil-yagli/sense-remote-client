@@ -101,7 +101,7 @@ jobs:
           rust=$(has '^(src|libs)/|^Cargo\.(toml|lock)$|^build\.rs$|^vcpkg\.json$')
           workflows=$(has '^\.github/workflows/sense-[^/]*\.yml$')
           # server.rs: yayın denetimi (sense-release-gate.mjs) varsayılan sunucu adresini oradan okur.
-          scripts=$(has '^\.github/scripts/sense-|^src/sense/server\.rs$|^tools/(sense-keys|smoke|olcum)/|^flutter/test/golden_locked/')
+          scripts=$(has '^\.github/scripts/sense-|^src/sense/server\.rs$|^src/sense/update/apply_win\.rs$|^tools/(sense-keys|smoke|olcum)/|^flutter/test/golden_locked/')
           text=$(has '^flutter/lib/sense/|^flutter/assets/fonts/|^design/|^tools/sense-tokens/|^\.github/scripts/sense-text-gates')
           if [ "$TAM" = true ]; then all=true; workflows=true; fi
           if [ "$all" = true ]; then dart=true; rust=true; scripts=true; text=true; fi
@@ -512,6 +512,7 @@ jobs:
           shellcheck -S error tools/smoke/ilk-kurulum-dumani.sh
           bash tools/smoke/ilk-kurulum-dumani.sh --oz-deneme
           pwsh -NoProfile -File tools/smoke/ilk-kurulum-dumani.ps1 -OzDeneme
+          pwsh -NoProfile -File tools/smoke/kurulum-yolu-dumani.ps1 -OzDeneme
           pwsh -NoProfile -File tools/olcum/olcum.ps1 -OzDeneme
 
   # Tek zorunlu kontrol: koşan her iş başarılı (ya da alanı değişmediği için atlanmış) olmalı.

@@ -5,6 +5,7 @@
 | `acilis-dumani.ps1` | Paketlenmiş exe'yi kurmadan açar, ana pencere dolu mu bakar (Sürüm 4 siyah gövde) | CI (`sense-build.yml`, Windows) |
 | `ilk-kurulum-dumani.ps1` | Paketlenmiş **kurulum dosyasını** hiç kurulmamış bilgisayarda açar: sihirbaz mı açıldı; ardından rol varken güncelleme ekranı mı (Sürüm 14–19 ilk kurulum hatası) | CI (`sense-build.yml`, Windows) |
 | `ilk-kurulum-dumani.sh` | Aynısı Mac için: dmg'deki uygulamayı /Applications'a kopyalayıp açar, sihirbaz bekler | CI (`sense-build.yml`, macos-sign) |
+| `kurulum-yolu-dumani.ps1` | Gerçek **kurulum dosyasıyla** temiz sessiz kurulum, eksik paket (başarılı sayılmaz), önceki yayından güncelleme, bekçinin geri alması ve önceki sürüme dönüş. Önce sunuculara ve programa giden ağı kapatır, engeli dener | CI (`sense-build.yml`, Windows) |
 | `cihaz-dumani.ps1` | **Q4:** 10 soğuk bağlantı döngüsü (aç → bağlan → kayıttan `ui/first_image` ≤1,5 sn → ekran değiştir → listeleri aç/kapat → Bitir) | Slayer (ekip cihazı), yayından önce; isteğe bağlı her birleşmeden sonra |
 
 ```

@@ -137,9 +137,9 @@ pub fn update_in(
 /// Sense Remote (Sürüm 22, KG-4): the setup wizard's write (administrator password, signed-in
 /// employee). As `update`, but a record that can not be read or trusted is first moved aside
 /// (`state.json.bozuk`, or the whole directory when that is the untrusted part), so a new
-/// installation repairs the computer. The envelope counter then starts at 0, as after an
-/// uninstall; the content of the old record is never used. Everything else keeps `update`,
-/// which refuses.
+/// installation repairs the computer. Of the old record only the envelope counter is kept, as
+/// the lowest value (`readable_seq`); it starts at 0, as after an uninstall, when it can not be
+/// read or the file is not to be trusted. Everything else keeps `update`, which refuses.
 pub fn install(f: impl FnOnce(&mut MacState)) -> Result<(), String> {
     install_in(Path::new(STATE_DIR), true, f)
 }
@@ -162,15 +162,29 @@ pub fn install_in(
             .map_err(|err| format!("move-dir: {err}"))?;
         ensure_dir(dir, require_root)?;
     }
+    let mut lowest_seq = 0;
     {
         let _lock = lock_dir(dir)?;
         if let Err(err) = read_in(dir, require_root) {
+            lowest_seq = readable_seq(dir, require_root).unwrap_or(0);
             log::warn!("Sense Remote: state file not usable ({err}), moved aside");
             fs::rename(dir.join(STATE_FILE), dir.join(format!("{STATE_FILE}.{BROKEN_SUFFIX}")))
                 .map_err(|err| format!("move-file: {err}"))?;
         }
     }
-    update_in(dir, require_root, f)
+    update_in(dir, require_root, |state| {
+        f(state);
+        state.envelope_seq = state.envelope_seq.max(lowest_seq);
+    })
+}
+
+/// The counter of a record `parse` refuses (role, setup or version not understood): an envelope
+/// that was applied before the repair is not accepted again after it. `None` when the file is
+/// not JSON or has no such number, and for a file others may write.
+fn readable_seq(dir: &Path, require_root: bool) -> Option<u64> {
+    let bytes = read_file(&dir.join(STATE_FILE), require_root).ok()??;
+    let record: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    record.get("envelope_seq")?.as_u64()
 }
 
 /// The counter stays or moves forward; a lower value is refused.
@@ -508,13 +522,23 @@ mod tests {
     // Sense Remote (Sürüm 22, KG-4): the wizard repairs what every other writer refuses.
     #[test]
     fn only_an_installation_replaces_an_unreadable_record() {
-        for broken in ["", "{\"v\":1,\"role\":\"bo", r#"{"v":9,"role":"both"}"#] {
+        for (broken, seq) in [
+            ("", 0),
+            ("{\"v\":1,\"role\":\"bo", 0),
+            (r#"{"v":9,"role":"both"}"#, 0),
+            (r#"{"v":1,"role":"both","envelope_seq":"42"}"#, 0),
+            (r#"{"v":1,"role":"both","envelope_seq":-42}"#, 0),
+            // The counter is readable: it stays the lowest value.
+            (r#"{"v":9,"role":"both","envelope_seq":42}"#, 42),
+            (r#"{"v":1,"role":"boss","setup":"7b7d","envelope_seq":42}"#, 42),
+            (r#"{"v":1,"role":"both","setup":"!","envelope_seq":42}"#, 42),
+        ] {
             let sandbox = Sandbox::with_file(broken);
             assert!(sandbox.update(|s| s.role = Some(SenseRole::Host)).is_err());
             assert_eq!(fs::read_to_string(sandbox.file()).unwrap(), broken);
             install_in(&sandbox.state, false, |s| s.role = Some(SenseRole::Host)).unwrap();
             let state = sandbox.read().unwrap().unwrap();
-            assert_eq!((state.role, state.envelope_seq), (Some(SenseRole::Host), 0));
+            assert_eq!((state.role, state.envelope_seq), (Some(SenseRole::Host), seq));
             // The old record is kept beside it; stopping right after that move (no state file
             // yet) reads as "not installed", so the wizard opens again.
             let aside = sandbox.state.join("state.json.bozuk");

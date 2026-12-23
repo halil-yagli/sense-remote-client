@@ -6,9 +6,11 @@
 //! computer was awake counts, added up from one guard run to the next in
 //! `guard-watch.json` (beside the copy of the old version, only the guard writes it):
 //! - same boot: the time the "awake" clock moved since the last run;
-//! - after a restart (that clock starts again): at least `AFTER_BOOT_S` are left, at most
-//!   `BOOTS` times; one restart more, or `RUNS` guard runs, and the time is over whatever the
-//!   clocks say, so a computer that restarts again and again still rolls back;
+//! - after a restart (that clock is lower): at least `AFTER_BOOT_S` are left, at most `BOOTS`
+//!   times; one restart more, or `RUNS` guard runs, and the time is over whatever the clocks
+//!   say, so a computer that restarts again and again still rolls back;
+//! - the same second as the last run says nothing (the start-up and the minute trigger can fall
+//!   together): only the run counts;
 //! - no clock, or the file can not be written: `None`, the guard uses the wall clock as before.
 
 use serde_derive::{Deserialize, Serialize};
@@ -17,8 +19,8 @@ use std::path::Path;
 pub const FILE: &str = "guard-watch.json";
 /// Left to the new version after a restart.
 const AFTER_BOOT_S: i64 = 120;
-/// Restarts that get it.
-const BOOTS: u32 = 3;
+/// Restarts that get it, the fourth included: a service that starts at last is not cut off.
+const BOOTS: u32 = 4;
 /// Guard runs (one a minute, one at every start) without a healthy version. Ends every loop the
 /// clock does not show: restarts always a little later after the start look like one long run.
 const RUNS: u32 = 20;
@@ -45,8 +47,7 @@ pub fn advance(before: Option<&Watch>, started_at: i64, clock: i64) -> Watch {
     };
     let (mut awake, mut boots) = (before.awake, before.boots);
     let runs = before.runs.saturating_add(1);
-    // The same value: a restart too, two runs of one start are a minute apart.
-    if clock > before.clock {
+    if clock >= before.clock {
         awake = awake.saturating_add(clock - before.clock);
     } else {
         boots = boots.saturating_add(1);
@@ -147,17 +148,45 @@ mod tests {
             clocks.extend([90, 100, 10]);
         }
         assert!(*runs(&clocks).last().unwrap() > HEALTH_TIMEOUT_S);
-        // One guard run after each start, always as long after it: the fourth restart ends it.
-        let same = runs(&[60; 6]);
-        assert!(same[3] <= HEALTH_TIMEOUT_S && same[4] > HEALTH_TIMEOUT_S, "{same:?}");
-        let earlier = runs(&[90, 80, 70, 60, 50]);
-        assert!(earlier[3] <= HEALTH_TIMEOUT_S && earlier[4] > HEALTH_TIMEOUT_S, "{earlier:?}");
-        // Always a little later: no restart to see, the number of runs ends it.
-        let later: Vec<i64> = (60..100).collect();
-        let later = runs(&later);
-        assert!(later[RUNS as usize - 1] <= HEALTH_TIMEOUT_S && later[RUNS as usize] > HEALTH_TIMEOUT_S);
-        // Once over it stays over.
-        assert!(later[RUNS as usize..].iter().all(|t| *t > HEALTH_TIMEOUT_S));
+        // One guard run after each start, a little earlier each time: the fifth restart ends it.
+        let earlier = runs(&[90, 80, 70, 60, 50, 40]);
+        assert!(earlier[4] <= HEALTH_TIMEOUT_S && earlier[5] > HEALTH_TIMEOUT_S, "{earlier:?}");
+        // Always as long after the start, or a little later: no restart to see, the number of
+        // runs ends it.
+        for clocks in [vec![60; 40], (60..100).collect::<Vec<i64>>()] {
+            let counted = runs(&clocks);
+            let (before, over) = counted.split_at(RUNS as usize);
+            assert!(before.iter().all(|t| *t <= HEALTH_TIMEOUT_S), "{counted:?}");
+            // Once over it stays over.
+            assert!(over.iter().all(|t| *t > HEALTH_TIMEOUT_S), "{counted:?}");
+        }
+    }
+
+    // The start-up trigger and the minute trigger in the same second are one start.
+    #[test]
+    fn two_runs_in_the_same_second_are_no_restart() {
+        let mut watch = advance(None, 1000, 500);
+        for _ in 0..6 {
+            watch = advance(Some(&watch), 1000, 500);
+        }
+        assert_eq!((watch.awake, watch.boots, watch.runs), (0, 0, 6));
+        // All restarts are still there for real ones.
+        let after = advance(Some(&watch), 1000, 20);
+        assert_eq!((after.boots, after.awake), (1, 0));
+    }
+
+    // Restarted four times while installing, the time nearly over before each: the service gets
+    // its time after the last start too, and no more than that.
+    #[test]
+    fn the_fourth_restart_leaves_the_service_time_as_well() {
+        let mut clocks = vec![10];
+        for _ in 0..4 {
+            clocks.extend([100, 10]);
+        }
+        clocks.extend([10 + AFTER_BOOT_S, 11 + AFTER_BOOT_S]);
+        let counted = runs(&clocks);
+        assert_eq!(counted[8], HEALTH_TIMEOUT_S - AFTER_BOOT_S, "{counted:?}");
+        assert!(counted[9] <= HEALTH_TIMEOUT_S && counted[10] > HEALTH_TIMEOUT_S, "{counted:?}");
     }
 
     #[test]
