@@ -1019,7 +1019,7 @@ fn sense_keep_options_from(
 // `hbb_common`, so this goes through the serde form this IPC carries anyway (JSON). If that
 // fails, `own` is kept as a whole (nothing of the sync applies) and it is logged; the proxy
 // values themselves are never logged.
-fn sense_keep_socks(incoming: Config2, own: &Config2) -> Config2 {
+pub(crate) fn sense_keep_socks(incoming: Config2, own: &Config2) -> Config2 {
     let merged = (|| {
         let own_socks = serde_json::to_value(own)
             .ok()?
@@ -1288,7 +1288,14 @@ async fn handle(data: Data, stream: &mut Connection) {
         }
         Data::ConfirmedKey(None) => {
             let out = if Config::get_key_confirmed() {
-                Some(Config::get_key_pair())
+                let pair = Config::get_key_pair();
+                // Sense Remote (S22, IG-6): the secret half stays with the service.
+                #[cfg(windows)]
+                let pair = {
+                    let (_, pk) = pair;
+                    (Vec::new(), pk)
+                };
+                Some(pair)
             } else {
                 None
             };
@@ -1643,9 +1650,15 @@ async fn handle(data: Data, stream: &mut Connection) {
             let config2 = Config2::get();
             let mut config2 = config2;
             remove_preserved_keys(&mut config2.options);
+            // Sense Remote (S22, IG-6): the secret device key stays with the service. (macOS: the
+            // user's `--server` signs and needs it.)
+            #[cfg(windows)]
+            let config = crate::sense::device_key::for_client(Config::get());
+            #[cfg(not(windows))]
+            let config = Config::get();
             allow_err!(
                 stream
-                    .send(&Data::SyncConfig(Some((Config::get(), config2).into())))
+                    .send(&Data::SyncConfig(Some((config, config2).into())))
                     .await
             );
         }

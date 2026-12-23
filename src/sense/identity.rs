@@ -17,6 +17,10 @@
 //! Fix: before installing, the setup process stores its ID and key pair synchronously and
 //! marks its config file as just written; the import condition lives here (`import_runs`) and
 //! is tested; registration sends the ID and key of that same file.
+//!
+//! Windows since S22 (IG-6): the setup process has no key pair at all; `device_key` decides what
+//! the import does and registration sends the identity the service published. The rule below
+//! still decides whether a full copy left by an older version may be taken.
 
 use hbb_common::base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use std::time::SystemTime;
@@ -53,7 +57,7 @@ pub fn import_runs(
 /// Sense Remote (Mac M2): macOS uses the same rule before the privileged copy; there it is the
 /// whole copy decision (the script always replaces root's config with a complete source,
 /// upstream's "newer than" conditions do not apply).
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn stored_for_import(file_is_empty: bool) -> Result<(), &'static str> {
     if file_is_empty {
         Err("identity-store")

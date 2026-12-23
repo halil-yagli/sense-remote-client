@@ -282,10 +282,10 @@ jobs:
           # master'daki Windows derlemesinde koşmaya devam eder.
           cargo test --locked --lib --features "$FEATURES" --             --skip keyboard::shortcuts::tests::alt_only_shortcut_neutralizes_windows_menu
 
-      # Sense Remote: libs/hbb_common yamasının (store_path yeniden deneme) testleri.
+      # Sense Remote: libs/hbb_common yamalarının testleri (store_path yeniden deneme, cihaz anahtarı).
       - name: Run the hbb_common patch tests
         shell: bash
-        run: cargo test --locked -p hbb_common --lib sense_store_retry_tests
+        run: cargo test --locked -p hbb_common --lib sense_
 
   # Mac koduna (cfg(target_os = "macos")) PR'da derleme denetimi: Linux işi bunu derlemez, Mac
   # derlemesi ise yalnız master'da koşardı (Mac'e özgü kırık sürüm gününe kalıyordu). Yalnız

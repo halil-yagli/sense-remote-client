@@ -2098,6 +2098,13 @@ pub fn sense_ui_sessions() -> (Vec<u32>, Vec<u32>) {
     (tray, main_window)
 }
 
+/// Sense Remote (S22, IG-6): closes the main windows (not the tray, not the service).
+pub fn sense_close_main_windows() {
+    let name = format!("{}.exe", crate::get_app_name());
+    let pids = crate::platform::get_pids_of_process_with_args::<_, &str>(&name, &[]);
+    allow_err!(kill_process_by_pids(&name, pids));
+}
+
 /// Sense Remote (YŞ, #193): starts the tray again in the sessions it ran in and the main window
 /// only where it was open, minimized and without the focus. Never session 0. Only as SYSTEM
 /// (the caller is the service or the guard); anything else is left to the next sign-in.

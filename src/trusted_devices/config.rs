@@ -47,6 +47,14 @@ pub async fn update_auth<T: Send + 'static>(
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos", test))]
 pub fn sync_config(value: Config, options: Config2) -> ResultType<()> {
     let _storage = super::storage()?;
+    // Sense Remote (S22, IG-6): on Windows only user processes come here; no secret device key
+    // goes into a profile.
+    #[cfg(windows)]
+    let value = crate::sense::device_key::for_profile(
+        value,
+        Config::get(),
+        crate::sense::device_key::may_settle(),
+    );
     Config::set(value);
     if uses_windows_host_profile() {
         Config2::set_preserving_keys(options.clone(), keys::IPC_PRESERVED_KEYS);
