@@ -99,6 +99,11 @@ jobs:
     name: verify release tag
     if: ${{ startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
       version: ${{ steps.check.outputs.version }}
     steps:
@@ -201,6 +206,20 @@ jobs:
               ;;
           esac
 
+      # Surum 22 (07-05): istemciye gomulecek ID ve aktarma adresi (degisken ya da koddaki
+      # varsayilan) cozulmuyor ya da TCP 21116/21117 yanit vermiyorsa derleme baslamaz.
+      - name: Check that the built-in servers answer
+        shell: bash
+        run: node .github/scripts/sense-release-gate.mjs server
+
+      # Surum 22 (07-09): onceki etiketten beri master'a giren her PR'in denetimi, birlesen son
+      # commit'inde yesil olmali. Mac makinesi bulunamadiysa uyariyla gecer (Mac'i bu kosu sinar).
+      - name: Check that the merged pull requests are green
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/sense-release-gate.mjs pr-check "$GITHUB_SHA"
+
   # Her kosuda (hizli, Linux): imza ve anahtar betikleri shellcheck + birim testi (gecici deneme
   # anahtari, sahte gh; sir kullanmaz) ve deneme surumu girdisinin denetimi. Dusmesi derlemeyi
   # baslatmadan durdurur.
@@ -249,6 +268,14 @@ jobs:
         if: ${{ vars.SENSE_RELEASE_KEYS != '' || vars.SENSE_TRIAL_RELEASE_KEYS != '' }}
         shell: bash
         run: bash .github/scripts/sense-sign-build.sh check-keys
+
+      # Etiket disinda yalniz bilgi (derlemeyi durdurmaz): master kosusu, etiketten once adresin
+      # GitHub kosucusundan erisilebildigini gosterir. Etikette ayni denetim verify-tag'dedir.
+      - name: Check that the built-in servers answer (information)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        continue-on-error: true
+        shell: bash
+        run: node .github/scripts/sense-release-gate.mjs server
 
       - name: Shellcheck the signing scripts
         shell: bash
@@ -1166,3 +1193,25 @@ jobs:
             --repo "$REPO" --draft --verify-tag \
             --title "Sense Remote ${VERSION}" \
             --notes "Taslak. Imzasiz Windows kurulum dosyasi ve ${MAC_NOTE}; dogrulama icin SHA256SUMS.txt ve yapi beyanlari (*.yapi.json, yapi anahtariyla imzali). Surum notlari yayindan once eklenir."
+
+  # Surum 22 (07-11): GitHub'da herkese acik eski bir surum kalmis mi. Taslaktan SONRA kosar:
+  # kirmizi olmasi yeni taslagi etkilemez, yalniz eski surumun taslaga cekilmesini ister. Jeton salt
+  # okur; taslaklari gormez, yalniz yayindakileri gorur.
+  public-releases:
+    name: public releases
+    needs: [release-draft]
+    if: ${{ !cancelled() && needs.release-draft.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout history
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that no older release is public
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/sense-release-gate.mjs public-releases "$GITHUB_REF_NAME"
