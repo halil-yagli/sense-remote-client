@@ -5588,7 +5588,10 @@ impl Connection {
                         ((display.width() as f64) / scale).round() as _,
                         (display.height() as f64 / scale).round() as _,
                     );
+                    // Sense Remote (S21): the size the screen keeps when the change is refused.
+                    let mut sense_before = None;
                     if record_changed {
+                        sense_before = display_service::sense_last_changed_resolution(&name);
                         display_service::set_last_changed_resolution(
                             &name,
                             original,
@@ -5605,6 +5608,9 @@ impl Connection {
                             r.height,
                             e
                         );
+                        if record_changed {
+                            display_service::sense_resolution_refused(&name, sense_before, original);
+                        }
                     }
                 }
             }

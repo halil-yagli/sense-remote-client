@@ -1327,8 +1327,7 @@ fn session_ended(key: &str, reason: Reason, peer: Option<String>) {
                 // their files first.
                 std::thread::sleep(Duration::from_secs(2));
                 record.to_ms = super::diag::now_ms();
-                let outcome = send_pending(&record);
-                retry::first_sent(record, outcome);
+                send_first(record);
             } else {
                 retry::forget(&super::diag::writer::events_dir(), &record);
                 log::info!("Sense Remote: session log skipped, {per_hour} an hour is the limit");
@@ -1799,6 +1798,14 @@ fn send_pending(p: &retry::Pending) -> Outcome {
     )
 }
 
+/// The first send of a record. Its log files end here: what is written while the panel answers
+/// slowly belongs to the next session, also when this record goes again later.
+fn send_first(mut record: retry::Pending) {
+    record.until = Some(snapshot_offsets(SystemTime::now()));
+    let outcome = send_pending(&record);
+    retry::first_sent(record, outcome);
+}
+
 /// The record of a connection the previous run left open (its slot is taken).
 fn send_left_open(reason: Reason, meta: Meta, offsets: Offsets, from_ms: i64) {
     let record = retry::Pending {
@@ -1812,8 +1819,7 @@ fn send_left_open(reason: Reason, meta: Meta, offsets: Offsets, from_ms: i64) {
         tries: 0,
         next_s: 0,
     };
-    let outcome = send_pending(&record);
-    retry::first_sent(record, outcome);
+    send_first(record);
 }
 
 /// Read, clean, sign and send. Blocking; runs on its own thread. Sessions of two connections
@@ -1915,8 +1921,7 @@ pub fn trigger_auto(reason: Reason, peer: Option<String>) {
         .name("sense-log-upload".to_owned())
         .spawn(move || {
             if take_slot(OPTION_SENT, AUTO_PER_HOUR, now_s()) {
-                let outcome = send_pending(&record);
-                retry::first_sent(record, outcome);
+                send_first(record);
             } else {
                 log::info!("Sense Remote: log send skipped, {AUTO_PER_HOUR} an hour is the limit");
             }
