@@ -202,15 +202,26 @@ fn get_or_create_service(
 
 /// Remove a service from the global registry
 fn remove_service(service_id: &str) {
-    let mut services = TERMINAL_SERVICES.lock().unwrap();
-    if let Some(service) = services.remove(service_id) {
-        log::info!("Removed service: {}", service_id);
-        // Close all terminals in the service
-        let sessions = service.lock().unwrap().sessions.clone();
-        for (_, session) in sessions.iter() {
-            let mut session = session.lock().unwrap();
-            session.stop();
-        }
+    if let Some(service) = take_service(service_id) {
+        stop_service(&service);
+    }
+}
+
+/// Sense Remote (Sürüm 22): out of the registry, whose lock is free again before the sessions
+/// stop. `stop` waits for a session's threads; one that does not end must not hold up every other
+/// terminal.
+fn take_service(service_id: &str) -> Option<Arc<Mutex<PersistentTerminalService>>> {
+    let service = TERMINAL_SERVICES.lock().unwrap().remove(service_id)?;
+    log::info!("Removed service: {}", service_id);
+    Some(service)
+}
+
+/// Close all terminals in the service
+fn stop_service(service: &Mutex<PersistentTerminalService>) {
+    let sessions = service.lock().unwrap().sessions.clone();
+    for (_, session) in sessions.iter() {
+        let mut session = session.lock().unwrap();
+        session.stop();
     }
 }
 
@@ -225,10 +236,14 @@ pub fn set_owner(service_id: &str, owner: Option<crate::sense::person_floor::Per
 /// not end when the permission went. Ends every service when terminals are off on this computer
 /// (`allowed`), and those of a person whose proof no longer counts (`admits`).
 fn end_revoked(allowed: bool, admits: impl Fn(&crate::sense::person_floor::Person) -> bool) {
-    let ended: Vec<String> = TERMINAL_SERVICES
+    let services: Vec<_> = TERMINAL_SERVICES
         .lock()
         .unwrap()
         .iter()
+        .map(|(id, service)| (id.clone(), service.clone()))
+        .collect();
+    let ended: Vec<String> = services
+        .into_iter()
         .filter(|(_, service)| {
             !allowed
                 || service
@@ -238,11 +253,14 @@ fn end_revoked(allowed: bool, admits: impl Fn(&crate::sense::person_floor::Perso
                     .as_ref()
                     .is_some_and(|owner| !admits(owner))
         })
-        .map(|(id, _)| id.clone())
+        .map(|(id, _)| id)
         .collect();
     for id in ended {
         log::info!("Sense Remote: terminal ends, its permission was taken away");
-        remove_service(&id);
+        if let Some(service) = take_service(&id) {
+            // One that does not stop must not hold up the next ones.
+            thread::spawn(move || stop_service(&service));
+        }
     }
 }
 
@@ -2154,7 +2172,7 @@ mod tests {
     // access or the computer's terminal permission goes; another person's one stays.
     #[test]
     fn a_persistent_terminal_ends_with_its_permission() {
-        use super::{end_revoked, generate_service_id, get_or_create_service, get_service, set_owner};
+        use super::*;
         use crate::sense::person_floor::Person;
         let service = |uid: Option<&str>| {
             let id = generate_service_id();
@@ -2174,6 +2192,22 @@ mod tests {
         assert!(get_service(&b).is_some());
         end_revoked(false, |_| true);
         assert!(get_service(&b).is_none() && get_service(&nobody).is_none());
+
+        // A session that does not stop holds up neither the other terminals nor the next check.
+        let c = service(Some("usr_c"));
+        let session = Arc::new(Mutex::new(TerminalSession::new(1, 24, 80)));
+        let sessions = [(1, session.clone())].into_iter().collect();
+        get_service(&c).unwrap().lock().unwrap().sessions = sessions;
+        let stuck = session.lock().unwrap();
+        let check = thread::spawn(|| end_revoked(false, |_| true));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !check.is_finished() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let held_up = !check.is_finished();
+        drop(stuck);
+        check.join().unwrap();
+        assert!(!held_up && get_service(&c).is_none());
     }
 
     #[test]

@@ -289,8 +289,14 @@ impl LivePermissions {
 }
 
 /// Sense Remote (Sürüm 22): why an open connection ends when the panel changed the person's access:
-/// the same text a new login with that proof gets (`Refusal::Policy("actor_invalid")`).
-pub const PERSON_REVOKED: &str = r#"sense_refused {"neden":"actor_invalid"}"#;
+/// the same text a new login with that proof gets (`Refusal::Policy("actor_invalid")`), or
+/// (`"actor_no_connect"`) one by a person who may no longer reach this computer.
+pub fn person_revoked(ended: super::person_floor::Ended) -> &'static str {
+    match ended {
+        super::person_floor::Ended::Outdated => r#"sense_refused {"neden":"actor_invalid"}"#,
+        super::person_floor::Ended::Blocked => r#"sense_refused {"neden":"actor_no_connect"}"#,
+    }
+}
 
 /// A connection that is nothing but one permission (files, terminal, tunnel) ends when that is
 /// taken away; the reason is the text a new login would get. The camera has its own check
@@ -659,8 +665,15 @@ mod tests {
 
     #[test]
     fn a_changed_access_ends_with_the_login_text() {
-        let refusal = crate::sense::actor::Refusal::Outdated;
-        assert_eq!(Refusal::Policy(refusal.code()).login_error(), PERSON_REVOKED);
+        use crate::sense::{actor, person_floor::Ended};
+        for (ended, code) in [
+            (Ended::Outdated, "actor_invalid"),
+            (Ended::Blocked, "actor_no_connect"),
+        ] {
+            let refusal = actor::Refusal::from(ended);
+            assert_eq!(refusal.code(), code);
+            assert_eq!(Refusal::Policy(code).login_error(), person_revoked(ended));
+        }
     }
 
     #[test]

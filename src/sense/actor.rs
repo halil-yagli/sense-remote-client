@@ -21,8 +21,8 @@
 //! Limits (for the security review): the envelope is public signed data kept in the Controller
 //! user's config folder; whoever copies it from that computer could present it for up to its
 //! `exp` while claiming that computer's id. It still needs the Host's password. The envelope
-//! does not list which Hosts the person may reach (the panel's project visibility does that on
-//! the Controller's list), so the Host checks the person and the permissions, not the project.
+//! does not list which Hosts the person may reach; the Host's own envelope names the people who
+//! may not reach it (`person_floor`, Sürüm 22), which the Host has from its last heartbeat.
 
 use super::{
     envelope_keys::TrustedKey,
@@ -72,6 +72,15 @@ pub enum Refusal {
     /// Sürüm 22: valid, but issued before the panel changed what this person may do.
     Outdated,
     NoConnect,
+}
+
+impl From<person_floor::Ended> for Refusal {
+    fn from(ended: person_floor::Ended) -> Self {
+        match ended {
+            person_floor::Ended::Outdated => Refusal::Outdated,
+            person_floor::Ended::Blocked => Refusal::NoConnect,
+        }
+    }
 }
 
 impl Refusal {
@@ -164,11 +173,13 @@ pub fn verify_proof_now(proof: &str, peer_id: &str) -> Result<Actor, Refusal> {
     }
     let actor = checked?;
     // Sense Remote (Sürüm 22): not when the panel changed this person's access since.
-    if !person_floor::admits_now(&actor.person()) {
-        log::warn!("Sense Remote: controller proof is from before an access change");
-        return Err(Refusal::Outdated);
+    match person_floor::ended_now(&actor.person()) {
+        None => Ok(actor),
+        Some(ended) => {
+            log::warn!("Sense Remote: controller proof does not count here: {ended:?}");
+            Err(ended.into())
+        }
     }
-    Ok(actor)
 }
 
 /// Sense Remote (Sürüm 21): the time a proof is checked against. A Host whose own clock is wrong

@@ -1669,8 +1669,8 @@ impl Connection {
     // Controller comes back with a new proof if the person still may.
     fn sense_scope_revoked(&self) -> Option<&'static str> {
         if let Some(person) = &self.sense_person {
-            if !crate::sense::person_floor::admits_now(person) {
-                return Some(crate::sense::conn_policy::PERSON_REVOKED);
+            if let Some(ended) = crate::sense::person_floor::ended_now(person) {
+                return Some(crate::sense::conn_policy::person_revoked(ended));
             }
         }
         crate::sense::conn_policy::scope_revoked(self.authed_conn_type(), |key| {

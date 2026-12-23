@@ -7,6 +7,10 @@
 //! `person_floor`: earlier builds refuse an envelope with a field they do not know. Each envelope
 //! carries the whole list; one without it clears it.
 //!
+//! `iat` = `BLOCKED_IAT`: the person is not a member of any project of this computer (YH v3 P9:
+//! "Bilgisayarlara bağlanma: üyesi olduğu projelerin bilgisayarları"), so no proof counts here,
+//! however new. The panel leaves the entry out again when the person becomes a member.
+//!
 //! The list is stored as an option next to the envelope's settings, written, undone and protected
 //! together with them (`envelope::is_panel_option`), so it is still there after a restart. It is
 //! checked at the login (`actor::verify_proof_now`) and every second while a connection is open.
@@ -21,6 +25,8 @@ pub const OPTION_PERSON_FLOOR: &str = "sense-person-floor";
 const MAX_ENTRIES: usize = 200;
 const MAX_UID_CHARS: usize = 64;
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
+/// The panel's `PERSON_BLOCKED_IAT`: no proof of the person counts on this computer.
+const BLOCKED_IAT: i64 = MAX_SAFE_INTEGER;
 
 /// One person: proofs issued before `iat` (Unix seconds) are not valid.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,15 +68,28 @@ pub fn with_floor(
     options
 }
 
-/// Whether a proof still counts under the stored list. Pure.
-pub fn admits(stored: &str, person: &Person) -> bool {
+/// Why a person's proof does not count here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// Issued before the panel changed the person's access; a new one may count.
+    Outdated,
+    /// The person may not reach this computer; a new proof does not help.
+    Blocked,
+}
+
+/// Whether a proof still counts under the stored list (`None`). Pure.
+pub fn ended(stored: &str, person: &Person) -> Option<Ended> {
     if stored.is_empty() {
-        return true;
+        return None;
     }
     match serde_json::from_str::<Vec<Entry>>(stored) {
-        Ok(list) => !list
+        Ok(list) => list
             .iter()
-            .any(|entry| entry.uid == person.uid && person.iat < entry.iat),
+            .find(|entry| entry.uid == person.uid && person.iat < entry.iat)
+            .map(|entry| match entry.iat {
+                BLOCKED_IAT => Ended::Blocked,
+                _ => Ended::Outdated,
+            }),
         // Only this module writes it, from a verified envelope. Refusing everybody would shut the
         // computer off until the next envelope.
         Err(_) => {
@@ -79,14 +98,18 @@ pub fn admits(stored: &str, person: &Person) -> bool {
                 error,
                 "Sense Remote: the stored list of ended proofs can not be read"
             );
-            true
+            None
         }
     }
 }
 
-/// `admits` with the list of the last applied envelope.
+/// `ended` with the list of the last applied envelope.
+pub fn ended_now(person: &Person) -> Option<Ended> {
+    ended(&Config::get_option(OPTION_PERSON_FLOOR), person)
+}
+
 pub fn admits_now(person: &Person) -> bool {
-    admits(&Config::get_option(OPTION_PERSON_FLOOR), person)
+    ended_now(person).is_none()
 }
 
 #[cfg(test)]
@@ -99,6 +122,10 @@ mod tests {
 
     fn person(uid: &str, iat: i64) -> Person {
         Person { uid: uid.to_owned(), iat }
+    }
+
+    fn admits(stored: &str, person: &Person) -> bool {
+        ended(stored, person).is_none()
     }
 
     fn stored(list: &[Entry]) -> String {
@@ -118,6 +145,19 @@ mod tests {
             assert!(admits(&list, &person(uid, 1)), "{uid:?}");
         }
         assert!(!admits(&list, &person("usr_c", 4_999)));
+    }
+
+    #[test]
+    fn a_person_without_a_project_of_this_computer_is_refused_with_any_proof() {
+        let list = [entry("usr_a", BLOCKED_IAT), entry("usr_b", 1_000)];
+        assert!(list_is_valid(&list));
+        let list = stored(&list);
+        for iat in [1, 1_000, 4_000_000_000] {
+            assert_eq!(ended(&list, &person("usr_a", iat)), Some(Ended::Blocked));
+        }
+        assert_eq!(ended(&list, &person("usr_b", 999)), Some(Ended::Outdated));
+        assert_eq!(ended(&list, &person("usr_b", 1_000)), None);
+        assert_eq!(ended(&list, &person("usr_c", 1)), None);
     }
 
     #[test]
@@ -183,9 +223,9 @@ mod tests {
         assert_eq!(mac.matches("&verified.body.settings()").count(), 1);
         let actor = include_str!("actor.rs").replace("\r\n", "\n");
         let now = actor.find("pub fn verify_proof_now(").unwrap();
-        assert!(actor[now..now + 900].contains("person_floor::admits_now("));
+        assert!(actor[now..now + 900].contains("person_floor::ended_now("));
         let conn = include_str!("../server/connection.rs").replace("\r\n", "\n");
-        assert_eq!(conn.matches("person_floor::admits_now(").count(), 1);
+        assert_eq!(conn.matches("person_floor::ended_now(").count(), 1);
         assert!(conn.contains("self.sense_person = Some(actor.person());"));
         assert!(conn.contains("terminal_service::set_owner("));
     }
