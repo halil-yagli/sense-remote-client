@@ -65,8 +65,16 @@ pub fn told() {
     TOLD.store(true, Ordering::SeqCst);
 }
 
-/// Adds `sense.asleep`, outside the signed report.
+/// Adds `sense.asleep`, outside the signed report. Only for a panel that knows this version's
+/// fields (one panel release reads both, `update_retry` names it); any other gets the body as it was.
 pub fn extend_heartbeat(sense: &mut Value) {
+    extend(sense, super::report_sig::panel_has(super::update::PANEL_CAP_RETRY));
+}
+
+fn extend(sense: &mut Value, panel_reads: bool) {
+    if !panel_reads {
+        return;
+    }
     if DARK.load(Ordering::SeqCst) || notice_holds(*notice(), Instant::now()) {
         sense["asleep"] = Value::Bool(true);
     }
@@ -278,9 +286,13 @@ mod tests {
 
     #[test]
     fn asleep_is_sent_only_between_the_notice_and_the_wake() {
+        let body = |panel_reads| {
+            let mut sense = serde_json::json!({ "role": "host" });
+            extend(&mut sense, panel_reads);
+            sense.to_string()
+        };
         let asleep = || {
-            let mut sense = serde_json::json!({});
-            extend_heartbeat(&mut sense);
+            let sense: Value = serde_json::from_str(&body(true)).unwrap();
             sense.get("asleep").cloned()
         };
         assert_eq!(asleep(), None);
@@ -289,7 +301,10 @@ mod tests {
         will_sleep(Duration::from_millis(100));
         assert!(start.elapsed() < Duration::from_secs(5));
         assert_eq!(asleep(), Some(Value::Bool(true)));
+        // Today's panel: the body is the same to the byte, also right before sleep.
+        assert_eq!(body(false), r#"{"role":"host"}"#);
         awake();
+        assert_eq!(body(true), r#"{"role":"host"}"#);
         assert_eq!(asleep(), None);
         // A sleep that never came does not hold for ever.
         let then = Instant::now();

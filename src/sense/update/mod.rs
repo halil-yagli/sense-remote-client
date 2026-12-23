@@ -271,7 +271,7 @@ pub struct UpdateStatus {
 
 /// `sense_panel_caps` name: the panel knows `sense.update.retry_at`. An older panel would refuse
 /// the whole heartbeat extension with it.
-const PANEL_CAP_RETRY: &str = "update_retry";
+pub const PANEL_CAP_RETRY: &str = "update_retry";
 
 impl UpdateStatus {
     /// Pure: without the fields this panel does not know.
