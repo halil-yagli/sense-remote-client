@@ -148,7 +148,7 @@ pub fn remove_open(dir: &Path, sid: &str) {
     }
 }
 
-/// Reads and removes the markers left by the previous run (newest first, at most [`MAX_OPEN`];
+/// Reads and removes the markers left by the previous run (newest first, at most [`MAX_OPEN`] of each kind;
 /// the rest are removed unread).
 pub fn take_open(dir: &Path) -> Vec<OpenSession> {
     let open = dir.join(OPEN_DIR);
@@ -175,7 +175,13 @@ pub fn take_open(dir: &Path) -> Vec<OpenSession> {
         }
     }
     out.sort_by(|a, b| b.started_s.cmp(&a.started_s));
-    out.truncate(MAX_OPEN);
+    // Sense Remote (S21): connections left open and ended records that wait have their own limit.
+    let (mut open_n, mut ended_n) = (0, 0);
+    out.retain(|s| {
+        let n = if s.ended_s.is_some() { &mut ended_n } else { &mut open_n };
+        *n += 1;
+        *n <= MAX_OPEN
+    });
     out
 }
 
@@ -204,6 +210,28 @@ mod tests {
         assert!(newest_unseen(&flags, 3000).is_none());
         let server = flags.iter().find(|f| f.p == "server").unwrap();
         assert_eq!(server.s.as_deref(), Some("h1-2"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn waiting_records_and_open_connections_have_their_own_limit() {
+        let dir = temp_dir("limits");
+        for i in 0..(MAX_OPEN as i64 + 2) {
+            for (kind, ended_s) in [("h", None), ("c", Some(5000))] {
+                write_open(
+                    &dir,
+                    &OpenSession {
+                        sid: format!("{kind}{i}-1"),
+                        started_s: 1000 + i,
+                        ended_s,
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+        let taken = take_open(&dir);
+        assert_eq!(taken.iter().filter(|s| s.ended_s.is_some()).count(), MAX_OPEN);
+        assert_eq!(taken.len(), 2 * MAX_OPEN);
         let _ = fs::remove_dir_all(&dir);
     }
 
