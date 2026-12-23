@@ -169,7 +169,7 @@ pub use win::*;
 #[cfg(windows)]
 mod win {
     use super::*;
-    use hbb_common::log;
+    use hbb_common::{log, tokio};
     use std::{
         sync::{Mutex, MutexGuard, Once},
         time::Duration,
