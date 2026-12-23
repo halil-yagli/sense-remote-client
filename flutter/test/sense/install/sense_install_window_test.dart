@@ -8,7 +8,7 @@ import 'package:flutter_hbb/sense/sense.dart';
 import 'package:flutter_hbb/sense/screens/install/sense_install_wizard.dart';
 
 import 'sense_install_upgrade_test.dart' show FakeUpgrade;
-import 'sense_install_wizard_test.dart' show FakeBackend, frames;
+import 'sense_install_wizard_test.dart' show FakeBackend, frames, pumpWizard, tap, toSummary;
 
 Future<void> pumpAt(WidgetTester tester, Size size, FakeUpgrade upgrade,
     {bool mac = false}) async {
@@ -64,12 +64,16 @@ void main() {
   // Sürüm 22: the fade at the top edge appears after the first pixel; the page stays where the
   // finger or the wheel took it.
   testWidgets('a long step scrolls to its end and back', (tester) async {
-    await pumpAt(tester, const Size(800, 330), FakeUpgrade());
-    expect(tester.takeException(), isNull);
+    final backend = FakeBackend();
+    await pumpWizard(tester, backend);
+    await toSummary(tester, backend);
+    await tap(tester, 'sense-advanced');
     final page = find.byKey(const Key('sense-install-scroll'));
     ScrollPosition position() => tester
         .state<ScrollableState>(find.descendant(of: page, matching: find.byType(Scrollable)).first)
         .position;
+    position().jumpTo(0);
+    await frames(tester);
     final end = position().maxScrollExtent;
     expect(end, greaterThan(20), reason: 'the page must be longer than the window');
 
