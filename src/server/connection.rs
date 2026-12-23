@@ -380,9 +380,9 @@ pub struct Connection {
     sense_recording_since: Option<Instant>,
     // Sense Remote (S12): chat messages and chat files of this connection, for the closing audit.
     sense_chat: crate::sense::chat_file::ConnCounts,
-    // Sense Remote (karar #84): a video frame went out on this connection (a desktop connection
-    // that closes without one sends the logs to the panel).
-    sense_video_sent: bool,
+    // Sense Remote (karar #84, Sürüm 21): the panel's record of an authorized desktop
+    // connection; written when it goes away, however the connection ends.
+    sense_record: Option<HostRecord>,
     // Sense Remote (Sürüm 14, GÖR-B; S5 O11 G8): the video call's gate on this connection.
     sense_cam: crate::sense::video_call::link::HostLink,
     // Sense Remote (Sürüm 14, GÖR-B; O22): what a "Kamerayı görüntüle" connection last told
@@ -413,6 +413,15 @@ pub struct Connection {
     // Sense Remote (Sürüm 14, G3 G4): the Controller's panel-signed identity was verified and its
     // permissions are in `control_permissions` (also sent with the audit record).
     sense_actor_verified: bool,
+    // Sense Remote (Sürüm 21): that person's e-mail, as the panel signed it ("" = none).
+    sense_actor_email: String,
+    // Sense Remote (Sürüm 21): permissions the panel took away while this connection is open.
+    sense_live: crate::sense::conn_policy::LivePermissions,
+    // Sense Remote (Sürüm 21): this connection locked the Host's own mouse and keyboard.
+    sense_input_locked: bool,
+    // Sense Remote (Sürüm 21): the older connection of this session that holds the curtain;
+    // taken over right after the login.
+    sense_curtain_from: Option<i32>,
     last_test_delay: Option<Instant>,
     network_delay: u32,
     lock_after_session_end: bool,
@@ -601,7 +610,7 @@ impl Connection {
             awaiting_2fa: false,
             sense_recording_since: None,
             sense_chat: Default::default(),
-            sense_video_sent: false,
+            sense_record: None,
             sense_cam: Default::default(),
             sense_view_cam_sent: None,
             sense_offers: Vec::new(),
@@ -639,6 +648,10 @@ impl Connection {
             privacy_mode: Self::permission(keys::OPTION_ENABLE_PRIVACY_MODE, &control_permissions),
             control_permissions,
             sense_actor_verified: false,
+            sense_actor_email: String::new(),
+            sense_live: Default::default(),
+            sense_input_locked: false,
+            sense_curtain_from: None,
             last_test_delay: None,
             network_delay: 0,
             lock_after_session_end: false,
@@ -853,6 +866,9 @@ impl Connection {
                             }
                             if &name == "keyboard" {
                                 conn.keyboard = enabled;
+                                if !enabled {
+                                    conn.sense_release_input_lock();
+                                }
                                 conn.send_permission(Permission::Keyboard, enabled).await;
                                 // Until authorized, only record the value; try_sub_monitor_services subscribes from it.
                                 if let Some(s) = conn.server.upgrade().filter(|_| conn.authorized) {
@@ -898,6 +914,16 @@ impl Connection {
                             } else if &name == "file" {
                                 conn.file = enabled;
                                 conn.send_permission(Permission::File, enabled).await;
+                                // Sense Remote (Sürüm 21): also when the panel switched it off,
+                                // where the connection manager did not see the change.
+                                #[cfg(target_os = "windows")]
+                                {
+                                    let on = conn.file_transfer_enabled();
+                                    conn.send_to_cm(ipc::Data::ClipboardFileEnabled(on));
+                                }
+                                if !enabled {
+                                    conn.sense_stop_session_files().await;
+                                }
                                 #[cfg(feature = "unix-file-copy-paste")]
                                 if !enabled {
                                     conn.try_empty_file_clipboard();
@@ -918,6 +944,9 @@ impl Connection {
                                 conn.send_permission(Permission::Recording, enabled).await;
                             } else if &name == "block_input" {
                                 conn.block_input = enabled;
+                                if !enabled {
+                                    conn.sense_release_input_lock();
+                                }
                                 conn.send_permission(Permission::BlockInput, enabled).await;
                             } else if &name == "privacy_mode" {
                                 // Keep permission state and runtime state consistent:
@@ -947,11 +976,15 @@ impl Connection {
                                                     conn.send(msg_out).await;
                                                     // Turn-off failed, so revert CM's optimistic toggle
                                                     // and keep the previous permission value.
-                                                    conn.send_to_cm(ipc::Data::SwitchPermission {
-                                                        name: "privacy_mode".to_owned(),
-                                                        enabled: conn.privacy_mode,
-                                                    });
-                                                    continue;
+                                                    // Sense Remote (Sürüm 21): not when the panel took
+                                                    // the permission away; that stays off.
+                                                    if !conn.sense_live.is_revoked("privacy_mode") {
+                                                        conn.send_to_cm(ipc::Data::SwitchPermission {
+                                                            name: "privacy_mode".to_owned(),
+                                                            enabled: conn.privacy_mode,
+                                                        });
+                                                        continue;
+                                                    }
                                                 }
                                             }
                                         }
@@ -1141,10 +1174,9 @@ impl Connection {
                     }
                 }
                 Some((instant, value)) = rx_video.recv() => {
-                    if !conn.sense_video_sent
-                        && matches!(&value.union, Some(message::Union::VideoFrame(_)))
-                    {
-                        conn.sense_video_sent = true;
+                    if let Some(record) = conn.sense_record.as_mut().filter(|r| !r.video_sent) {
+                        record.video_sent =
+                            matches!(&value.union, Some(message::Union::VideoFrame(_)));
                     }
                     if !conn.video_ack_required {
                         if let Some(message::Union::VideoFrame(vf)) = &value.union {
@@ -1304,6 +1336,34 @@ impl Connection {
                         conn.on_close(reason, true).await;
                         break;
                     }
+                    // Sense Remote (Sürüm 21): a permission the panel took away ends here too, not
+                    // only at the next login. Files, terminal and tunnel connections end; a remote
+                    // session goes on without it, on the same path as the Host card's switch.
+                    if let Some(reason) = conn.sense_scope_revoked() {
+                        conn.send_close_reason_no_retry(reason).await;
+                        conn.on_close(reason, true).await;
+                        break;
+                    }
+                    if conn.authorized {
+                        let cps = &conn.control_permissions;
+                        let gone = conn.sense_live.tick(|key| Self::permission(key, cps));
+                        for name in gone {
+                            log::info!("Sense Remote: {name} was switched off by the panel");
+                            let off = || ipc::Data::SwitchPermission {
+                                name: name.to_owned(),
+                                enabled: false,
+                            };
+                            tx_from_cm_holder.send(off()).ok();
+                            // The Host card reads only this one back.
+                            if name == "privacy_mode" {
+                                conn.send_to_cm(off());
+                            }
+                        }
+                    }
+                    if let Some(old) = conn.sense_curtain_from.filter(|_| conn.authorized) {
+                        conn.sense_curtain_from = None;
+                        conn.sense_take_over_curtain(old).await;
+                    }
                     // Sense Remote (O11): microphone level for the Host card during a call.
                     if conn.voice_calling {
                         if let Some(level) = crate::sense::chat_file::level_for_cm() {
@@ -1350,6 +1410,10 @@ impl Connection {
             }
         }
 
+        // Sense Remote (karar #84, #86; Sürüm 21): every desktop connection leaves its record for
+        // the panel. First of all: the steps below may wait for the system.
+        drop(conn.sense_record.take());
+
         #[cfg(feature = "unix-file-copy-paste")]
         {
             conn.try_empty_file_clipboard();
@@ -1370,14 +1434,6 @@ impl Connection {
         conn.sense_set_recording(false);
         // Sense Remote (H2): the connection goes into the Host's "Son bağlantılar" list.
         crate::sense::host_recent::ended(conn.inner.id());
-        // Sense Remote (karar #84, #86): every desktop connection leaves its record for the
-        // panel; one where no picture ever went out is marked.
-        crate::sense::log_upload::host_closed(
-            conn.inner.id(),
-            conn.is_authed_remote_conn(),
-            conn.sense_video_sent,
-            &conn.lr.my_id,
-        );
         // Sense Remote (S12): counts only, never the chat text or file names.
         conn.post_conn_audit(json!({
             "action": "close",
@@ -1487,8 +1543,15 @@ impl Connection {
             log::info!("Running port forwarding loop");
             self.stream.set_raw();
             let mut hbbs_rx = crate::hbbs_http::sync::signal_receiver();
+            // Sense Remote (Sürüm 21): the tunnel permission is also checked while it is open.
+            let mut sense_timer = crate::rustdesk_interval(time::interval(Duration::from_secs(1)));
             loop {
                 tokio::select! {
+                    _ = sense_timer.tick() => {
+                        if let Some(reason) = self.sense_scope_revoked() {
+                            bail!("{reason}");
+                        }
+                    }
                     Some(data) = rx_from_cm.recv() => {
                         match data {
                             ipc::Data::Close => {
@@ -1553,8 +1616,101 @@ impl Connection {
         self.send(msg_out).await;
     }
 
+    // Sense Remote (Sürüm 21): the connection holding the curtain when this login is the same
+    // person coming back to the same session (`conn_policy::returns_behind_curtain`).
+    fn sense_own_curtain(&self) -> Option<i32> {
+        let owner = privacy_mode::get_privacy_mode_conn_id()?;
+        let key = self.session_key();
+        let conns = AUTHED_CONNS.lock().unwrap();
+        let old = conns.iter().find(|c| c.conn_id == owner)?;
+        crate::sense::conn_policy::returns_behind_curtain(
+            old.session_key == key,
+            key.session_id,
+            &old.actor,
+            &self.sense_actor_email,
+        )
+        .then_some(owner)
+    }
+
+    // Sense Remote (Sürüm 21): the curtain moves from the lost connection to this one, which
+    // also closes the lost one. If it can not be moved it is as if it had been switched off: the
+    // Controller is told, and may switch it on again.
+    async fn sense_take_over_curtain(&mut self, old: i32) {
+        let impl_key = privacy_mode::get_cur_impl_key().unwrap_or_default();
+        match privacy_mode::get_privacy_mode_conn_id().filter(|id| *id != 0) {
+            Some(owner) if owner == old => {
+                let turned_off = privacy_mode::turn_off_privacy(old, None);
+                if matches!(turned_off, Some(Err(_))) {
+                    // Still up, with the lost connection: the Controller is told.
+                    log::error!("Sense Remote: curtain not taken over");
+                    let msg_out = Self::turn_off_privacy_result_to_msg(turned_off, impl_key);
+                    self.send(msg_out).await;
+                    return;
+                }
+            }
+            // Switched on again meanwhile.
+            Some(_) => return,
+            None => {}
+        }
+        log::info!(
+            "Sense Remote: curtain moves from #{old} to #{}",
+            self.inner.id()
+        );
+        self.turn_on_privacy(impl_key).await;
+    }
+
+    // Sense Remote (Sürüm 21): the reason when this connection's only permission is gone.
+    fn sense_scope_revoked(&self) -> Option<&'static str> {
+        crate::sense::conn_policy::scope_revoked(self.authed_conn_type(), |key| {
+            Self::permission(key, &self.control_permissions)
+        })
+    }
+
+    // Sense Remote (Sürüm 21): the Host's own mouse and keyboard work again when the permission
+    // to lock them (or to control) goes; the Controller's switch follows.
+    fn sense_release_input_lock(&mut self) {
+        if !std::mem::take(&mut self.sense_input_locked) {
+            return;
+        }
+        self.tx_input.send(MessageInput::BlockOff).ok();
+        if let Some(tx) = &self.inner.tx {
+            Self::send_block_input_error(
+                tx,
+                back_notification::BlockInputState::BlkOffSucceeded,
+                String::new(),
+            );
+        }
+    }
+
+    // Sense Remote (Sürüm 21): the file permission went during a remote session: chat files
+    // being read stop (what is being received stops in `on_message`). Printing has its own
+    // permission; a file transfer connection ends as a whole.
+    async fn sense_stop_session_files(&mut self) {
+        if !self.is_remote() {
+            return;
+        }
+        let mut ids: Vec<i32> = self
+            .read_jobs
+            .iter()
+            .filter(|job| job.r#type != JobType::Printer)
+            .map(|job| job.id())
+            .collect();
+        self.read_jobs.retain(|job| job.r#type == JobType::Printer);
+        for id in std::mem::take(&mut self.cm_read_job_ids) {
+            self.send_fs(ipc::FS::CancelRead {
+                id,
+                conn_id: self.inner.id(),
+            });
+            ids.push(id);
+        }
+        for id in ids {
+            self.send(fs::new_error(id, "Permission denied", 0)).await;
+        }
+    }
+
     async fn check_privacy_mode_on(&mut self) -> bool {
-        if privacy_mode::is_in_privacy_mode() {
+        self.sense_curtain_from = self.sense_own_curtain();
+        if privacy_mode::is_in_privacy_mode() && self.sense_curtain_from.is_none() {
             self.send_login_error("Someone turns on privacy mode, exit")
                 .await;
             false
@@ -2055,6 +2211,11 @@ impl Connection {
             self.send_login_error(&crate::sense::single_conn::busy_message()).await;
             return false;
         }
+        // Sense Remote (Sürüm 21): the curtain may have been switched on, or changed hands,
+        // since the login request.
+        if self.is_remote() && !self.check_privacy_mode_on().await {
+            return false;
+        }
         self.lr.trusted_device_v2_token.clear();
         self.authorized = true;
         self.unauthorized_id = None;
@@ -2085,6 +2246,7 @@ impl Connection {
             self.session_key(),
             self.tx_from_authed.clone(),
             self.lr.clone(),
+            self.sense_actor_email.clone(),
         ));
         drop(sense_admission);
         // Sense Remote (H2): the Host's "Son bağlantılar" list keeps remote connections.
@@ -2092,6 +2254,7 @@ impl Connection {
             crate::sense::host_recent::started(self.inner.id(), &self.lr.my_name);
             // Sense Remote (karar #86): the connection record starts (log positions are noted).
             crate::sense::log_upload::host_started(self.inner.id(), &self.lr.my_id);
+            self.sense_record = Some(HostRecord::new(self.inner.id(), &self.lr.my_id));
         }
         self.session_last_recv_time = SESSIONS
             .lock()
@@ -3092,11 +3255,15 @@ impl Connection {
         self.recording = Self::permission(keys::OPTION_ENABLE_RECORD_SESSION, cps);
         self.block_input = Self::permission(keys::OPTION_ENABLE_BLOCK_INPUT, cps);
         self.privacy_mode = Self::permission(keys::OPTION_ENABLE_PRIVACY_MODE, cps);
+        self.sense_live =
+            crate::sense::conn_policy::LivePermissions::at_login(|key| Self::permission(key, cps));
         self.sense_actor_verified = true;
+        self.sense_actor_email = actor.email.clone();
     }
 
     /// Sense Remote (Sürüm 14, G3): whether the Host card's `SwitchPermission(name, true)` is
-    /// above the panel's permissions of this Controller (its control permissions say off).
+    /// above the panel's permissions of this Controller (its control permissions say off), or
+    /// was switched off by the panel during this connection.
     fn sense_permission_capped(&self, name: &str) -> bool {
         use hbb_common::rendezvous_proto::control_permissions::Permission as P;
         let permission = match name {
@@ -3107,12 +3274,13 @@ impl Connection {
             "recording" => P::recording,
             "block_input" => P::block_input,
             "privacy_mode" => P::privacy_mode,
-            _ => return false,
+            _ => return self.sense_live.is_revoked(name),
         };
-        self.sense_actor_verified
+        (self.sense_actor_verified
             && self.control_permissions.as_ref().is_some_and(|cp| {
                 crate::get_control_permission(cp.permissions, permission) == Some(false)
-            })
+            }))
+            || self.sense_live.is_revoked(name)
     }
 
     /// Sense Remote (Sürüm 14, #193): started only for an accepted login.
@@ -4259,6 +4427,22 @@ impl Connection {
                             }
                             _ => {}
                         }
+                    }
+                }
+                // Sense Remote (Sürüm 21): a chat file still arriving after the file permission
+                // was switched off; the Controller gets an error and its part is dropped.
+                Some(message::Union::FileResponse(fr))
+                    if self.file_transfer.is_none() && !self.file =>
+                {
+                    let id = match fr.union {
+                        Some(file_response::Union::Block(b)) => Some(b.id),
+                        Some(file_response::Union::Digest(d)) => Some(d.id),
+                        Some(file_response::Union::Done(d)) => Some(d.id),
+                        _ => None,
+                    };
+                    if let Some(id) = id {
+                        self.send_fs(ipc::FS::CancelWrite { id });
+                        self.send(fs::new_error(id, "Permission denied", 0)).await;
                     }
                 }
                 Some(message::Union::FileResponse(fr)) => match fr.union {
@@ -5848,18 +6032,25 @@ impl Connection {
             }
         }
         if let Ok(q) = o.block_input.enum_value() {
-            if self.keyboard && self.block_input {
-                match q {
-                    BoolOption::Yes => {
+            if q != BoolOption::NotSet {
+                use crate::sense::conn_policy::{block_input_change, BlockInput};
+                let change = block_input_change(
+                    q == BoolOption::Yes,
+                    self.keyboard && self.block_input,
+                    self.sense_input_locked,
+                );
+                match change {
+                    BlockInput::On => {
                         self.tx_input.send(MessageInput::BlockOn).ok();
+                        self.sense_input_locked = true;
                     }
-                    BoolOption::No => {
+                    BlockInput::Off => {
                         self.tx_input.send(MessageInput::BlockOff).ok();
+                        self.sense_input_locked = false;
                     }
-                    _ => {}
+                    BlockInput::Refuse => {}
                 }
-            } else {
-                if q != BoolOption::NotSet {
+                if change == BlockInput::Refuse {
                     let state = if q == BoolOption::Yes {
                         back_notification::BlockInputState::BlkOnFailed
                     } else {
@@ -7700,6 +7891,35 @@ pub struct AuthedConn {
     pub session_key: SessionKey,
     pub sender: mpsc::UnboundedSender<Data>,
     pub printer: bool,
+    // Sense Remote (Sürüm 21): the person's e-mail as the panel signed it.
+    pub actor: String,
+}
+
+/// Sense Remote (karar #84, #86; Sürüm 21): the panel's record of one desktop connection. It is
+/// written on drop, so a connection that ends without reaching the end of `Connection::start`
+/// leaves its record too; one where no picture ever went out is marked.
+struct HostRecord {
+    conn_id: i32,
+    peer_id: String,
+    video_sent: bool,
+    write: fn(i32, bool, bool, &str),
+}
+
+impl HostRecord {
+    fn new(conn_id: i32, peer_id: &str) -> Self {
+        Self {
+            conn_id,
+            peer_id: peer_id.to_owned(),
+            video_sent: false,
+            write: crate::sense::log_upload::host_closed,
+        }
+    }
+}
+
+impl Drop for HostRecord {
+    fn drop(&mut self) {
+        (self.write)(self.conn_id, true, self.video_sent, &self.peer_id);
+    }
 }
 
 mod raii {
@@ -7748,6 +7968,7 @@ mod raii {
             session_key: SessionKey,
             sender: mpsc::UnboundedSender<Data>,
             lr: LoginRequest,
+            actor: String,
         ) -> Self {
             let printer = conn_type == crate::server::AuthConnType::Remote
                 && crate::is_support_remote_print(&lr.version)
@@ -7758,6 +7979,7 @@ mod raii {
                 session_key,
                 sender,
                 printer,
+                actor,
             });
             Self::check_wake_lock();
             use std::sync::Once;
@@ -8759,6 +8981,45 @@ mod test {
     }
 
     #[test]
+    fn a_connection_dropped_midway_still_leaves_its_record_once() {
+        static WRITTEN: std::sync::Mutex<Vec<(i32, bool, bool, String)>> =
+            std::sync::Mutex::new(Vec::new());
+        fn write(id: i32, remote: bool, video: bool, peer: &str) {
+            let mut written = WRITTEN.lock().unwrap();
+            written.push((id, remote, video, peer.to_owned()));
+        }
+        let record = |conn_id| HostRecord {
+            conn_id,
+            peer_id: "peer".to_owned(),
+            video_sent: false,
+            write,
+        };
+        // Stopped while it waits: nothing after the wait runs.
+        let mut mine = record(5);
+        let mut task = Box::pin(async move {
+            mine.video_sent = true;
+            std::future::pending::<()>().await;
+            drop(mine);
+        });
+        let waker = hbb_common::futures::task::noop_waker();
+        let mut cx = std::task::Context::from_waker(&waker);
+        assert!(std::future::Future::poll(task.as_mut(), &mut cx).is_pending());
+        assert!(WRITTEN.lock().unwrap().is_empty());
+        drop(task);
+        // The normal end takes it out; dropping the connection later adds nothing.
+        let mut slot = Some(record(6));
+        drop(slot.take());
+        drop(slot);
+        assert_eq!(
+            *WRITTEN.lock().unwrap(),
+            [
+                (5, true, true, "peer".to_owned()),
+                (6, true, false, "peer".to_owned())
+            ]
+        );
+    }
+
+    #[test]
     fn only_a_newer_remote_control_of_the_same_session_keeps_the_screen_unlocked() {
         let replaced_by = super::raii::AuthedConnID::is_newer_session_remote;
 
@@ -8773,6 +9034,7 @@ mod test {
             session_key,
             sender: mpsc::unbounded_channel().0,
             printer: false,
+            actor: String::new(),
         };
         let mine = key(7, "peer");
         let remote = AuthConnType::Remote;

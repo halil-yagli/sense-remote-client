@@ -941,6 +941,53 @@ fn sense_refuses_socks_write() -> bool {
     crate::sense::SOCKS_LOCKED
 }
 
+/// Sense Remote (Sürüm 21): `stop-service = Y` in an option map sent by a process of the
+/// logged-in user is not taken on a computer that takes incoming connections; the value the
+/// service has stays. Clearing it (start again) is taken. Windows: every settings message (the
+/// installer and the uninstaller write the setting themselves). macOS: what the root daemon takes
+/// from a config sync; the user process keeps its own value, which the uninstaller sends to it.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+fn sense_keep_service_running(
+    state: &crate::sense::conn_policy::RoleState,
+    incoming: &mut HashMap<String, String>,
+    own: impl FnOnce() -> HashMap<String, String>,
+) {
+    const KEY: &str = "stop-service";
+    let stops = incoming
+        .get(KEY)
+        .map_or(false, |v| config::option2bool(KEY, v));
+    if !stops || !crate::sense::password::guard::protects_options(state) {
+        return;
+    }
+    log::warn!("Sense Remote: the service is not switched off through a settings message");
+    match own().remove(KEY) {
+        Some(v) => incoming.insert(KEY.to_owned(), v),
+        None => incoming.remove(KEY),
+    };
+}
+
+/// Sense Remote (Sürüm 21): `guard::keep_options` for the settings message, where the sender is
+/// known: SYSTEM or an elevated process (`--option`) may set or clear `ADMIN_ACCESS_OPTIONS`.
+/// A value that is already stored stays in force until then; it is never skipped.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn sense_keep_options_from(
+    privileged: bool,
+    state: &crate::sense::conn_policy::RoleState,
+    incoming: &mut HashMap<String, String>,
+    own: impl FnOnce() -> HashMap<String, String>,
+) {
+    let asked = privileged.then(|| {
+        crate::sense::mac_apply::ADMIN_ACCESS_OPTIONS.map(|key| (key, incoming.get(key).cloned()))
+    });
+    crate::sense::password::guard::keep_options(state, incoming, own);
+    for (key, value) in asked.into_iter().flatten() {
+        match value {
+            Some(value) => incoming.insert(key.to_owned(), value),
+            None => incoming.remove(key),
+        };
+    }
+}
+
 // Sense Remote (decision #68 (5)): `incoming` with `own`'s proxy. The field is private to
 // `hbb_common`, so this goes through the serde form this IPC carries anyway (JSON). If that
 // fails, `own` is kept as a whole (nothing of the sync applies) and it is logged; the proxy
@@ -987,6 +1034,11 @@ fn sense_keep_root_config(data: Data) -> Data {
             let config =
                 mac_apply::keep_root_config(&config, root, &mac_apply::PROTECTED_CONFIG_FIELDS);
             mac_apply::keep_root_options(&mut config2.options, &Config2::get().options);
+            sense_keep_service_running(
+                &crate::sense::installed_role_state(),
+                &mut config2.options,
+                || Config2::get().options,
+            );
             Data::SyncConfig(Some(Box::new((config, config2))))
         }
         other => other,
@@ -1406,11 +1458,14 @@ async fn handle(data: Data, stream: &mut Connection) {
                 #[cfg(windows)]
                 let value = {
                     let mut value = value;
-                    crate::sense::password::guard::keep_options(
-                        &crate::sense::installed_role_state(),
+                    let state = crate::sense::installed_role_state();
+                    sense_keep_options_from(
+                        stream.sense_peer_is_privileged(),
+                        &state,
                         &mut value,
                         Config::get_options,
                     );
+                    sense_keep_service_running(&state, &mut value, Config::get_options);
                     value
                 };
                 let _chk = CheckIfRestart::new();
@@ -1495,6 +1550,9 @@ async fn handle(data: Data, stream: &mut Connection) {
                     crate::sense::password::guard::sync_config_for(&state, config, Config::get);
                 let mut config2 = config2;
                 crate::sense::password::guard::keep_options(&state, &mut config2.options, || {
+                    Config2::get().options
+                });
+                sense_keep_service_running(&state, &mut config2.options, || {
                     Config2::get().options
                 });
                 (config, config2)
@@ -3032,11 +3090,89 @@ mod test {
         let arm = &source[start..];
         let arm = &arm[..arm.find("        Data::SenseUpdate(message) => {").unwrap()];
         let keep = arm
-            .find("crate::sense::password::guard::keep_options(")
+            .find("sense_keep_options_from(\n                        stream.sense_peer_is_privileged(),")
             .unwrap();
         let cfg = arm.find("#[cfg(windows)]\n                let value = {").unwrap();
         assert!(cfg < keep);
         assert!(keep < arm.find("update_options(value)").unwrap());
+
+        // Sürüm 21: both whole-map paths also keep the service switch, before the write.
+        let running = arm.find("sense_keep_service_running(&state, &mut value").unwrap();
+        assert!(running < arm.find("update_options(value)").unwrap());
+        assert!(block.contains("sense_keep_service_running(&state, &mut config2.options"));
+    }
+
+    // Sense Remote (Sürüm 21): who may come in is not decided by a process of the logged-in user,
+    // neither adding a limit nor removing one; an administrator's command still can.
+    #[test]
+    fn id_list_and_second_factor_only_change_with_admin_rights() {
+        use super::{sense_keep_options_from, HashMap};
+        use crate::sense::SenseRole;
+        let map = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
+            let own = |(k, v): &(&str, &str)| ((*k).to_owned(), (*v).to_owned());
+            pairs.iter().map(own).collect()
+        };
+        let after = |privileged, state, incoming: &HashMap<_, _>, own: &HashMap<_, _>| {
+            let mut m = incoming.clone();
+            sense_keep_options_from(privileged, &state, &mut m, || own.clone());
+            m
+        };
+        let none = map(&[]);
+        let set = map(&[("id-whitelist", "1"), ("2fa", "x")]);
+        for state in [
+            Ok(Some(SenseRole::Host)),
+            Ok(Some(SenseRole::Both)),
+            Ok(None),
+            Err("unreadable".to_owned()),
+        ] {
+            assert_eq!(after(false, state.clone(), &set, &none), none);
+            assert_eq!(after(false, state.clone(), &none, &set), set);
+            assert_eq!(after(true, state.clone(), &set, &none), set);
+            assert_eq!(after(true, state.clone(), &none, &set), none);
+            // The panel's settings stay the panel's, whoever sends the message.
+            let theirs = map(&[("enable-terminal", "Y"), ("whitelist", "1.1.1.1")]);
+            let own = map(&[("enable-terminal", "N")]);
+            assert_eq!(after(true, state, &theirs, &own), own);
+        }
+        let controller = Ok(Some(SenseRole::Controller));
+        assert_eq!(after(false, controller, &set, &none), set);
+    }
+
+    // Sense Remote (Sürüm 21): a process of the logged-in user can start the Host's service
+    // again but not switch it off; a Controller's own settings stay its own.
+    #[test]
+    fn a_user_process_can_not_switch_the_host_off() {
+        use super::{sense_keep_service_running, HashMap};
+        use crate::sense::SenseRole;
+        let map = |v: Option<&str>| -> HashMap<String, String> {
+            let mut m = HashMap::from([("theme".to_owned(), "dark".to_owned())]);
+            if let Some(v) = v {
+                m.insert("stop-service".to_owned(), v.to_owned());
+            }
+            m
+        };
+        let after = |state, incoming: Option<&str>, own: Option<&str>| {
+            let mut m = map(incoming);
+            sense_keep_service_running(&state, &mut m, || map(own));
+            assert_eq!(m.get("theme").map(String::as_str), Some("dark"));
+            m.remove("stop-service")
+        };
+        for state in [
+            Ok(Some(SenseRole::Host)),
+            Ok(Some(SenseRole::Both)),
+            Ok(None),
+            Err("unreadable".to_owned()),
+        ] {
+            assert_eq!(after(state.clone(), Some("Y"), None), None);
+            assert_eq!(after(state.clone(), Some("Y"), Some("")).as_deref(), Some(""));
+            // Already off (switched by the privileged side): stays as it is.
+            assert_eq!(after(state.clone(), Some("Y"), Some("Y")).as_deref(), Some("Y"));
+            // Starting it again is allowed.
+            assert_eq!(after(state.clone(), Some(""), Some("Y")).as_deref(), Some(""));
+            assert_eq!(after(state, None, Some("Y")), None);
+        }
+        let controller = Ok(Some(SenseRole::Controller));
+        assert_eq!(after(controller, Some("Y"), None).as_deref(), Some("Y"));
     }
 
     // Sense Remote (Sürüm 14, ÇK-0): the video call skeleton. It round-trips through the IPC
@@ -3163,6 +3299,7 @@ mod test {
             "if root.is_empty() || !mac_apply::sync_protected(state) {",
             "mac_apply::keep_root_config(&config, root, &mac_apply::PROTECTED_CONFIG_FIELDS);",
             "mac_apply::keep_root_options(&mut config2.options, &Config2::get().options);",
+            "sense_keep_service_running(",
         ] {
             assert!(body.contains(needed), "{needed}");
         }

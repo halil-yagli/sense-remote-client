@@ -489,6 +489,7 @@ async fn sense_heartbeat(
         v["sense"] = sense;
     }
     let sent = std::time::Instant::now();
+    let clock_sent = crate::sense::actor::clock::counter();
     // Sense Remote (Sürüm 14, #188): with the status, so a 5xx counts as a failure (fast retry);
     // a 4xx means the panel answered.
     let response = match crate::common::post_request_with_status(url.to_owned(), v.to_string(), "")
@@ -574,6 +575,8 @@ async fn sense_heartbeat(
             // when it asks for them.
             crate::sense::log_upload::on_answer(answer.panel_caps.as_deref(), answer.log_request);
             st.sense_report.server_time(answer.server_time, now_s());
+            // Sense Remote (Sürüm 21): proofs of incoming Controllers are checked with it.
+            crate::sense::actor::clock::learn(answer.server_time, clock_sent);
             sense_handle_envelopes(&answer.envelopes, id, &mut st.sense_report).await;
             // Sense Remote (update plan 2026-11-21, §3.4): hint, release notice and
             // order go to the updater, which verifies them itself.
