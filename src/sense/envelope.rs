@@ -173,6 +173,10 @@ pub struct StrategyBody {
     /// `shortcuts` capability; absent = none. Entries are strict (an `args` key is refused).
     #[serde(default, deserialize_with = "present")]
     pub sense_shortcuts: Option<Vec<super::shortcuts::custom::Entry>>,
+    /// Sense Remote (Sürüm 22): people whose earlier proofs are no longer valid (`person_floor`).
+    /// Only for a computer that reports `person_floor`; absent = none.
+    #[serde(default, deserialize_with = "present")]
+    pub sense_person_floor: Option<Vec<super::person_floor::Entry>>,
 }
 
 /// A verified strategy envelope, ready to apply.
@@ -264,6 +268,15 @@ impl StrategyBody {
                 .sense_shortcuts
                 .as_deref()
                 .map_or(true, super::shortcuts::custom::list_is_valid)
+            && self
+                .sense_person_floor
+                .as_deref()
+                .map_or(true, super::person_floor::list_is_valid)
+    }
+
+    /// What is written when the envelope is applied: its options and the people list.
+    pub fn settings(&self) -> BTreeMap<String, String> {
+        super::person_floor::with_floor(&self.config_options, self.sense_person_floor.as_deref())
     }
 }
 
@@ -584,6 +597,7 @@ fn extended_of(option: &str) -> Option<&'static str> {
 pub fn is_panel_option(key: &str) -> bool {
     key == OPTION_AUDIO_INPUT
         || key == OPTION_MANAGED_EXT
+        || key == super::person_floor::OPTION_PERSON_FLOOR
         || ALLOWED_OPTIONS.iter().any(|(allowed, _)| *allowed == key)
         || EXTENDED_OPTIONS.iter().any(|(allowed, _)| *allowed == key)
 }

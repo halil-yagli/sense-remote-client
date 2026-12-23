@@ -544,17 +544,17 @@ class ServerModel with ChangeNotifier {
           _clients.add(client);
         } else {
           if (_clients[index].authorized) {
-            _clients[index].privacyMode = client.privacyMode;
+            _clients[index].senseTakePermissions(client);
             notifyListeners();
             return;
           }
           _clients[index].authorized = true;
-          _clients[index].privacyMode = client.privacyMode;
+          _clients[index].senseTakePermissions(client);
         }
       } else {
         final index = _clients.indexWhere((c) => c.id == client.id);
         if (index >= 0) {
-          _clients[index].privacyMode = client.privacyMode;
+          _clients[index].senseTakePermissions(client);
           notifyListeners();
           return;
         }
@@ -856,6 +856,19 @@ class Client {
 
   Client(this.id, this.authorized, this.isFileTransfer, this.isViewCamera,
       this.name, this.peerId, this.keyboard, this.clipboard, this.audio);
+
+  // Sense Remote (Sürüm 22): the permissions of the same connection as they are now (the panel
+  // may switch one off during the session).
+  void senseTakePermissions(Client now) {
+    keyboard = now.keyboard;
+    clipboard = now.clipboard;
+    audio = now.audio;
+    file = now.file;
+    restart = now.restart;
+    recording = now.recording;
+    blockInput = now.blockInput;
+    privacyMode = now.privacyMode;
+  }
 
   Client.fromJson(Map<String, dynamic> json) {
     id = json['id'];

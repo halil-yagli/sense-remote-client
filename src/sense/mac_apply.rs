@@ -287,7 +287,7 @@ pub fn apply_one<S: DaemonStore>(
     };
     let mut steps = Steps {
         store,
-        options: applicable_options(&verified.body.config_options, ctx.macos),
+        options: applicable_options(&verified.body.settings(), ctx.macos),
         seq,
     };
     if let Err(reason) = envelope_apply::apply_steps(&mut steps, installed, new_role) {
@@ -373,9 +373,9 @@ pub const PROTECTED_ACCESS_OPTIONS: [&str; 5] = [
     "id-whitelist",
     "2fa",
 ];
-/// Sense Remote (Sürüm 21): those of them an administrator may still set or clear on Windows with
-/// `--option` (it runs as SYSTEM and goes through the same settings message).
-#[cfg_attr(not(windows), allow(dead_code))]
+/// Sense Remote (Sürüm 21): those of them an administrator may still set or clear with `--option`
+/// (it runs as SYSTEM or root and goes through the same settings message).
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub const ADMIN_ACCESS_OPTIONS: [&str; 2] = ["id-whitelist", "2fa"];
 
 /// Options the daemon keeps its own value for: everything an envelope sets, plus the access

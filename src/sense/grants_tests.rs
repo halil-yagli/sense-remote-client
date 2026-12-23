@@ -165,6 +165,7 @@ fn rev_never_goes_back_but_may_stay() {
 fn answer_is_closed_unless_ok() {
     let grants = Grants {
         perms: vec!["connect".to_owned(), "control".to_owned()],
+        uid: "usr_01".to_owned(),
         email: "calisan@example.test".to_owned(),
         rev: 7,
         iat: 1,

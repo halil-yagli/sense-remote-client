@@ -953,6 +953,8 @@ pub mod conn_policy;
 // Sense Remote (Sürüm 14, G4): the Controller's panel-signed identity in the login request.
 #[allow(dead_code)]
 pub mod actor;
+// Sense Remote (Sürüm 22): people whose earlier proofs no longer count (panel envelope).
+pub mod person_floor;
 #[allow(dead_code)]
 pub mod tray_menu;
 // Sense Remote (karar #84): the computer's cleaned logs go to the panel when a connection or an

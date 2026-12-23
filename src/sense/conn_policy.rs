@@ -288,6 +288,10 @@ impl LivePermissions {
     }
 }
 
+/// Sense Remote (Sürüm 22): why an open connection ends when the panel changed the person's access:
+/// the same text a new login with that proof gets (`Refusal::Policy("actor_invalid")`).
+pub const PERSON_REVOKED: &str = r#"sense_refused {"neden":"actor_invalid"}"#;
+
 /// A connection that is nothing but one permission (files, terminal, tunnel) ends when that is
 /// taken away; the reason is the text a new login would get. The camera has its own check
 /// (`video_call::view_cam::view_camera_must_end`).
@@ -654,6 +658,12 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_access_ends_with_the_login_text() {
+        let refusal = crate::sense::actor::Refusal::Outdated;
+        assert_eq!(Refusal::Policy(refusal.code()).login_error(), PERSON_REVOKED);
+    }
+
+    #[test]
     fn a_one_purpose_connection_ends_with_its_permission() {
         use AuthConnType::*;
         for (kind, key) in [
@@ -698,6 +708,13 @@ mod tests {
         assert_eq!(conn.matches("conn_policy::scope_revoked(").count(), 1);
         assert_eq!(conn.matches(".sense_scope_revoked() {").count(), 2);
         assert!(conn.contains("conn.sense_live.tick("));
+        // Sürüm 22: the Host card is told every one of them; printing stops too.
+        assert!(conn.contains(
+            "tx_from_cm_holder.send(off()).ok();
+                            // The Host card shows it too.
+                            conn.send_to_cm(off());"
+        ));
+        assert_eq!(conn.matches("conn.sense_stop_printing().await;").count(), 1);
         assert!(conn.contains("|| self.sense_live.is_revoked(name)"));
         // The curtain is checked before the password and again at the authorization, after the
         // single connection rule.
