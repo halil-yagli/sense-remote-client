@@ -155,6 +155,41 @@ void main() {
     });
   });
 
+  group('S22: a permission of the computer goes while its window is open', () {
+    for (final (kind, text, permission) in [
+      (SenseConnectKind.file, 'No permission of file transfer', SenseConnectStrings.permFile),
+      (SenseConnectKind.terminal, 'No permission of terminal', SenseConnectStrings.permTerminal),
+      (SenseConnectKind.camera, 'No permission of viewing camera', SenseConnectStrings.permCamera),
+    ]) {
+      testWidgets('${kind.name}: the card names it, only the user connects again', (tester) async {
+        final host = FakeConnectHost()..connected = true;
+        final c = SenseConnectController(host: host, kind: kind, autoStart: false);
+        addTearDown(c.dispose);
+        // The core still marks this text as one to retry.
+        expect(c.onMessage('error', 'Connection Error', text, true), isTrue);
+        await pumpCard(tester, SenseConnectCardView(controller: c));
+        expect(find.text(SenseConnectStrings.noPermissionTitle), findsOneWidget);
+        expect(find.text(SenseConnectStrings.noPermissionPolicyBody(host.peerName, permission)), findsOneWidget);
+        expect(find.textContaining('No permission'), findsNothing);
+        for (var i = 0; i < 70; i++) {
+          c.tick();
+        }
+        await tester.pump();
+        expect(c.card, SenseConnectCard.noPermission);
+        expect(host.calls, isEmpty);
+        await tester.tap(find.byKey(const Key('sense-connect-retry')));
+        expect(host.calls, ['retry']);
+      });
+    }
+
+    test('a notice inside a running session is not taken for it', () {
+      final c = _controller(FakeConnectHost()..connected = true);
+      addTearDown(c.dispose);
+      expect(c.onMessage('error', 'Error', 'No permission', false), isFalse);
+      expect(c.card, isNull);
+    });
+  });
+
   group('S22: a login with an outdated proof', () {
     late FakeConnectHost host;
     late SenseConnectController c;

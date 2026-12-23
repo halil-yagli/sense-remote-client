@@ -338,6 +338,10 @@ class SenseConnectController extends ChangeNotifier {
   /// permission ("No permission of …"), not from "Incoming only".
   bool policyOff = false;
 
+  /// S22: that permission was switched off while the session was open: "Yeniden dene" is offered
+  /// (it may be switched on again), never tried alone.
+  bool policyClosed = false;
+
   /// S21 (IA-1): the message of the "error" and "security" cards, as the core sent it.
   String message = '';
 
@@ -518,7 +522,12 @@ class SenseConnectController extends ChangeNotifier {
     // S22: the Host also refuses in the middle of an open session (the panel changed what the
     // person may do): the same card, not RustDesk's box with the raw text.
     final isRefused = card == SenseConnectCard.refused;
-    if (host.connected && !loginCard && !dropped && !isRefused) return false;
+    // S22: so does a permission of the computer switched off meanwhile (files, terminal, camera;
+    // Hosts since Sürüm 21 close with the login's text).
+    final isPolicyClose = card == SenseConnectCard.noPermission &&
+        title == 'Connection Error' &&
+        text.startsWith('No permission of ');
+    if (host.connected && !loginCard && !dropped && !isRefused && !isPolicyClose) return false;
     // S21: the lost / ended card gives its place to the question: one card at a time. S22: after
     // a refusal the session layers must not connect again by themselves either.
     if (loginCard || isRefused) _layer?.yieldToConnectCard(refused: isRefused);
@@ -528,6 +537,7 @@ class SenseConnectController extends ChangeNotifier {
     refused = isRefused ? senseRefusedReasonOf(text) : null;
     _renewSerial++;
     policyOff = card == SenseConnectCard.noPermission && senseNoPermissionIsPolicy(text);
+    policyClosed = isPolicyClose;
     if (card == SenseConnectCard.busy || card == SenseConnectCard.offline) _loadPanel();
     // Sürüm 14 (KG, D13-5): RustDesk connects a tunnel again only when a program uses it, so an
     // automatic "yeniden deneniyor" would take the error card down after ~1 s for nothing
@@ -1193,7 +1203,7 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
         children
           ..add(title(SenseConnectStrings.noPermissionTitle, SenseColors.dangerText))
           ..add(sub(senseNoPermissionBody(_c.kind, name, policy: _c.policyOff)));
-        buttons = [close];
+        buttons = [close, if (_c.policyClosed) retry];
       case SenseConnectCard.timeout:
         children
           ..add(title(SenseConnectStrings.timeoutTitle, SenseColors.dangerText))
