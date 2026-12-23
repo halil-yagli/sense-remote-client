@@ -841,6 +841,9 @@ fn run(vs: VideoService) -> ResultType<()> {
             &mut second_instant,
             &sp.name(),
         )?;
+        // Sense Remote (S22, O1): not only when a frame is sent (`handle_one_frame`): a still
+        // screen sends none, and a new connection stayed without a picture until it asked.
+        switch_for_new_subscriber(&sp, !first_frame)?;
         // On macOS, a refresh here would destroy a hardware encoder that has been fed a frame but
         // not yet produced its first packet, restarting the warm-up forever. Defer until it has;
         // one that never does is still switched away from by max_fail_times in handle_one_frame.
@@ -1192,6 +1195,14 @@ fn run(vs: VideoService) -> ResultType<()> {
             if fetched_conn_ids.len() >= frame_controller.send_conn_ids.len() {
                 break;
             }
+            // Sense Remote (S22, O1): a silent connection must not hold back the first picture
+            // of a new one, nor the fresh picture somebody asked for (both rebuild the run).
+            if sp.has_new_subscribes()
+                || sp.is_option_true(OPTION_REFRESH)
+                    && refresh_allowed(first_frame, encoder_warmed_up, encoder.latency_free())
+            {
+                break;
+            }
         }
         DISPLAY_CONN_IDS.lock().unwrap().remove(&display_idx);
 
@@ -1478,6 +1489,20 @@ fn refresh_allowed(unfed: bool, warmed_up: bool, latency_free: bool) -> bool {
     !cfg!(target_os = "macos") || unfed || warmed_up || latency_free
 }
 
+/// Sense Remote (S22): lets new connections in. They start with a key frame, so a run that has
+/// already sent pictures (`started`) or has other connections is built again.
+#[inline]
+fn switch_for_new_subscriber(sp: &GenericService, started: bool) -> ResultType<()> {
+    sp.snapshot(|sps| {
+        // so that new sub and old sub share the same encoder after switch
+        if started || sps.has_subscribes() {
+            log::info!("switch due to new subscriber");
+            bail!("SWITCH");
+        }
+        Ok(())
+    })
+}
+
 #[inline]
 fn handle_one_frame(
     display: usize,
@@ -1492,14 +1517,7 @@ fn handle_one_frame(
     width: usize,
     height: usize,
 ) -> ResultType<static_refresh::FrameEncodeResult> {
-    sp.snapshot(|sps| {
-        // so that new sub and old sub share the same encoder after switch
-        if sps.has_subscribes() {
-            log::info!("switch due to new subscriber");
-            bail!("SWITCH");
-        }
-        Ok(())
-    })?;
+    switch_for_new_subscriber(sp, !*first_frame)?;
 
     let mut send_conn_ids: HashSet<i32> = Default::default();
     let mut vpx_no_output = false;
@@ -1785,7 +1803,27 @@ fn handle_screenshot(screenshot: Screenshot, msg: String, w: usize, h: usize, da
 
 #[cfg(test)]
 mod tests {
-    use super::refresh_allowed;
+    use super::*;
+
+    // S22, O1: a new connection rebuilds a running capture at once, also when the one before it
+    // has just left; a run that sent nothing yet simply takes it in.
+    #[test]
+    fn a_new_connection_starts_with_a_key_frame() {
+        let sp = GenericService::new("monitor0".to_owned(), true);
+        let join = |id| sp.on_subscribe(ConnInner::new(id, None, None));
+        join(1);
+        assert!(sp.has_new_subscribes());
+        assert!(switch_for_new_subscriber(&sp, false).is_ok());
+        assert!(!sp.has_new_subscribes());
+        assert!(switch_for_new_subscriber(&sp, true).is_ok(), "nobody new");
+        join(2);
+        assert!(switch_for_new_subscriber(&sp, false).is_err());
+        assert!(!sp.has_new_subscribes(), "once");
+        sp.on_unsubscribe(1);
+        sp.on_unsubscribe(2);
+        join(3);
+        assert!(switch_for_new_subscriber(&sp, true).is_err());
+    }
 
     #[test]
     fn refresh_waits_for_hw_encoder_warmup() {

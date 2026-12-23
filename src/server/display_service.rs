@@ -634,6 +634,7 @@ pub fn sense_resolution_changed_here(display_name: &str) -> bool {
 #[inline]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn restore_resolutions() {
+    let _one = crate::sense::resolution_restore::screens(); // Sense Remote (S22)
     for (name, res) in CHANGED_RESOLUTIONS.read().unwrap().iter() {
         let (w, h) = res.original;
         log::info!("Restore resolution of display '{}' to ({}, {})", name, w, h);

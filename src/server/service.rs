@@ -190,11 +190,17 @@ impl<T: Subscriber + From<ConnInner>> ServiceTmpl<T> {
         self.0.read().unwrap().has_subscribes()
     }
 
+    /// Sense Remote (S22): somebody joined since the last [`Self::snapshot`].
+    #[inline]
+    pub fn has_new_subscribes(&self) -> bool {
+        !self.0.read().unwrap().new_subscribes.is_empty()
+    }
+
     pub fn snapshot<F>(&self, callback: F) -> ResultType<()>
     where
         F: FnMut(ServiceSwap<T>) -> ResultType<()>,
     {
-        if self.0.read().unwrap().new_subscribes.len() > 0 {
+        if self.has_new_subscribes() {
             log::info!("Call snapshot of {} service", self.name());
             let mut callback = callback;
             callback(ServiceSwap::<T>(self.clone()))?;

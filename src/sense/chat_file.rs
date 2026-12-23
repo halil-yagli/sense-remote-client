@@ -983,23 +983,39 @@ pub fn on_progress(sid: u64, id: i32, finished: u64) {
 /// Running jobs whose bytes did not move for [`STALL_MS`] (at `now`, ms) end as
 /// [`ERR_STALLED`]: "Aktarılamadı · yanıt yok", and the person may send it again. A job that
 /// still finishes later shows its real result.
+/// Files go one after the other (`fs::handle_read_jobs`): one that waits for its turn is alive
+/// while another of the session in the same direction moves (S22).
 fn sweep_stalled(now: u64) {
     let mut all = SESSIONS.lock().unwrap();
-    for j in all.iter_mut().flat_map(|s| s.jobs.iter_mut()) {
-        if j.state == State::Run && now.saturating_sub(j.moved_at) > STALL_MS {
-            j.state = State::Err;
-            j.error = ERR_STALLED;
-            log::warn!("sense chat file {} stalled", j.id);
-            file_event(
-                "stuck",
-                json!({ "id": j.id, "son_bayt": j.done, "yon": if j.incoming { "in" } else { "out" } }),
-            );
+    for s in all.iter_mut() {
+        for incoming in [false, true] {
+            let moved = s.jobs.iter().filter(|j| j.incoming == incoming);
+            let Some(moved_at) = moved.map(|j| j.moved_at).max() else {
+                continue;
+            };
+            if now.saturating_sub(moved_at) <= STALL_MS {
+                continue;
+            }
+            for j in s.jobs.iter_mut() {
+                if j.incoming != incoming || j.state != State::Run {
+                    continue;
+                }
+                j.state = State::Err;
+                j.error = ERR_STALLED;
+                log::warn!("sense chat file {} stalled", j.id);
+                file_event(
+                    "stuck",
+                    json!({ "id": j.id, "son_bayt": j.done, "yon": if j.incoming { "in" } else { "out" } }),
+                );
+            }
         }
     }
 }
 
 /// `io_loop`: a job finished (`err` None) or failed.
 pub fn on_status(sid: u64, id: i32, err: Option<&str>) {
+    // The next file starts now.
+    with_job(sid, id, |j| j.moved_at = now_ms());
     with_job(sid, id, |j| match err {
         None => {
             j.state = State::Ok;
@@ -1278,6 +1294,16 @@ fn resumable_find(id: i32, key: &str, now: u64) -> Option<String> {
         .map(|r| r.path.clone())
 }
 
+/// The reads of these offers still run: the wait counts from the cut, not from the offer (a
+/// long transfer cut after [`RESUME_TTL_MS`] could not go on).
+fn resumable_touch(ids: &[i32], now: u64) {
+    for r in RESUMABLE.lock().unwrap().iter_mut() {
+        if ids.contains(&r.id) {
+            r.at = now;
+        }
+    }
+}
+
 fn resumable_drop(ids: &[i32]) {
     RESUMABLE.lock().unwrap().retain(|r| !ids.contains(&r.id));
 }
@@ -1352,6 +1378,7 @@ impl HostJob {
     /// for the Controller's answer.
     fn sent(&mut self) {
         self.state = State::Ok;
+        self.moved_at = now_ms(); // the next file starts now
         self.done = self.total;
         if !self.incoming && self.confirm == Confirm::None {
             self.confirm = Confirm::Wait;
@@ -1360,11 +1387,20 @@ impl HostJob {
 }
 
 static HOST_JOBS: Mutex<Vec<HostJob>> = Mutex::new(Vec::new());
-static NEXT_OFFER: AtomicI32 = AtomicI32::new(OFFER_FIRST);
+
+/// The number of the first offer of this process (S22). The connection manager closes with its
+/// last connection; a new one that began at the first number again offered ids the Controller's
+/// session already knew, and those files were ignored.
+fn first_offer(now_s: u64) -> i32 {
+    (now_s % (OFFER_END - OFFER_FIRST) as u64) as i32
+}
 
 fn next_offer_id() -> i32 {
-    let n = NEXT_OFFER.fetch_add(1, Ordering::SeqCst);
-    OFFER_FIRST + (n - OFFER_FIRST).rem_euclid(OFFER_END - OFFER_FIRST)
+    static NEXT: std::sync::OnceLock<AtomicI32> = std::sync::OnceLock::new();
+    let n = NEXT
+        .get_or_init(|| AtomicI32::new(first_offer(now_secs())))
+        .fetch_add(1, Ordering::SeqCst);
+    OFFER_FIRST + n.rem_euclid(OFFER_END - OFFER_FIRST)
 }
 
 /// Host card: offers `paths` on connection `conn_id`; `send` hands the offer to the connection
@@ -1489,6 +1525,7 @@ pub fn host_transfer_log(action: &str, log: &str) {
             }
             if failed {
                 j.state = State::Err;
+                j.moved_at = now_ms();
                 j.error = if cancelled { ERR_FAILED } else { error_code(err_text) };
             } else if done {
                 j.sent();
@@ -1569,11 +1606,17 @@ pub fn host_from_conn(conn_id: i32, name: &str, value: Option<&str>) -> bool {
 
 /// Host card: a running file whose bytes did not move for [`STALL_MS`] (at `now`, ms) ends as
 /// [`ERR_STALLED`]. The transfer log moves `done` while bytes go: the CM logs its write and read
-/// jobs on every block / tick, the connection its own reads (macOS) on every tick.
+/// jobs on every block / tick, the connection its own reads (macOS) on every tick. One that
+/// waits for its turn is alive while another one moves, as in [`sweep_stalled`].
 fn host_sweep_stalled(now: u64) {
     let mut all = HOST_JOBS.lock().unwrap();
+    let moving: Vec<(i32, bool)> = all
+        .iter()
+        .filter(|j| now.saturating_sub(j.moved_at) <= STALL_MS)
+        .map(|j| (j.conn_id, j.incoming))
+        .collect();
     for j in all.iter_mut() {
-        if j.state == State::Run && now.saturating_sub(j.moved_at) > STALL_MS {
+        if j.state == State::Run && !moving.contains(&(j.conn_id, j.incoming)) {
             j.state = State::Err;
             j.error = ERR_STALLED;
             file_event(
@@ -1657,10 +1700,11 @@ pub fn prune_offers(
         .copied()
         .filter(|id| !still_reading(*id))
         .collect();
+    reading.retain(|id| !ended.contains(id));
+    resumable_touch(reading, now_ms());
     if ended.is_empty() {
         return ended;
     }
-    reading.retain(|id| !ended.contains(id));
     offers.retain(|(id, _)| !ended.contains(id));
     // An offer whose read ended (done, failed, cancelled) cannot be resumed either.
     resumable_drop(&ended);
@@ -3335,6 +3379,79 @@ mod tests {
         assert_eq!(host_row(0x5E_7301)["error"], ERR_STALLED);
         host_forget(conn);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// S22: files go one after the other; the ones that wait are not stalled while one moves.
+    #[test]
+    fn a_file_waiting_for_its_turn_is_not_stalled() {
+        let dir = temp_dir("queue");
+        let paths: Vec<String> = ["a.txt", "b.txt"]
+            .iter()
+            .map(|n| {
+                std::fs::write(dir.join(n), b"xy").unwrap();
+                dir.join(n).to_string_lossy().into_owned()
+            })
+            .collect();
+        let sid = 0xC006;
+        let ids: Vec<i32> = parse(&ffi_send_files(sid, "p", &paths, |_| {}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().parse().unwrap())
+            .collect();
+        let old = now_ms() - STALL_MS - 1000;
+        with_job(sid, ids[1], |j| j.moved_at = old);
+        assert_eq!(parse(&ffi_file_jobs(sid))[1]["state"], "run");
+        // The first one ends: the second one's time starts there.
+        let before = now_ms() - 1000;
+        with_job(sid, ids[0], |j| j.moved_at = before);
+        on_status(sid, ids[0], None);
+        with_job(sid, ids[0], |j| assert!(j.moved_at > before));
+        assert_eq!(parse(&ffi_file_jobs(sid))[1]["state"], "run");
+        with_job(sid, ids[0], |j| j.moved_at = old);
+        assert_eq!(parse(&ffi_file_jobs(sid))[1]["error"], ERR_STALLED);
+        forget_closed(|s, _| s != sid);
+
+        let (conn, a, b, other) = (9204, 0x5E_7311, 0x5E_7312, 0x5E_7313);
+        for id in [a, b] {
+            host_job_in(conn, id, "/in/a.bin", 10);
+        }
+        host_job_in(conn + 1, other, "/in/a.bin", 10);
+        host_job_update(Some(conn), b, |j| j.moved_at = old);
+        assert_eq!(host_row(b)["state"], "run");
+        // Another connection's file says nothing about this one.
+        host_job_update(Some(conn), a, |j| j.moved_at = old);
+        assert_eq!(host_row(b)["error"], ERR_STALLED);
+        assert_eq!(host_row(other)["state"], "run");
+        host_forget(conn);
+        host_forget(conn + 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// S22: the wait for a resume counts from the cut, not from the offer.
+    #[test]
+    fn a_running_read_keeps_its_resume_key() {
+        let id = OFFER_FIRST + 931;
+        let key = "0f".repeat(16);
+        let offered = now_ms() - RESUME_TTL_MS + 60_000;
+        resumable_put(id, &key, "/h/film.mp4", offered);
+        let mut offers = vec![(id, "/h/film.mp4".to_owned())];
+        let mut reading = vec![id];
+        assert!(prune_offers(&mut offers, &mut reading, |_| true).is_empty());
+        let at = |id| RESUMABLE.lock().unwrap().iter().find(|r| r.id == id).map(|r| r.at);
+        assert!(at(id).unwrap() > offered);
+        assert_eq!(prune_offers(&mut offers, &mut reading, |_| false), vec![id]);
+        assert_eq!(at(id), None);
+    }
+
+    /// S22: a new connection manager does not begin with the numbers of the last one.
+    #[test]
+    fn offer_numbers_do_not_begin_again() {
+        assert_ne!(first_offer(1_800_000_000), first_offer(1_800_000_060));
+        for s in [0, 65_535, 65_536, u64::MAX] {
+            assert!(is_offer_id(OFFER_FIRST + first_offer(s)));
+        }
+        assert!(is_offer_id(next_offer_id()));
     }
 
     #[test]

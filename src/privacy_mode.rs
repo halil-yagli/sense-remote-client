@@ -86,6 +86,12 @@ pub trait PrivacyMode: Sync + Send {
         );
     }
 
+    /// Sense Remote (S22): another connection owns the mode from now on; nothing on the screen
+    /// changes. False: this mode can not do that (its state belongs to one connection).
+    fn set_owner(&mut self, _conn_id: i32) -> bool {
+        false
+    }
+
     #[inline]
     fn check_on_conn_id(&self, conn_id: i32) -> ResultType<bool> {
         let pre_conn_id = self.pre_conn_id();
@@ -443,6 +449,23 @@ pub fn turn_off_privacy(conn_id: i32, state: Option<PrivacyModeState>) -> Option
     )
 }
 
+/// Sense Remote (S22): privacy mode goes from connection `from` to `to` without being switched
+/// off in between. False: `from` does not own it (any more), or the mode can not be handed over.
+pub fn hand_over(from: i32, to: i32) -> bool {
+    PRIVACY_MODE
+        .lock()
+        .unwrap()
+        .as_mut()
+        .map_or(false, |mode| hand_over_to(mode.as_mut(), from, to))
+}
+
+fn hand_over_to(mode: &mut dyn PrivacyMode, from: i32, to: i32) -> bool {
+    from != INVALID_PRIVACY_MODE_CONN_ID
+        && to != INVALID_PRIVACY_MODE_CONN_ID
+        && mode.pre_conn_id() == from
+        && mode.set_owner(to)
+}
+
 #[inline]
 pub fn check_on_conn_id(conn_id: i32) -> Option<ResultType<bool>> {
     Some(
@@ -596,4 +619,80 @@ pub fn is_in_privacy_mode() -> bool {
         .as_ref()
         .map(|pm| pm.pre_conn_id() != INVALID_PRIVACY_MODE_CONN_ID)
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod sense_tests {
+    use super::*;
+
+    /// Counts how often it is switched on and off.
+    #[derive(Default)]
+    struct Fake {
+        owner: i32,
+        fixed: bool,
+        off: u32,
+    }
+
+    impl PrivacyMode for Fake {
+        fn is_async_privacy_mode(&self) -> bool {
+            false
+        }
+        fn init(&self) -> ResultType<()> {
+            Ok(())
+        }
+        fn clear(&mut self) {}
+        fn turn_on_privacy(&mut self, conn_id: i32) -> ResultType<bool> {
+            if !self.check_on_conn_id(conn_id)? {
+                self.owner = conn_id;
+            }
+            Ok(true)
+        }
+        fn turn_off_privacy(
+            &mut self,
+            conn_id: i32,
+            _state: Option<PrivacyModeState>,
+        ) -> ResultType<()> {
+            self.check_off_conn_id(conn_id)?;
+            self.off += 1;
+            self.owner = INVALID_PRIVACY_MODE_CONN_ID;
+            Ok(())
+        }
+        fn pre_conn_id(&self) -> i32 {
+            self.owner
+        }
+        fn get_impl_key(&self) -> &str {
+            ""
+        }
+        fn set_owner(&mut self, conn_id: i32) -> bool {
+            if !self.fixed {
+                self.owner = conn_id;
+            }
+            !self.fixed
+        }
+    }
+
+    // S22: the mode changes hands without going off, and the lost connection can not end it.
+    #[test]
+    fn hand_over_keeps_the_mode_on() {
+        let mut mode = Fake::default();
+        mode.turn_on_privacy(7).unwrap();
+        assert!(!hand_over_to(&mut mode, 6, 9), "not the owner");
+        assert!(!hand_over_to(&mut mode, 7, INVALID_PRIVACY_MODE_CONN_ID));
+        assert_eq!(mode.owner, 7);
+        assert!(hand_over_to(&mut mode, 7, 9));
+        assert_eq!((mode.owner, mode.off), (9, 0));
+        assert!(mode.turn_off_privacy(7, None).is_err());
+        assert!(mode.turn_on_privacy(9).unwrap());
+        assert_eq!((mode.owner, mode.off), (9, 0));
+        mode.turn_off_privacy(9, None).unwrap();
+        // Off is not a mode anybody can hand over.
+        assert!(!hand_over_to(&mut mode, INVALID_PRIVACY_MODE_CONN_ID, 9));
+        let mut fixed = Fake {
+            owner: 7,
+            fixed: true,
+            off: 0,
+        };
+        assert!(!hand_over_to(&mut fixed, 7, 9));
+        assert_eq!(fixed.owner, 7);
+    }
 }

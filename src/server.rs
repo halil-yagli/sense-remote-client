@@ -523,6 +523,25 @@ impl Server {
         self.sense_update_watched();
     }
 
+    /// Sense Remote (S22, O1): connection `id` gets no more pictures, and nobody waits for its
+    /// answer to the last one. The picture starts anew for the connection that replaces it.
+    pub fn sense_stop_video(&mut self, id: i32) {
+        for (name, s) in self.services.iter() {
+            if Self::is_video_service_name(name) && s.is_subed(id) {
+                s.on_unsubscribe(id);
+                s.set_option(
+                    video_service::OPTION_REFRESH,
+                    service::SERVICE_OPTION_VALUE_TRUE,
+                );
+            }
+        }
+        video_service::notify_video_frame_fetched_by_conn_id(id, None);
+        #[cfg(target_os = "macos")]
+        self.update_enable_retina();
+        #[cfg(any(windows, target_os = "macos"))]
+        self.sense_update_watched();
+    }
+
     // Sense Remote (`now` update): tells every connection why it ends; the Controller shows
     // `reason` and closes. Returns how many were told.
     pub fn sense_close_with_reason(&mut self, reason: &str) -> usize {
@@ -1162,6 +1181,28 @@ mod windows_gui_startup_tests {
 #[cfg(test)]
 mod sense_now_tests {
     use super::*;
+
+    // S22, O1: the lost connection of a session leaves the video, the others stay.
+    #[test]
+    fn a_lost_connection_gets_no_more_video() {
+        let server = new_for_test();
+        let mut server = server.write().unwrap();
+        for name in ["monitor0", "monitor1", "other"] {
+            let service = service::GenericService::new(name.to_owned(), true);
+            for id in [1, 2] {
+                service.on_subscribe(ConnInner::new(id, None, None));
+            }
+            server.add_service(Box::new(service));
+        }
+        server.sense_stop_video(1);
+        let subed = |name: &str, id| server.services[name].is_subed(id);
+        assert!(!subed("monitor0", 1) && !subed("monitor1", 1));
+        assert!(subed("monitor0", 2) && subed("monitor1", 2));
+        assert!(subed("other", 1));
+        let fresh = |name: &str| server.services[name].get_option(video_service::OPTION_REFRESH);
+        assert_eq!(fresh("monitor0").as_deref(), Some("1"));
+        assert_eq!(fresh("other"), None);
+    }
 
     // Sense Remote (`now` update): the close call reaches the remembered server and tells
     // exactly the connections it holds (none here); without a server it tells nobody.
