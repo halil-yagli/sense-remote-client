@@ -11,7 +11,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, SyncSender},
-        Arc, Mutex,
+        Arc, Mutex, TryLockError,
     },
     thread,
     time::{Duration, Instant},
@@ -202,18 +202,13 @@ fn get_or_create_service(
 
 /// Remove a service from the global registry
 fn remove_service(service_id: &str) {
-    if let Some(service) = take_service(service_id) {
+    // Sense Remote (Sürüm 22): the registry lock is free again before the sessions stop; one that
+    // takes long must not hold up every other terminal.
+    let service = TERMINAL_SERVICES.lock().unwrap().remove(service_id);
+    if let Some(service) = service {
+        log::info!("Removed service: {}", service_id);
         stop_service(&service);
     }
-}
-
-/// Sense Remote (Sürüm 22): out of the registry, whose lock is free again before the sessions
-/// stop. `stop` waits for a session's threads; one that does not end must not hold up every other
-/// terminal.
-fn take_service(service_id: &str) -> Option<Arc<Mutex<PersistentTerminalService>>> {
-    let service = TERMINAL_SERVICES.lock().unwrap().remove(service_id)?;
-    log::info!("Removed service: {}", service_id);
-    Some(service)
 }
 
 /// Close all terminals in the service
@@ -235,40 +230,50 @@ pub fn set_owner(service_id: &str, owner: Option<crate::sense::person_floor::Per
 /// Sense Remote (Sürüm 22): a persistent terminal outlives its connection, so what runs in it did
 /// not end when the permission went. Ends every service when terminals are off on this computer
 /// (`allowed`), and those of a person whose proof no longer counts (`admits`).
-fn end_revoked(allowed: bool, admits: impl Fn(&crate::sense::person_floor::Person) -> bool) {
-    let services: Vec<_> = TERMINAL_SERVICES
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|(id, service)| (id.clone(), service.clone()))
-        .collect();
-    let ended: Vec<String> = services
-        .into_iter()
-        .filter(|(_, service)| {
-            !allowed
-                || service
-                    .lock()
-                    .unwrap()
-                    .sense_owner
-                    .as_ref()
-                    .is_some_and(|owner| !admits(owner))
-        })
-        .map(|(id, _)| id)
-        .collect();
-    for id in ended {
+///
+/// Decided and taken out under one registry lock: a connection that comes back to the same service
+/// (`get_or_create_service`) is either seen here or gets a new one, never ended by an old answer.
+fn end_revoked(
+    allowed: impl Fn() -> bool,
+    admits: impl Fn(&crate::sense::person_floor::Person) -> bool,
+) {
+    let revoked = |service: &PersistentTerminalService| {
+        service.sense_owner.as_ref().is_some_and(|owner| !admits(owner))
+    };
+    let ended: Vec<_> = {
+        let mut services = TERMINAL_SERVICES.lock().unwrap();
+        let allowed = allowed();
+        let ids: Vec<String> = services
+            .iter()
+            .filter(|(_, service)| {
+                !allowed
+                    || match service.try_lock() {
+                        Ok(service) => revoked(&service),
+                        Err(TryLockError::Poisoned(service)) => revoked(&service.into_inner()),
+                        // In use right now: the next check, a second later. Waiting here would
+                        // hold up every other terminal.
+                        Err(TryLockError::WouldBlock) => false,
+                    }
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        let ended = ids.iter().filter_map(|id| services.remove(id)).collect();
+        ended
+    };
+    for service in ended {
         log::info!("Sense Remote: terminal ends, its permission was taken away");
-        if let Some(service) = take_service(&id) {
-            // One that does not stop must not hold up the next ones.
-            thread::spawn(move || stop_service(&service));
-        }
+        // One that does not stop must not hold up the next ones.
+        thread::spawn(move || stop_service(&service));
     }
 }
 
 fn end_revoked_now() {
     end_revoked(
-        super::Connection::is_permission_enabled_locally(
-            base::config::keys::OPTION_ENABLE_TERMINAL,
-        ),
+        || {
+            super::Connection::is_permission_enabled_locally(
+                base::config::keys::OPTION_ENABLE_TERMINAL,
+            )
+        },
         crate::sense::person_floor::admits_now,
     );
 }
@@ -790,6 +795,23 @@ fn try_send_output(
     }
 }
 
+/// Sense Remote (Sürüm 22): how long `TerminalSession::stop` waits for the session's threads.
+const STOP_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Sense Remote (Sürüm 22): a thread reads or writes until the terminal is closed, and a process
+/// that outlives the shell can keep it open. After `deadline` the thread is left to end by itself:
+/// at the next output (`exiting`) or when that process ends.
+fn join_until(thread: thread::JoinHandle<()>, deadline: Instant) {
+    while !thread.is_finished() {
+        if Instant::now() >= deadline {
+            log::warn!("A terminal thread did not end in time");
+            return;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    let _ = thread.join();
+}
+
 pub struct TerminalSession {
     pub created_at: Instant,
     last_activity: Instant,
@@ -870,7 +892,9 @@ impl TerminalSession {
             #[cfg(not(target_os = "windows"))]
             let final_msg = b"\r\n".to_vec();
 
-            if let Err(e) = input_tx.send(final_msg) {
+            // Sense Remote (Sürüm 22): not `send`. It waits for ever when the channel is full because
+            // the program in the terminal does not read.
+            if let Err(e) = input_tx.try_send(final_msg) {
                 log::warn!("Failed to send final newline to the terminal: {}", e);
             }
             drop(input_tx);
@@ -928,30 +952,33 @@ impl TerminalSession {
             self.pty_pair = None;
         }
 
-        // Sense Remote (Sürüm 22): on macOS the reader only sees the end once the shell is gone;
-        // a full-screen program answers no newline.
-        #[cfg(target_os = "macos")]
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            add_to_reaper(child);
-        }
+        // Sense Remote (Sürüm 22): the reader only sees the end once the shell is gone; a
+        // full-screen program answers no newline.
+        #[cfg(not(target_os = "windows"))]
+        self.kill_child();
 
         // Wait for threads to finish
         // The reader thread should join before the writer thread on Windows.
+        let deadline = Instant::now() + STOP_TIMEOUT;
         if let Some(reader_thread) = self.reader_thread.take() {
-            let _ = reader_thread.join();
+            join_until(reader_thread, deadline);
         }
 
         // The read can read the last "\r\n" after the writer thread (not the child process) exits
         // on Linux in my tests.
         // But we still send "\r\n" to the writer thread and let the reader thread exit first for safety.
         if let Some(writer_thread) = self.writer_thread.take() {
-            let _ = writer_thread.join();
+            join_until(writer_thread, deadline);
         }
 
+        self.kill_child();
+    }
+
+    fn kill_child(&mut self) {
         if let Some(mut child) = self.child.take() {
-            // Kill the process
-            let _ = child.kill();
+            if let Err(e) = child.kill() {
+                log::warn!("Failed to kill the terminal process: {}", e);
+            }
             add_to_reaper(child);
         }
     }
@@ -2181,16 +2208,16 @@ mod tests {
             id
         };
         let (a, b, nobody) = (service(Some("usr_a")), service(Some("usr_b")), service(None));
-        end_revoked(true, |_| true);
+        end_revoked(|| true, |_| true);
         assert!([&a, &b, &nobody].iter().all(|id| get_service(id).is_some()));
-        end_revoked(true, |person| person.uid != "usr_a");
+        end_revoked(|| true, |person| person.uid != "usr_a");
         assert!(get_service(&a).is_none());
         assert!(get_service(&b).is_some() && get_service(&nobody).is_some());
         // Opened again: the name of the earlier use does not stay.
         get_or_create_service(b.clone(), true, false).unwrap();
-        end_revoked(true, |person| person.uid != "usr_b");
+        end_revoked(|| true, |person| person.uid != "usr_b");
         assert!(get_service(&b).is_some());
-        end_revoked(false, |_| true);
+        end_revoked(|| false, |_| true);
         assert!(get_service(&b).is_none() && get_service(&nobody).is_none());
 
         // A session that does not stop holds up neither the other terminals nor the next check.
@@ -2199,7 +2226,7 @@ mod tests {
         let sessions = [(1, session.clone())].into_iter().collect();
         get_service(&c).unwrap().lock().unwrap().sessions = sessions;
         let stuck = session.lock().unwrap();
-        let check = thread::spawn(|| end_revoked(false, |_| true));
+        let check = thread::spawn(|| end_revoked(|| false, |_| true));
         let deadline = Instant::now() + Duration::from_secs(10);
         while !check.is_finished() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(5));
@@ -2208,6 +2235,63 @@ mod tests {
         drop(stuck);
         check.join().unwrap();
         assert!(!held_up && get_service(&c).is_none());
+
+        // The person comes back to the same service while the check runs: the old answer must not
+        // end what the new connection uses.
+        let d = service(Some("usr_d"));
+        let back = Mutex::new(None);
+        end_revoked(
+            || true,
+            |person| {
+                if person.uid != "usr_d" {
+                    return true;
+                }
+                let id = d.clone();
+                *back.lock().unwrap() = Some(thread::spawn(move || {
+                    get_or_create_service(id, true, false).unwrap();
+                }));
+                // Until the new connection is at the registry, or can not get to it.
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while TERMINAL_SERVICES.try_lock().is_ok() && Instant::now() < deadline {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                false
+            },
+        );
+        let back = back.lock().unwrap().take();
+        back.expect("the service was checked").join().unwrap();
+        assert!(get_service(&d).is_some());
+        remove_service(&d);
+    }
+
+    // A process that outlives the shell keeps the terminal open, or one does not read its input:
+    // stopping the session ends all the same.
+    #[test]
+    fn a_session_stops_although_its_threads_do_not() {
+        use super::*;
+        let (release, blocked) = mpsc::channel::<()>();
+        let blocked = Arc::new(Mutex::new(blocked));
+        let stuck = || {
+            let blocked = blocked.clone();
+            thread::spawn(move || {
+                let _ = blocked.lock().unwrap().recv();
+            })
+        };
+        let (input_tx, _input_rx) = mpsc::sync_channel::<Vec<u8>>(1);
+        input_tx.send(Vec::new()).unwrap();
+        let mut session = TerminalSession::new(1, 24, 80);
+        session.input_tx = Some(input_tx);
+        session.reader_thread = Some(stuck());
+        session.writer_thread = Some(stuck());
+        let stop = thread::spawn(move || session.stop());
+        let deadline = Instant::now() + STOP_TIMEOUT * 5;
+        while !stop.is_finished() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let ended = stop.is_finished();
+        drop(release);
+        assert!(ended);
+        stop.join().unwrap();
     }
 
     #[test]
