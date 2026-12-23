@@ -351,16 +351,17 @@ class SenseLayerController extends ChangeNotifier {
 
   /// S21: a password, 2-step code, accept or session card is asked while the lost or "Bağlanıyor…"
   /// card is up: this layer steps aside. Its count would close the window (or connect again)
-  /// under the user's hands.
-  void yieldToConnectCard() {
+  /// under the user's hands. S22: [refused] = the Host ended or refused the session: also from a
+  /// healthy session, so its silence is not taken for a lost link and connected again.
+  void yieldToConnectCard({bool refused = false}) {
     if (_disposed || _loginHold) return;
     // S22: also after "Bağlanılamadı": only a round that is still on its way can ask.
     final reconnecting = _ended != null;
     final lost = _ended == null && (_link.transportDown || _link.view.phase == SenseLinkPhase.lost);
-    if (!reconnecting && !lost) return;
+    if (!reconnecting && !lost && !refused) return;
     final startedAt = _startedAt;
     _connectedAgain(_clock());
-    if (lost) _startedAt = startedAt; // the same session goes on
+    if (!reconnecting) _startedAt = startedAt; // the same session goes on
     _everUp = false;
     _watchingSince = _wall();
     _loginHold = true;

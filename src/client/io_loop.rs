@@ -2812,6 +2812,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     Some(misc::Union::CloseReason(c)) => {
                         log::info!("Received CloseReason from the controlled side: {c:?}");
                         self.sent_close_reason = true; // The controlled end will close, no need to send close reason
+                        crate::sense::grants::note_refusal(&c); // Sense Remote (Sürüm 22)
                         self.handler.msgbox("error", "Connection Error", &c, "");
                         return false;
                     }

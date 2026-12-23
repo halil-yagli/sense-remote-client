@@ -1424,7 +1424,9 @@ impl Connection<'_> {
                     // only at the next login. Files, terminal and tunnel connections end; a remote
                     // session goes on without it, on the same path as the Host card's switch.
                     if let Some(reason) = conn.sense_scope_revoked() {
-                        conn.send_close_reason_no_retry(reason).await;
+                        // Sürüm 22: in words an older Controller can show; the record keeps the reason.
+                        let text = crate::sense::conn_policy::close_text(reason, &conn.lr.version);
+                        conn.send_close_reason_no_retry(text).await;
                         conn.on_close(reason, true).await;
                         break;
                     }

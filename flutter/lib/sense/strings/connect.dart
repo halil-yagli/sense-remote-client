@@ -119,7 +119,8 @@ abstract final class SenseConnectStrings {
         return ('Kimliğin doğrulanamadı',
             'Bağlantı isteğinde panel yetkin yoktu. Uygulamayı güncelleyip Sense hesabınla yeniden gir.');
       case 'actor_invalid':
-        return ('Kimliğin doğrulanamadı', 'Panel yetkin geçersiz ya da süresi dolmuş. Sense hesabınla yeniden gir.');
+        return ('Yetkin değişti',
+            'Paneldeki yetkin değişti ya da süresi doldu. Yeniden dene; sürerse Sense hesabınla yeniden gir.');
       case 'actor_no_connect':
         return ('Bağlanma yetkin yok', 'Panelde bu bilgisayara bağlanma yetkin açık değil. Yöneticinden iste.');
     }

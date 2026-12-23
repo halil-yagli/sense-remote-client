@@ -1,17 +1,21 @@
 // Sense Remote (Sürüm 14, GUV-Ç K-1, G2): "sense_refused {"neden": …}" — from the Host's login
 // error or from this Controller's `session_add_sync` — is a Sense connecting card with a Turkish
 // reason, never RustDesk's stock box with the raw text. Only "Kapat" (retrying does not help).
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hbb/sense/components/sense_dismiss.dart' show SenseDismissLevel;
 import 'package:flutter_hbb/sense/screens/session/layers/connect_cards.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/data/session_hub.dart';
+import 'package:flutter_hbb/sense/screens/session/layers/layer_controller.dart';
 import 'package:flutter_hbb/sense/strings/connect.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../session_layers/support.dart' show FakeClock, FakeHost;
 import 'support.dart';
 
+const _outdated = 'sense_refused {"neden":"actor_invalid"}';
 const String _goldenDir = 'test/goldens/connect_cards';
 String _golden(String name) => '../../goldens/connect_cards/$name.png';
 bool _skip(String name) => !autoUpdateGoldenFiles && !File('$_goldenDir/$name.png').existsSync();
@@ -79,6 +83,154 @@ void main() {
     for (final code in local) {
       expect(SenseConnectStrings.refused(code, local: true, name: 'A'), isNot(generalLocal), reason: code);
     }
+  });
+
+  group('S22: the panel changed the access while the session is open', () {
+    for (final kind in [
+      SenseConnectKind.screen,
+      SenseConnectKind.file,
+      SenseConnectKind.terminal,
+      SenseConnectKind.camera,
+    ]) {
+      testWidgets('${kind.name}: the Turkish card, no raw text, no reconnect by itself', (tester) async {
+        final host = FakeConnectHost()..connected = true;
+        final c = SenseConnectController(host: host, kind: kind, autoStart: false);
+        addTearDown(c.dispose);
+        expect(c.onMessage('error', 'Connection Error', _outdated, true), isTrue);
+        await pumpCard(tester, SenseConnectCardView(controller: c));
+        expect(find.text('Yetkin değişti'), findsOneWidget);
+        expect(find.textContaining('sense_refused'), findsNothing);
+        for (var i = 0; i < 70; i++) {
+          c.tick();
+        }
+        await tester.pump();
+        expect(c.card, SenseConnectCard.refused);
+        // The new proof is fetched at once; connecting again is the user's decision.
+        expect(host.calls, ['renew']);
+        await tester.tap(find.byKey(const Key('sense-connect-retry')));
+        expect(host.calls, ['renew', 'retry']);
+      });
+    }
+
+    testWidgets('no access any more: its own card, nothing to renew or retry', (tester) async {
+      final host = FakeConnectHost()..connected = true;
+      final c = _controller(host);
+      addTearDown(c.dispose);
+      expect(c.onMessage('error', 'Connection Error', 'sense_refused {"neden":"actor_no_connect"}', true), isTrue);
+      await pumpCard(tester, SenseConnectCardView(controller: c));
+      expect(find.text('Bağlanma yetkin yok'), findsOneWidget);
+      expect(find.byKey(const Key('sense-connect-retry')), findsNothing);
+      expect(host.calls, isEmpty);
+    });
+
+    test('the session layers do not take the silence for a lost link', () {
+      final clock = FakeClock();
+      final host = FakeHost(clock);
+      final layers =
+          SenseLayerController(host: host, clock: () => clock.mono, wall: () => clock.wall, autoStart: false);
+      SenseLayerController.attach('red', layers);
+      final c = _controller(FakeConnectHost()..connected = true)..scope = 'red';
+      addTearDown(() {
+        c.dispose();
+        SenseLayerController.detach('red', layers);
+        layers.dispose();
+      });
+      void second() {
+        clock.advance(const Duration(seconds: 1));
+        layers.tick();
+      }
+
+      for (var i = 0; i < 3; i++) {
+        host.healthy();
+        second();
+      }
+      expect(c.onMessage('error', 'Connection Error', _outdated, false), isTrue);
+      host.calls.clear();
+      for (var i = 0; i < 120; i++) {
+        second();
+      }
+      expect(host.calls, isNot(contains('retry')));
+      expect(layers.ended, isNull);
+      expect(layers.link.layerUp, isFalse);
+    });
+  });
+
+  group('S22: a login with an outdated proof', () {
+    late FakeConnectHost host;
+    late SenseConnectController c;
+    setUp(() {
+      host = FakeConnectHost();
+      c = _controller(host)..showConnecting();
+    });
+    tearDown(() => c.dispose());
+    bool refuse() => c.onMessage('error', 'Login Error', _outdated, false);
+
+    test('the proof is renewed and the login tried once more, not twice', () async {
+      expect(refuse(), isTrue);
+      expect(c.card, SenseConnectCard.connecting);
+      await pumpEventQueue();
+      expect(host.calls, ['renew', 'retry']);
+      expect(refuse(), isTrue);
+      await pumpEventQueue();
+      expect(c.card, SenseConnectCard.refused);
+      expect(host.calls, ['renew', 'retry']);
+    });
+
+    test('a session that came up, or the user, gives the one try back', () async {
+      refuse();
+      await pumpEventQueue();
+      host.connected = true;
+      c.tick();
+      expect(c.card, isNull);
+      host.connected = false;
+      c.showConnecting();
+      refuse();
+      await pumpEventQueue();
+      expect(host.calls, ['renew', 'retry', 'renew', 'retry']);
+      refuse();
+      expect(c.card, SenseConnectCard.refused);
+      c.retryNow();
+      refuse();
+      await pumpEventQueue();
+      expect(host.calls, ['renew', 'retry', 'renew', 'retry', 'retry', 'renew', 'retry']);
+    });
+
+    test('the panel does not renew it (or does not answer): the card, no retry', () async {
+      host.renew = () async => false;
+      refuse();
+      await pumpEventQueue();
+      expect(c.card, SenseConnectCard.refused);
+      expect(c.refused?.code, 'actor_invalid');
+      host.renew = () => Future<bool>.error('no network');
+      c.retryNow();
+      refuse();
+      await pumpEventQueue();
+      expect(c.card, SenseConnectCard.refused);
+      expect(host.calls, ['renew', 'retry', 'renew']);
+    });
+
+    test('an answer that comes after another message is not used', () async {
+      final answer = Completer<bool>();
+      host.renew = () => answer.future;
+      refuse();
+      c.onMessage('input-password', 'Password Required', '', false);
+      answer.complete(true);
+      await pumpEventQueue();
+      expect(c.card, SenseConnectCard.password);
+      expect(host.calls, ['renew']);
+    });
+
+    test('other refusals and a tunnel are never tried again', () async {
+      c.onMessage('error', 'Login Error', _hostText, false);
+      await pumpEventQueue();
+      expect(host.calls, isEmpty);
+      final tunnel = SenseConnectController(host: host, kind: SenseConnectKind.tunnel, autoStart: false);
+      addTearDown(tunnel.dispose);
+      tunnel.onMessage('error', 'Login Error', _outdated, false);
+      await pumpEventQueue();
+      expect(tunnel.card, SenseConnectCard.refused);
+      expect(host.calls, ['renew']);
+    });
   });
 
   testWidgets('the refusal waits for the window\'s cards (at most 3 s)', (tester) async {

@@ -10,6 +10,7 @@ import '../../../../../models/chat_model.dart';
 import '../../../../../models/model.dart';
 import '../../../../../models/platform_model.dart';
 import '../../../shared/chat/data/files.dart' show senseParseFileJobs;
+import '../../data/grants.dart' show SenseGrant, SenseSessionGrants;
 import '../../data/sense_peer_status.dart' show SensePeerStatusClient;
 import '../../../../strings/connect.dart';
 import '../../bar/session_popups.dart' show SenseSessionPopups;
@@ -241,6 +242,12 @@ class SenseFfiConnectHost implements SenseConnectHost {
 
   @override
   void retry() => ffi.ffiModel.senseReconnect();
+
+  @override
+  Future<bool> renewAccess() async {
+    await bind.mainSenseGrantsRefresh();
+    return SenseSessionGrants.parse(await bind.mainSenseGrants()).allows(SenseGrant.connect);
+  }
 
   @override
   void retryViaRelay() => ffi.ffiModel.senseReconnect(forceRelay: true);

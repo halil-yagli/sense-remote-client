@@ -298,6 +298,31 @@ pub fn person_revoked(ended: super::person_floor::Ended) -> &'static str {
     }
 }
 
+/// The first RustDesk version whose Controller shows `REFUSED` as a card in an open session
+/// (Sürüm 22; Sürüm 21 is 1.5.3).
+const REFUSED_IN_SESSION: &str = "1.5.5";
+
+/// Sense Remote (Sürüm 22): the close reason as this Controller can show it. An older one would
+/// put the raw `REFUSED` text in a box and connect again by itself; "Connection not allowed" it
+/// translates and does not retry. Only the text differs, the connection ends either way.
+pub fn close_text<'a>(reason: &'a str, controller_version: &str) -> &'a str {
+    use hbb_common::get_version_number;
+    if reason.starts_with(REFUSED)
+        && get_version_number(controller_version) < get_version_number(REFUSED_IN_SESSION)
+    {
+        "Connection not allowed"
+    } else {
+        reason
+    }
+}
+
+/// Controller: the Host refused this person's proof as outdated (login error or close reason).
+pub fn proof_outdated(text: &str) -> bool {
+    text.strip_prefix(REFUSED)
+        .and_then(|tail| serde_json::from_str::<Value>(tail.trim()).ok())
+        .is_some_and(|v| v["neden"] == "actor_invalid")
+}
+
 /// A connection that is nothing but one permission (files, terminal, tunnel) ends when that is
 /// taken away; the reason is the text a new login would get. The camera has its own check
 /// (`video_call::view_cam::view_camera_must_end`).
@@ -677,6 +702,39 @@ mod tests {
     }
 
     #[test]
+    fn an_older_controller_gets_a_close_reason_it_can_show() {
+        use crate::sense::person_floor::Ended;
+        for ended in [Ended::Outdated, Ended::Blocked] {
+            let reason = person_revoked(ended);
+            for old in ["1.5.3", "1.4.2", ""] {
+                assert_eq!(close_text(reason, old), "Connection not allowed", "{old:?}");
+            }
+            for new in ["1.5.5", "1.5.6", "1.6.0"] {
+                assert_eq!(close_text(reason, new), reason, "{new}");
+            }
+        }
+        // This build is one that knows the text; other reasons stay as they are.
+        assert_eq!(close_text("sense_refused {}", crate::VERSION), "sense_refused {}");
+        let files = "No permission of file transfer";
+        assert_eq!(close_text(files, "1.5.3"), files);
+        // Neither text is retried by the Controller's own count.
+        for text in [person_revoked(Ended::Outdated), "Connection not allowed"] {
+            assert!(!crate::client::check_if_retry("error", "Connection Error", text, false));
+        }
+    }
+
+    #[test]
+    fn only_an_outdated_proof_is_renewed() {
+        use crate::sense::person_floor::Ended;
+        assert!(proof_outdated(person_revoked(Ended::Outdated)));
+        assert!(proof_outdated(&Refusal::Policy("actor_invalid").login_error()));
+        assert!(!proof_outdated(person_revoked(Ended::Blocked)));
+        for text in ["", "sense_refused", "sense_refused {", "actor_invalid", "Wrong Password"] {
+            assert!(!proof_outdated(text), "{text:?}");
+        }
+    }
+
+    #[test]
     fn a_one_purpose_connection_ends_with_its_permission() {
         use AuthConnType::*;
         for (kind, key) in [
@@ -721,6 +779,7 @@ mod tests {
         assert_eq!(conn.matches("conn_policy::scope_revoked(").count(), 1);
         assert_eq!(conn.matches(".sense_scope_revoked() {").count(), 2);
         assert!(conn.contains("conn.sense_live.tick("));
+        assert!(conn.contains("conn_policy::close_text(reason, &conn.lr.version)"));
         // Sürüm 22: the Host card is told every one of them; printing stops too.
         assert!(conn.contains(
             "tx_from_cm_holder.send(off()).ok();
@@ -834,6 +893,9 @@ mod tests {
         assert!(core.contains("_is_quick_support = false;"));
         let client = include_str!("../client.rs");
         assert!(client.contains("lr.sense_actor = crate::sense::actor::login_proof();"));
+        let renew = "crate::sense::grants::note_refusal(";
+        assert_eq!(client.matches(renew).count(), 1);
+        assert_eq!(include_str!("../client/io_loop.rs").matches(renew).count(), 1);
         let ffi = include_str!("../flutter_ffi.rs");
         assert!(ffi.contains(".then(crate::sense::conn_policy::controller_admits_now)"));
         assert!(ffi.contains("crate::sense::conn_policy::unconfigured_state_now()"));
