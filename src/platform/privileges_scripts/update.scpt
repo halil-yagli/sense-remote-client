@@ -24,9 +24,9 @@ on run {user, cur_pid, source_path, expected_sha256}
       set hdiutil_deprecated_macos_version to 27
       set macos_major to do shell script "set -e; macos_version=$(/usr/bin/sw_vers -productVersion); printf '%s' \"${macos_version%%.*}\""
       if (macos_major as integer) >= hdiutil_deprecated_macos_version then
-          -- Preserve command-not-found status despite the parent shell's set -e.
-          set detach_dmg to "( set +e; if /usr/sbin/diskutil eject force \"$dmg_mount\" >/dev/null; then exit 0; else detach_status=$?; fi; command_not_found=127; if [ \"$detach_status\" -eq \"$command_not_found\" ] && [ ! -e /usr/sbin/diskutil ]; then echo 'UPDATE_DMG_FALLBACK'; " & detach_dmg & "; else exit \"$detach_status\"; fi )"
-          set attach_dmg to "( set +e; if /usr/sbin/diskutil image attach --readOnly --nobrowse --mountPoint \"$dmg_mount\" \"$verified_dmg\" >/dev/null; then exit 0; else attach_status=$?; fi; command_not_found=127; if [ \"$attach_status\" -eq \"$command_not_found\" ] && [ ! -e /usr/sbin/diskutil ]; then echo 'UPDATE_DMG_FALLBACK'; " & attach_dmg & "; else exit \"$attach_status\"; fi )"
+          -- Sense Remote: hdiutil still ships with macOS 27, so any diskutil failure falls back to it.
+          set detach_dmg to "( set +e; if /usr/sbin/diskutil eject force \"$dmg_mount\" >/dev/null; then exit 0; fi; echo 'UPDATE_DMG_FALLBACK'; " & detach_dmg & " )"
+          set attach_dmg to "( set +e; if /usr/sbin/diskutil image attach --readOnly --nobrowse --mountPoint \"$dmg_mount\" \"$verified_dmg\" >/dev/null; then exit 0; fi; echo 'UPDATE_DMG_FALLBACK'; " & attach_dmg & " )"
       end if
   end if
 

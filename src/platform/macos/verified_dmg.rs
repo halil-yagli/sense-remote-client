@@ -131,6 +131,10 @@ fn detach_dmg(mount_point: &str) -> io::Result<ExitStatus> {
                     err
                 );
             }
+            // Sense Remote: hdiutil still ships with macOS 27, so a failed diskutil is not final.
+            Ok(status) if !status.success() => {
+                log::warn!("diskutil eject failed ({status}); falling back to hdiutil");
+            }
             result => return result,
         }
     }
@@ -178,6 +182,14 @@ fn attach_dmg_readonly(dmg_path: &str, mount_point: &str) -> io::Result<Output> 
                 log::warn!(
                     "/usr/sbin/diskutil not found; falling back to hdiutil: {}",
                     err
+                );
+            }
+            // Sense Remote: without this an image diskutil refuses would block every update.
+            Ok(output) if !output.status.success() => {
+                log::warn!(
+                    "diskutil image attach failed ({}): {}; falling back to hdiutil",
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr).trim()
                 );
             }
             result => return result,

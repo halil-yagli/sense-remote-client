@@ -202,3 +202,26 @@ fn verified_dmg_rejects_symlink() {
         .to_string()
         .contains("not a regular file"));
 }
+
+// Sense Remote: on macOS 27+ a diskutil that is present but fails must not block the update.
+#[test]
+fn privileged_update_falls_back_to_hdiutil_on_any_diskutil_failure() {
+    let bodies = [
+        include_str!("../macos.rs"),
+        include_str!("../privileges_scripts/update.scpt"),
+    ];
+    for body in bodies {
+        for step in ["attach_dmg", "detach_dmg"] {
+            let line = body
+                .lines()
+                .find(|l| l.contains(&format!("set {step} to \"( set +e; if /usr/sbin/diskutil")))
+                .expect(step);
+            assert!(
+                line.ends_with(&format!(
+                    "then exit 0; fi; echo 'UPDATE_DMG_FALLBACK'; \" & {step} & \" )\""
+                )),
+                "{line}"
+            );
+        }
+    }
+}
