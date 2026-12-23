@@ -544,6 +544,10 @@ class _FadedScroll extends StatefulWidget {
 class _FadedScrollState extends State<_FadedScroll> {
   final ScrollController _controller = ScrollController();
 
+  /// The fade wraps the scroll view once it moves; without this key the view was built again
+  /// there and jumped back to the top.
+  final GlobalKey _scrollView = GlobalKey();
+
   @override
   void dispose() {
     _controller.dispose();
@@ -552,10 +556,13 @@ class _FadedScrollState extends State<_FadedScroll> {
 
   @override
   Widget build(BuildContext context) {
-    final scroll = SingleChildScrollView(
-      key: widget.scrollKey,
-      controller: _controller,
-      child: widget.child,
+    final scroll = KeyedSubtree(
+      key: _scrollView,
+      child: SingleChildScrollView(
+        key: widget.scrollKey,
+        controller: _controller,
+        child: widget.child,
+      ),
     );
     return AnimatedBuilder(
       animation: _controller,
