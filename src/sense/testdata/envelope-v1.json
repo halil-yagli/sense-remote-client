@@ -5,12 +5,12 @@
   "clock_skew_s": 300,
   "keys": [
     {
-      "k": "ea6c7c865333ce3b",
-      "public_key": "ML2mh42fHIH1Vhdog3Z7RxZ7Eig9rruMH3y8Aix8BiA"
+      "k": "3aa3679608a68c82",
+      "public_key": "Ha76UiYAHkaFtt7sfh8HJRaFDjNB21ckfxr9ycbz2KQ"
     },
     {
-      "k": "fe425e0943680541",
-      "public_key": "UCI3jqn6lOWVFf4wDnwUscKVsZgtFZ-fBJll-bjcs8I"
+      "k": "ada827bea89a64b9",
+      "public_key": "RD_C5KblVYC0Jsey-Id4J16-tBgZMIRljzORhMyPSIk"
     }
   ],
   "allowed_options": {
@@ -104,9 +104,9 @@
       "name": "ok_full_set",
       "description": "Gecerli tam set (Sense varsayilani, access-mode bos)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkR3dUpuR0Rka0RJY2gtRUxCV3pnWEEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "_pFuLzNaOskcxHqcmecQy4pX_ybU_5QUM2Pyylvf9tozAng8sG4BG4LR5Ficsq89DDqqZMUvkgQuuYGC8oFQAA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiSzVVWEtTNFVVS0pMYVVuX3BuTHRwZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "R49pVJfVAI4zWMvUhWEWZ_DuF7JBVxrvWgU7TPH71UTle9Yi4NuCWk6fIwr_BVcvtYRcFftqGQKfd6JZYergAA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -133,17 +133,17 @@
         "enable-camera": "N",
         "enable-remote-printer": "N",
         "allow-remove-wallpaper": "N",
-        "allow-auto-disconnect": "N",
-        "auto-disconnect-timeout": ""
+        "allow-auto-disconnect": "Y",
+        "auto-disconnect-timeout": "30"
       }
     },
     {
       "name": "ok_with_sense_role",
       "description": "Gecerli + sense_role host_controller + otomatik kesme 30 dk",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6Mywic2Vuc2Vfcm9sZSI6Imhvc3RfY29udHJvbGxlciJ9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IlN3N09uYUpxcnYxaUh3blMxMXl6X0EiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "KhuCmgRI4ICf3_5VHeJwpX6F_UVoe94VFH7Jo01Fpe5WwhIcWL-xm3XzkEipd7r3CUtHF3DKFek8edVey_4AAA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6Mywic2Vuc2Vfcm9sZSI6Imhvc3RfY29udHJvbGxlciJ9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6InhSdGVGUFVTcG5STm9jUTFNNk1hTFEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
+        "s": "KbKzdrj3K5PYcqNuDr9Z2nnKbVZv1D2AxYNjSKiB53Bz4WIw2-I2sDP1idsHN-e1MdU6Qskc6tLOApLAepP6Bw"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -179,9 +179,9 @@
       "name": "ok_controller_role",
       "description": "Gecerli + sense_role controller (Dalga 3, K-ROL-2: panel yalniz caps role_all bildiren cihaza gonderir)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjMsInNlbnNlX3JvbGUiOiJjb250cm9sbGVyIn0sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiWTdLUGRzeUpjUkpsTW5HeWpaUWcyQSIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
-        "s": "Y-vpsuoXM6QQYdIE1t1jtdvIde-vpv66ZHKTyCFtQo3FTQ3FEY3QbnaADIeJQcP9hlGJsfff-bes1LMTw3joAw"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6Mywic2Vuc2Vfcm9sZSI6ImNvbnRyb2xsZXIifSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJBZ3kzcVdGeU5GQzBRbnRGN2E0OXJBIiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
+        "s": "mh0kicCqhad2ZpQ4wCA49iO5EK1gVynJxQlnfc0t2cVrYgWjDUJ29qFqlkUv0_66zMppWT443dVl8U0PIhj-AQ"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -208,8 +208,8 @@
         "enable-camera": "N",
         "enable-remote-printer": "N",
         "allow-remove-wallpaper": "N",
-        "allow-auto-disconnect": "N",
-        "auto-disconnect-timeout": ""
+        "allow-auto-disconnect": "Y",
+        "auto-disconnect-timeout": "30"
       },
       "sense_role": "controller"
     },
@@ -217,9 +217,9 @@
       "name": "ok_host_role",
       "description": "Gecerli + sense_role host (Controller'dan ya da Host + Controller'dan donus)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjMsInNlbnNlX3JvbGUiOiJob3N0In0sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiS3ZSRWlVVldXV2U3NUQtS055Vm5pZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
-        "s": "DrtfveooiSNt6LJB0zKgkKW7na9Y6qM1eJf6aA4nDT4mESUSTxWPpg3e5eFd2_0z356k3Gsluxi165-DcsRyBQ"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6Mywic2Vuc2Vfcm9sZSI6Imhvc3QifSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJjSG8zd2dmUnZ0cjVrNXB6VzFWQUl3Iiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
+        "s": "tw68mL369012tu60y5_IbXZRPxet6ERbs_ihPoNUaa30yMgXxWurR-QWESpOb3pl5toKNwcAX-qRcWlQltREDQ"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -246,8 +246,8 @@
         "enable-camera": "N",
         "enable-remote-printer": "N",
         "allow-remove-wallpaper": "N",
-        "allow-auto-disconnect": "N",
-        "auto-disconnect-timeout": ""
+        "allow-auto-disconnect": "Y",
+        "auto-disconnect-timeout": "30"
       },
       "sense_role": "host"
     },
@@ -255,9 +255,9 @@
       "name": "ok_second_key",
       "description": "Listedeki ikinci anahtarla imzali (anahtar dondurme)",
       "envelope": {
-        "k": "fe425e0943680541",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkdzME1leHRCQ0lQc0F4Znc5Zk5hX3ciLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "W1j41qTRcuBan9pfck5HEeFOXjapk9q-pK8Nh2OYW3u6cSGMnU6LyW79SwH1VILe7IDrv0S6JQBXkbOIBsLhDw"
+        "k": "ada827bea89a64b9",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiWE5SbXFxTlVaS3NMclBVUl9veGJyZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "qX4M5Se78ABbmaWyg5NUcOFKtkFasbec9JX6HqP9IgvRfUlVknMyJGyZ2oyJkNKceSZ_1cDlALjgAmQ-BO36Dw"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -284,17 +284,17 @@
         "enable-camera": "N",
         "enable-remote-printer": "N",
         "allow-remove-wallpaper": "N",
-        "allow-auto-disconnect": "N",
-        "auto-disconnect-timeout": ""
+        "allow-auto-disconnect": "Y",
+        "auto-disconnect-timeout": "30"
       }
     },
     {
       "name": "ok_first_envelope",
       "description": "Hic uygulanmamis cihaz: last_seq 0, seq 1",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6Im95OF9LMEJGMlA3eUNoYkJDSnNGV2ciLCJzZXEiOjEsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "LXE3MNX97iXC-r9fppEfICOjmm9P2ulGNNgejlFAk4DbGtW8CdPVGtcrqovk60Rmp4REoZSCEf7pHh_lZd9ZDg"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiVi1QLU14NE5Zc3c1SS1OUVdhZHlJZyIsInNlcSI6MSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "GYk3O6mgxdR9RLbOIM_phLcU9MhCwqdCP2iCb6NHWrtudBqhfX-KR51g2w7yUPdC0gpTGbGuYZQXqCFwnUlaBQ"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -321,17 +321,17 @@
         "enable-camera": "N",
         "enable-remote-printer": "N",
         "allow-remove-wallpaper": "N",
-        "allow-auto-disconnect": "N",
-        "auto-disconnect-timeout": ""
+        "allow-auto-disconnect": "Y",
+        "auto-disconnect-timeout": "30"
       }
     },
     {
       "name": "ok_partial_set",
       "description": "Kismi set de kabul (her anahtar tek basina denetlenir)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImVuYWJsZS10ZXJtaW5hbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IlA5SlpiaU9scU92SjJBTXpQczhzS3ciLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "UIfoVf5BBChFMEggrKMCBlp1RxsNp4rvV1sCX8IjwNyM_mLgDXa6Z8edSW4jEy_RNujwSAEmH9-ohsml6Ne-Cw"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImVuYWJsZS10ZXJtaW5hbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IllnUEtCYjJhdXNmVFNCU0kxck8yQWciLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
+        "s": "cVyeO4Yov8PCkFrHb6gljvqLfNG_ch4H3dmhXZ8eWdFLk9TARrI3NsV3XT23sqcp1db3VLyxYvLNHnkOuOkZAw"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -351,9 +351,9 @@
       "name": "ok_extended_options",
       "description": "Tam set + dort Host ayari (ses girisi system, uyanik tut Y, aktarma gecikmesi 5 sn, UDP N); host_opts bildiren cihaz",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJkaXNhYmxlLXVkcCI6Ik4iLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4iLCJrZWVwLWF3YWtlLWR1cmluZy1pbmNvbWluZy1zZXNzaW9ucyI6IlkiLCJyZWxheS1mYWxsYmFjay1kZWxheSI6IjUiLCJzZW5zZS1hdWRpby1pbnB1dCI6InN5c3RlbSJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiX0k4UElvNGxFaVJFNm9zUWhvQmdmUSIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
-        "s": "umDGwrvSx5WpS97OvwX-4LuKXEsAW29G43bx7LI-rNST3tB9T8Eksh1IvMGMG7XleVRP-CPwz1Da_gsyNppQAw"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImRpc2FibGUtdWRwIjoiTiIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiIsImtlZXAtYXdha2UtZHVyaW5nLWluY29taW5nLXNlc3Npb25zIjoiWSIsInJlbGF5LWZhbGxiYWNrLWRlbGF5IjoiNSIsInNlbnNlLWF1ZGlvLWlucHV0Ijoic3lzdGVtIn0sInJldmlzaW9uIjozfSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJLdWFaZ05lcGZwUlZYNTVVUWxoMGhBIiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
+        "s": "5LAJz93y6mD_kWi02HmUu3cjY-QHJOFLdX0k8AGnarZcUR7MJqCg-iPnPzncWsk7gQUGAKKe8G2qwxXYN0eQCw"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -380,8 +380,8 @@
         "enable-camera": "N",
         "enable-remote-printer": "N",
         "allow-remove-wallpaper": "N",
-        "allow-auto-disconnect": "N",
-        "auto-disconnect-timeout": "",
+        "allow-auto-disconnect": "Y",
+        "auto-disconnect-timeout": "30",
         "sense-audio-input": "system",
         "keep-awake-during-incoming-sessions": "Y",
         "relay-fallback-delay": "5",
@@ -392,9 +392,9 @@
       "name": "ok_extended_options_empty_values",
       "description": "Tam set + bos degerler (ses girisi varsayilan, aktarma gecikmesi varsayilan)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4iLCJyZWxheS1mYWxsYmFjay1kZWxheSI6IiIsInNlbnNlLWF1ZGlvLWlucHV0IjoiIn0sInJldmlzaW9uIjozfSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJxeF9YMlBYTXpfdzJCWEFiSlhCSTJ3Iiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
-        "s": "-BW0BhEF796aa_Uk-affVzV0Qkd6h_sFUtuMhqHMQLwzFgYnbXjNqSvUrY4y3S3oLUE8DO42DcL3U0vqmFcHBg"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiIsInJlbGF5LWZhbGxiYWNrLWRlbGF5IjoiIiwic2Vuc2UtYXVkaW8taW5wdXQiOiIifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IjdUZFhJUlllcW9lWHRQNTlVOXcwTXciLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
+        "s": "_Mx8VVAlvZt_6CSEX1TEDVsr_6IcVPcl8pd7aNzZOFcF9AQKgrJMHoLJt_Qx-ryUBN1WUyRI5CyeDSC-zj5uAg"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -421,19 +421,102 @@
         "enable-camera": "N",
         "enable-remote-printer": "N",
         "allow-remove-wallpaper": "N",
-        "allow-auto-disconnect": "N",
-        "auto-disconnect-timeout": "",
+        "allow-auto-disconnect": "Y",
+        "auto-disconnect-timeout": "30",
         "sense-audio-input": "",
         "relay-fallback-delay": ""
       }
     },
     {
+      "name": "ok_person_floor",
+      "description": "Gecerli + sense_person_floor (Surum 22: yalniz person_floor bildiren cihaz; Surum 13-21 istemcisi bad_payload der)",
+      "envelope": {
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6Mywic2Vuc2VfcGVyc29uX2Zsb29yIjpbeyJpYXQiOjE3OTk5OTk5NDAsInVpZCI6InVzcl8wMWEifSx7ImlhdCI6MTc5OTk5NjQwMCwidWlkIjoidXNyXzAyYiJ9XX0sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiX1BXZjJuMElraGtsNkVfd1JrcDRUdyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "UcjRnZ7Al42aBujvqAba6_Apg5_JB-rCgix-TY1gC4DmFVgnyPYG4g9i5cp-ROto74dTdNJyDvm4ofh4e5iHAA"
+      },
+      "expect": {
+        "iss": "remote.example.test",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "last_seq": 4
+      },
+      "result_panel": "ok",
+      "result_client": "ok",
+      "seq": 5,
+      "config_options": {
+        "access-mode": "",
+        "enable-keyboard": "Y",
+        "enable-clipboard": "Y",
+        "enable-file-transfer": "Y",
+        "enable-audio": "Y",
+        "enable-remote-restart": "Y",
+        "enable-record-session": "Y",
+        "enable-block-input": "Y",
+        "enable-privacy-mode": "Y",
+        "enable-terminal": "N",
+        "enable-tunnel": "N",
+        "enable-camera": "N",
+        "enable-remote-printer": "N",
+        "allow-remove-wallpaper": "N",
+        "allow-auto-disconnect": "Y",
+        "auto-disconnect-timeout": "30"
+      },
+      "sense_person_floor": [
+        {
+          "uid": "usr_01a",
+          "iat": 1799999940
+        },
+        {
+          "uid": "usr_02b",
+          "iat": 1799996400
+        }
+      ]
+    },
+    {
+      "name": "bad_payload_person_floor_duplicate",
+      "description": "sense_person_floor'da ayni uid iki kez",
+      "envelope": {
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6Mywic2Vuc2VfcGVyc29uX2Zsb29yIjpbeyJpYXQiOjE4MDAwMDAwMDAsInVpZCI6InVzcl9hIn0seyJpYXQiOjE4MDAwMDAwMDEsInVpZCI6InVzcl9hIn1dfSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJCTl96dUZXek1vQ2xYUWFWMkxqSmhBIiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
+        "s": "zuYyMeT5uuXUjLeXU2aEdOIKibIeweUWi0Z4yKr4bN0JEYK1PxVhfw_aZyeLSQX2wZoHR3PMWj17omjkLz1fDg"
+      },
+      "expect": {
+        "iss": "remote.example.test",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "last_seq": 4
+      },
+      "result_panel": "bad_payload",
+      "result_client": "bad_payload"
+    },
+    {
+      "name": "bad_payload_person_floor_empty",
+      "description": "sense_person_floor bos liste (bosken anahtar hic konmaz)",
+      "envelope": {
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6Mywic2Vuc2VfcGVyc29uX2Zsb29yIjpbXX0sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoidVNUVEdDX3I4aHVyZ1NBc3M2TXljUSIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "5bhtyZKQh3pOSF39veSiwupjPxPSsgBRuorEnql0saaHkZSMuXuGEHM127vZZpYWgf9syX1pbBQKberRQ-OgDA"
+      },
+      "expect": {
+        "iss": "remote.example.test",
+        "did": "123456789",
+        "duuid": "dGVzdC11dWlk",
+        "now_s": 1800000060,
+        "last_seq": 4
+      },
+      "result_panel": "bad_payload",
+      "result_client": "bad_payload"
+    },
+    {
       "name": "ok_nbf_boundary",
       "description": "now_s = nbf - clock_skew_s (sinir dahil)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkR3dUpuR0Rka0RJY2gtRUxCV3pnWEEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "_pFuLzNaOskcxHqcmecQy4pX_ybU_5QUM2Pyylvf9tozAng8sG4BG4LR5Ficsq89DDqqZMUvkgQuuYGC8oFQAA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiSzVVWEtTNFVVS0pMYVVuX3BuTHRwZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "R49pVJfVAI4zWMvUhWEWZ_DuF7JBVxrvWgU7TPH71UTle9Yi4NuCWk6fIwr_BVcvtYRcFftqGQKfd6JZYergAA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -460,17 +543,17 @@
         "enable-camera": "N",
         "enable-remote-printer": "N",
         "allow-remove-wallpaper": "N",
-        "allow-auto-disconnect": "N",
-        "auto-disconnect-timeout": ""
+        "allow-auto-disconnect": "Y",
+        "auto-disconnect-timeout": "30"
       }
     },
     {
       "name": "ok_exp_boundary",
       "description": "now_s = exp + clock_skew_s (sinir dahil)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkR3dUpuR0Rka0RJY2gtRUxCV3pnWEEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "_pFuLzNaOskcxHqcmecQy4pX_ybU_5QUM2Pyylvf9tozAng8sG4BG4LR5Ficsq89DDqqZMUvkgQuuYGC8oFQAA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiSzVVWEtTNFVVS0pMYVVuX3BuTHRwZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "R49pVJfVAI4zWMvUhWEWZ_DuF7JBVxrvWgU7TPH71UTle9Yi4NuCWk6fIwr_BVcvtYRcFftqGQKfd6JZYergAA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -497,17 +580,17 @@
         "enable-camera": "N",
         "enable-remote-printer": "N",
         "allow-remove-wallpaper": "N",
-        "allow-auto-disconnect": "N",
-        "auto-disconnect-timeout": ""
+        "allow-auto-disconnect": "Y",
+        "auto-disconnect-timeout": "30"
       }
     },
     {
       "name": "malformed_padded_s",
       "description": "s dolgulu base64url (== ekli)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkR3dUpuR0Rka0RJY2gtRUxCV3pnWEEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "_pFuLzNaOskcxHqcmecQy4pX_ybU_5QUM2Pyylvf9tozAng8sG4BG4LR5Ficsq89DDqqZMUvkgQuuYGC8oFQAA=="
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiSzVVWEtTNFVVS0pMYVVuX3BuTHRwZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "R49pVJfVAI4zWMvUhWEWZ_DuF7JBVxrvWgU7TPH71UTle9Yi4NuCWk6fIwr_BVcvtYRcFftqGQKfd6JZYergAA=="
       },
       "expect": {
         "iss": "remote.example.test",
@@ -523,9 +606,9 @@
       "name": "malformed_noncanonical_s",
       "description": "s'nin son karakterinde kullanilmayan bitler 1 (kanonik olmayan base64url)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkR3dUpuR0Rka0RJY2gtRUxCV3pnWEEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "_pFuLzNaOskcxHqcmecQy4pX_ybU_5QUM2Pyylvf9tozAng8sG4BG4LR5Ficsq89DDqqZMUvkgQuuYGC8oFQAP"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiSzVVWEtTNFVVS0pMYVVuX3BuTHRwZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "R49pVJfVAI4zWMvUhWEWZ_DuF7JBVxrvWgU7TPH71UTle9Yi4NuCWk6fIwr_BVcvtYRcFftqGQKfd6JZYergAP"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -541,9 +624,9 @@
       "name": "malformed_extra_field",
       "description": "Zarfta k/p/s disinda alan",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkR3dUpuR0Rka0RJY2gtRUxCV3pnWEEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "_pFuLzNaOskcxHqcmecQy4pX_ybU_5QUM2Pyylvf9tozAng8sG4BG4LR5Ficsq89DDqqZMUvkgQuuYGC8oFQAA",
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiSzVVWEtTNFVVS0pMYVVuX3BuTHRwZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "R49pVJfVAI4zWMvUhWEWZ_DuF7JBVxrvWgU7TPH71UTle9Yi4NuCWk6fIwr_BVcvtYRcFftqGQKfd6JZYergAA",
         "x": "1"
       },
       "expect": {
@@ -560,9 +643,9 @@
       "name": "malformed_uppercase_k",
       "description": "k buyuk harf hex (bicim disi)",
       "envelope": {
-        "k": "AA6C7C865333CE3B",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkR3dUpuR0Rka0RJY2gtRUxCV3pnWEEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "_pFuLzNaOskcxHqcmecQy4pX_ybU_5QUM2Pyylvf9tozAng8sG4BG4LR5Ficsq89DDqqZMUvkgQuuYGC8oFQAA"
+        "k": "AAA3679608A68C82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiSzVVWEtTNFVVS0pMYVVuX3BuTHRwZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "R49pVJfVAI4zWMvUhWEWZ_DuF7JBVxrvWgU7TPH71UTle9Yi4NuCWk6fIwr_BVcvtYRcFftqGQKfd6JZYergAA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -578,9 +661,9 @@
       "name": "malformed_short_s",
       "description": "s 85 karakter",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkR3dUpuR0Rka0RJY2gtRUxCV3pnWEEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "_pFuLzNaOskcxHqcmecQy4pX_ybU_5QUM2Pyylvf9tozAng8sG4BG4LR5Ficsq89DDqqZMUvkgQuuYGC8oFQA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiSzVVWEtTNFVVS0pMYVVuX3BuTHRwZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "R49pVJfVAI4zWMvUhWEWZ_DuF7JBVxrvWgU7TPH71UTle9Yi4NuCWk6fIwr_BVcvtYRcFftqGQKfd6JZYergA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -596,9 +679,9 @@
       "name": "unknown_key",
       "description": "Listede olmayan anahtarla imzali",
       "envelope": {
-        "k": "09e6408a8cdff3ba",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkxzNDdBd1RlMjdDbmdVYTdQM1ZZblEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "iaI-hvXx1DxZVnEhPWHGgh73beJR1myWVEm2xpKIkc9fNSK736XdvAqwnlj-PqA6YtwNMwmJCfjMkdFyCLhAAw"
+        "k": "8d39d9809667527c",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoibHVnX0NPODBmRy1PZEx0UnhNeGFhQSIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "M7hcKfitfmZ1n7t2krQCPuq2mYAGO9Sd0sW75XiAAZYIizJiX2XQVFrYPcnAfO8o5O-mpQie1z17w1uGzzO9DA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -614,9 +697,9 @@
       "name": "bad_signature_payload_bit",
       "description": "p'nin ilk baytinda bir bit degisti",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eiJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkR3dUpuR0Rka0RJY2gtRUxCV3pnWEEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "_pFuLzNaOskcxHqcmecQy4pX_ybU_5QUM2Pyylvf9tozAng8sG4BG4LR5Ficsq89DDqqZMUvkgQuuYGC8oFQAA"
+        "k": "3aa3679608a68c82",
+        "p": "eiJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiSzVVWEtTNFVVS0pMYVVuX3BuTHRwZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "R49pVJfVAI4zWMvUhWEWZ_DuF7JBVxrvWgU7TPH71UTle9Yi4NuCWk6fIwr_BVcvtYRcFftqGQKfd6JZYergAA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -632,9 +715,9 @@
       "name": "bad_signature_signature_bit",
       "description": "s'nin ilk baytinda bir bit degisti",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkR3dUpuR0Rka0RJY2gtRUxCV3pnWEEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "_5FuLzNaOskcxHqcmecQy4pX_ybU_5QUM2Pyylvf9tozAng8sG4BG4LR5Ficsq89DDqqZMUvkgQuuYGC8oFQAA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiSzVVWEtTNFVVS0pMYVVuX3BuTHRwZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "Ro9pVJfVAI4zWMvUhWEWZ_DuF7JBVxrvWgU7TPH71UTle9Yi4NuCWk6fIwr_BVcvtYRcFftqGQKfd6JZYergAA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -650,9 +733,9 @@
       "name": "bad_payload_version",
       "description": "Imzali ama v: 2",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IjdpTy0yWTFPVFFXLVR0cUU3ZjM3QVEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6Mn0",
-        "s": "YepET51tN35S-2b4ldh-2qwEBpihPJX9_YfVV9VYDzy_PE2hqTLrMYgR4hokjKAmvxEzo7a6HVVUDChx2YSJAQ"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiaHFiM1UxMDRfRjJTWW4yODhPN0VWZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoyfQ",
+        "s": "opr5RLJmJpoBqt4kxDFK8RZDufjSBrF6p7MWRAbPoJRKhctEARWY4I8WCfmZ0MvDPHiC7VUfSv4Cdo7cwB9BAQ"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -668,9 +751,9 @@
       "name": "bad_payload_unknown_field",
       "description": "Imzali ama yukte bilinmeyen ust duzey alan",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiZXh0cmEiOnRydWUsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJwQzJRNXlETGtzNU03bUtPMHNNYzl3Iiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
-        "s": "sQCC4fFbdtUdevj3AD6kKzeTEQ5MIHdpbvOuNiIdKEVJPphSo0A-9bGdYxwmxF3bQtoqj2ofLGTOwR2GGBs9Ag"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJleHRyYSI6dHJ1ZSwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6Il83YnlDQ3AzcENyNjVWQ0pza2NBcWciLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
+        "s": "5oZBc1qyBYkbC22zi4c-hnnZOFUcTj_H0Wq3nO113dVFeO9DGfAdrPpn93-ztZiV1K96QfLGIEwS9BdiEKxpCA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -686,9 +769,9 @@
       "name": "bad_payload_unknown_body_field",
       "description": "Imzali ama body'de bilinmeyen alan",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwiZXh0cmEiOiJ4IiwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6ImZlMWtWUG1pelpTd0VWTTk2U05Sb3ciLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "MM0LrfDMElkAUV6CDwkf6uJLeMbt8W-RxwSxhHomave2NcIcZH-kuKotpzwg5vbMjxFtTjSjHOl_HBSSwD69BA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJleHRyYSI6IngiLCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoidDBVWk9fZ05TT1E4VmwzY0N6ZEZ3USIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "CjQK_UwZH21x3Z7TTVsqS4NEquECFqXKHkgGxekEnQ4QVdnN6SL_KuNhsHvGvzJXMhtvma3SePc8e8jvEgL9BQ"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -704,9 +787,9 @@
       "name": "bad_payload_unknown_role",
       "description": "Imzali ama sense_role bilinmeyen deger (admin)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjMsInNlbnNlX3JvbGUiOiJhZG1pbiJ9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkJ0anVaVHNucnpFS3BBX3V2dWtFTVEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "gWpbG_ApjFE8QQ1a4Vl1E6G8AycPx12pzEZLTuvedNFozd-PJmZqTIuToSzc01SUZ5xMCLHKeXRBYGGN98cYDA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6Mywic2Vuc2Vfcm9sZSI6ImFkbWluIn0sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoia1VmdG9BNjVUN0ctTnphTnBSSTEzZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "EVZYGf5xJQl30Rqztr_ww6D4yW4I8wt-dsoNAocRHHejQRU2ejZJSg24drlo4ErSppCCRpEDM2gjniFrip1yBQ"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -722,9 +805,9 @@
       "name": "bad_payload_not_json",
       "description": "Imzali ama yuk JSON degil",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
+        "k": "3aa3679608a68c82",
         "p": "bm90IGpzb24",
-        "s": "3W848gsisBTfdxPtN1Ye5pvd-YbXYt3CQ1Z5AZQkWAt23KpcOLrBF2_AC9uXQ8QeUfRzG5WaxX_3PdE5BFUEAQ"
+        "s": "aT1SSDtS8B3j0pZdvQyeD5OCjrnUlBMUsTiRgW6d09sLF2njKQdFfdo9Z6tcZrYNsM0-9tmFap2Id0ILDEeiDw"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -740,9 +823,9 @@
       "name": "wrong_issuer",
       "description": "iss baska alan adi",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJldmlsLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiIzZWpsSi0tZkdYYVlwOXJJbkJBX0pRIiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
-        "s": "Sjn2ZHwUyHhhAW2DbrX5d4Mc9OHn1HbgWQ7g1FMU8It4BLSoXYQnTpq7rCIKUiEiVVYlLH3Eg-PEFzOhLI8rBg"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6ImV2aWwuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IjBDdzVqOHp5NXgwS2R5Qy1sN1JlS3ciLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
+        "s": "_E3uIQY-iYE02ZcAt85v-DpIbh3i6yKHUm8G94u4s6ztcQIo6rBTTY0Dw_SQFzV97w8tqnws67gQQpHo0jq-CA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -758,9 +841,9 @@
       "name": "wrong_device_did",
       "description": "did baska cihaz",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiI5ODc2NTQzMjEiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkdMX1AwTWRHTFdZQ0t6V3BaMzJNbXciLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "z9yH22wD-Up9gwPNx8ReVPHIlv1hU5d2pIUiu_vZEKeivsH3fmNvo3doeeF68Ao5tpo8-mg_ayg3vt253jS5Cw"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6Ijk4NzY1NDMyMSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiWkoyR2xkSzZIaEE0VlF0RlhseEJXUSIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "04Kx0Age2z6puPPoyejx1p8jlqzscHW-olTKcCF8Vr1g-0lC3nPzmISpMnP8R6OWZdlJNsC01q_T5kbBtvekDw"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -776,9 +859,9 @@
       "name": "wrong_device_duuid",
       "description": "did dogru, duuid baska",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6IlltRnphMkV0ZFhWcFpBIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiV24zblpiYUxmUVdLSXdKcmx6XzlYdyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
-        "s": "UadULXIQ85zRA_PMKObCAkp-D3SEkOHt39A9OmSL9d8VO9T1u4eT--in0vjFZkVnIjtsJk7PIm0dTqmmvIacAw"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiWW1GemEyRXRkWFZwWkEiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJjQkxzODFZVkFsSTZIUHRUbnZGZDFRIiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
+        "s": "PVq79ofbHFV1HExcqbAi1Kjdxo-eX1oqrHABfjleZTIihZVrKbZ6jThkOokQBF8YODmRC9BTB_UI41xOP5nbAw"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -794,9 +877,9 @@
       "name": "not_yet_valid",
       "description": "now_s = nbf - clock_skew_s - 1",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkR3dUpuR0Rka0RJY2gtRUxCV3pnWEEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "_pFuLzNaOskcxHqcmecQy4pX_ybU_5QUM2Pyylvf9tozAng8sG4BG4LR5Ficsq89DDqqZMUvkgQuuYGC8oFQAA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiSzVVWEtTNFVVS0pMYVVuX3BuTHRwZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "R49pVJfVAI4zWMvUhWEWZ_DuF7JBVxrvWgU7TPH71UTle9Yi4NuCWk6fIwr_BVcvtYRcFftqGQKfd6JZYergAA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -812,9 +895,9 @@
       "name": "expired",
       "description": "now_s = exp + clock_skew_s + 1",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkR3dUpuR0Rka0RJY2gtRUxCV3pnWEEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "_pFuLzNaOskcxHqcmecQy4pX_ybU_5QUM2Pyylvf9tozAng8sG4BG4LR5Ficsq89DDqqZMUvkgQuuYGC8oFQAA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiSzVVWEtTNFVVS0pMYVVuX3BuTHRwZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "R49pVJfVAI4zWMvUhWEWZ_DuF7JBVxrvWgU7TPH71UTle9Yi4NuCWk6fIwr_BVcvtYRcFftqGQKfd6JZYergAA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -830,9 +913,9 @@
       "name": "replayed_equal_seq",
       "description": "seq = last_seq (ayni zarf ikinci kez)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkR3dUpuR0Rka0RJY2gtRUxCV3pnWEEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "_pFuLzNaOskcxHqcmecQy4pX_ybU_5QUM2Pyylvf9tozAng8sG4BG4LR5Ficsq89DDqqZMUvkgQuuYGC8oFQAA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiSzVVWEtTNFVVS0pMYVVuX3BuTHRwZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "R49pVJfVAI4zWMvUhWEWZ_DuF7JBVxrvWgU7TPH71UTle9Yi4NuCWk6fIwr_BVcvtYRcFftqGQKfd6JZYergAA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -848,9 +931,9 @@
       "name": "replayed_older_seq",
       "description": "seq < last_seq (eski zarf)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IkR3dUpuR0Rka0RJY2gtRUxCV3pnWEEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "_pFuLzNaOskcxHqcmecQy4pX_ybU_5QUM2Pyylvf9tozAng8sG4BG4LR5Ficsq89DDqqZMUvkgQuuYGC8oFQAA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiSzVVWEtTNFVVS0pMYVVuX3BuTHRwZyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "R49pVJfVAI4zWMvUhWEWZ_DuF7JBVxrvWgU7TPH71UTle9Yi4NuCWk6fIwr_BVcvtYRcFftqGQKfd6JZYergAA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -866,9 +949,9 @@
       "name": "not_allowed_key",
       "description": "Izin listesi disi anahtar (api-server)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXBpLXNlcnZlciI6Imh0dHBzOi8veC50ZXN0IiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6ImxPRVdUR2l0c0xLbUJkY2I1SEpsQlEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "Y0xhihX7LXEzsV8aFJ5ERTABIa4JNHWydMBMCkMl2KDunJAK0r6gBttoUmFPYbkvklG3_Y5mWLTrIaHWtfMdDQ"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXBpLXNlcnZlciI6Imh0dHBzOi8veC50ZXN0IiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoiNDV3OTNWbGxQZXZQZW1tRzNsdF8wdyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
+        "s": "R8XDHQSq-kQbC8iPaoKD4G2WqUEgYco_GhAJbwz1FxWkVjmoIToJU50eo4g5Dqc7F2C6Isbll2Vs89DfJNobCg"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -884,9 +967,9 @@
       "name": "not_allowed_value_yes",
       "description": "enable-keyboard: yes (yalniz Y/N)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJ5ZXMiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoieHkxX2NTbmdDak1LbHQyMUpwcFE4QSIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
-        "s": "0QvM3cB82osvhOPruVIcxipD71kWFO97Bq-EcbkvkTPM9X3Jq8RrHGX0XMCnHHuvp5O8bZgZ4retuQM2S4AqAA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6InllcyIsImVuYWJsZS1wcml2YWN5LW1vZGUiOiJZIiwiZW5hYmxlLXJlY29yZC1zZXNzaW9uIjoiWSIsImVuYWJsZS1yZW1vdGUtcHJpbnRlciI6Ik4iLCJlbmFibGUtcmVtb3RlLXJlc3RhcnQiOiJZIiwiZW5hYmxlLXRlcm1pbmFsIjoiTiIsImVuYWJsZS10dW5uZWwiOiJOIn0sInJldmlzaW9uIjozfSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJqQnFWOWpESmwtWnd2UVNmUGw3QTl3Iiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
+        "s": "WSnlxyQK2uAcjeKbk3R6nS0jHnA_tVSycTZzZTvDgUuBiIDvzT5SsoP8e0ReSA2LQ6L2GPesn-kHyuOxHqp5AA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -902,9 +985,9 @@
       "name": "not_allowed_access_mode_full",
       "description": "access-mode: full (yalniz bos)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiZnVsbCIsImFsbG93LWF1dG8tZGlzY29ubmVjdCI6Ik4iLCJhbGxvdy1yZW1vdmUtd2FsbHBhcGVyIjoiTiIsImF1dG8tZGlzY29ubmVjdC10aW1lb3V0IjoiIiwiZW5hYmxlLWF1ZGlvIjoiWSIsImVuYWJsZS1ibG9jay1pbnB1dCI6IlkiLCJlbmFibGUtY2FtZXJhIjoiTiIsImVuYWJsZS1jbGlwYm9hcmQiOiJZIiwiZW5hYmxlLWZpbGUtdHJhbnNmZXIiOiJZIiwiZW5hYmxlLWtleWJvYXJkIjoiWSIsImVuYWJsZS1wcml2YWN5LW1vZGUiOiJZIiwiZW5hYmxlLXJlY29yZC1zZXNzaW9uIjoiWSIsImVuYWJsZS1yZW1vdGUtcHJpbnRlciI6Ik4iLCJlbmFibGUtcmVtb3RlLXJlc3RhcnQiOiJZIiwiZW5hYmxlLXRlcm1pbmFsIjoiTiIsImVuYWJsZS10dW5uZWwiOiJOIn0sInJldmlzaW9uIjozfSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJHWHRMRDhlbHJzZXhRc2pNdmxVeEtnIiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
-        "s": "JqUDn0pXYNU-asG6FmhMVTr0_uDcw3GMi_i3DqUa9d-K1PK4su2AfgjX4Pq_mkxhE7G2izISUNEIiIZ_esRiDw"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiZnVsbCIsImFsbG93LWF1dG8tZGlzY29ubmVjdCI6IlkiLCJhbGxvdy1yZW1vdmUtd2FsbHBhcGVyIjoiTiIsImF1dG8tZGlzY29ubmVjdC10aW1lb3V0IjoiMzAiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6ImJ6eWp2dDdGYmZGMUdUR0N6TU5sWnciLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
+        "s": "AApG5TDMtwmI4Xg9D5q1L-3k5fgH4ig5aRlMXFAR8u4IlMO3ibOEnAX4E3RjsW8eFuYoOLNXY0oTvQZzbihUDw"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -920,9 +1003,9 @@
       "name": "not_allowed_timeout_below_min",
       "description": "auto-disconnect-timeout: 4 (min 5)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiI0IiwiZW5hYmxlLWF1ZGlvIjoiWSIsImVuYWJsZS1ibG9jay1pbnB1dCI6IlkiLCJlbmFibGUtY2FtZXJhIjoiTiIsImVuYWJsZS1jbGlwYm9hcmQiOiJZIiwiZW5hYmxlLWZpbGUtdHJhbnNmZXIiOiJZIiwiZW5hYmxlLWtleWJvYXJkIjoiWSIsImVuYWJsZS1wcml2YWN5LW1vZGUiOiJZIiwiZW5hYmxlLXJlY29yZC1zZXNzaW9uIjoiWSIsImVuYWJsZS1yZW1vdGUtcHJpbnRlciI6Ik4iLCJlbmFibGUtcmVtb3RlLXJlc3RhcnQiOiJZIiwiZW5hYmxlLXRlcm1pbmFsIjoiTiIsImVuYWJsZS10dW5uZWwiOiJOIn0sInJldmlzaW9uIjozfSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiI2TTF3ZUxzNzNReVFJWkRqWGJNS0Z3Iiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
-        "s": "AHczvueD3115x0PG-uPzHbY1JHanWx7OHsgNDRunBgYerZNgs7sI-Cff28N11un1M7fIWndgER6Yk0tCbkCNAA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiI0IiwiZW5hYmxlLWF1ZGlvIjoiWSIsImVuYWJsZS1ibG9jay1pbnB1dCI6IlkiLCJlbmFibGUtY2FtZXJhIjoiTiIsImVuYWJsZS1jbGlwYm9hcmQiOiJZIiwiZW5hYmxlLWZpbGUtdHJhbnNmZXIiOiJZIiwiZW5hYmxlLWtleWJvYXJkIjoiWSIsImVuYWJsZS1wcml2YWN5LW1vZGUiOiJZIiwiZW5hYmxlLXJlY29yZC1zZXNzaW9uIjoiWSIsImVuYWJsZS1yZW1vdGUtcHJpbnRlciI6Ik4iLCJlbmFibGUtcmVtb3RlLXJlc3RhcnQiOiJZIiwiZW5hYmxlLXRlcm1pbmFsIjoiTiIsImVuYWJsZS10dW5uZWwiOiJOIn0sInJldmlzaW9uIjozfSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJxQTI4bGZvcmxBRlY1SVlsSlE0azRRIiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
+        "s": "5XoZTTp7uQkq1-BD-vrU7D_iObt-ABHhLTc824Cm0UgPwCtucr_0vIo_Fj4jrTXR24ysvbRfV0OAq8F1lKB0DQ"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -938,9 +1021,9 @@
       "name": "not_allowed_timeout_above_max",
       "description": "auto-disconnect-timeout: 1441 (max 1440)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIxNDQxIiwiZW5hYmxlLWF1ZGlvIjoiWSIsImVuYWJsZS1ibG9jay1pbnB1dCI6IlkiLCJlbmFibGUtY2FtZXJhIjoiTiIsImVuYWJsZS1jbGlwYm9hcmQiOiJZIiwiZW5hYmxlLWZpbGUtdHJhbnNmZXIiOiJZIiwiZW5hYmxlLWtleWJvYXJkIjoiWSIsImVuYWJsZS1wcml2YWN5LW1vZGUiOiJZIiwiZW5hYmxlLXJlY29yZC1zZXNzaW9uIjoiWSIsImVuYWJsZS1yZW1vdGUtcHJpbnRlciI6Ik4iLCJlbmFibGUtcmVtb3RlLXJlc3RhcnQiOiJZIiwiZW5hYmxlLXRlcm1pbmFsIjoiTiIsImVuYWJsZS10dW5uZWwiOiJOIn0sInJldmlzaW9uIjozfSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiIwNU5qQV81b2ZoOHUtZlY3eGExME5BIiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
-        "s": "WFLTVxv-BFhtxej9f0CjeZCVkDu4XzPqHDadwwpXnByTB8YH-4pnMZDj1prP2BOBCQjLrnHx8QIkWj4sm8HaCg"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIxNDQxIiwiZW5hYmxlLWF1ZGlvIjoiWSIsImVuYWJsZS1ibG9jay1pbnB1dCI6IlkiLCJlbmFibGUtY2FtZXJhIjoiTiIsImVuYWJsZS1jbGlwYm9hcmQiOiJZIiwiZW5hYmxlLWZpbGUtdHJhbnNmZXIiOiJZIiwiZW5hYmxlLWtleWJvYXJkIjoiWSIsImVuYWJsZS1wcml2YWN5LW1vZGUiOiJZIiwiZW5hYmxlLXJlY29yZC1zZXNzaW9uIjoiWSIsImVuYWJsZS1yZW1vdGUtcHJpbnRlciI6Ik4iLCJlbmFibGUtcmVtb3RlLXJlc3RhcnQiOiJZIiwiZW5hYmxlLXRlcm1pbmFsIjoiTiIsImVuYWJsZS10dW5uZWwiOiJOIn0sInJldmlzaW9uIjozfSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJFb3E5Ym9mTkk5WWpRM2JYS2t4eWVBIiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
+        "s": "60dMnp4vbz1jp20abs2ZokwOiLHUMrYN0HIzvo2o7vO2pB307-BH6fdsVNg_JNF3x8qqMp3wLuu9-1yIPlkrCw"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -956,9 +1039,9 @@
       "name": "not_allowed_timeout_leading_zero",
       "description": "auto-disconnect-timeout: 030 (onde sifir)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIwMzAiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6InpzSENZUmZhOWV1U25aSDh4cW1rbXciLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
-        "s": "jwpwe4mzxVkE_3es-HAXl7LZybqswE0_3FCCFLEl6hFA8uY2YduMQst531AW56_TRbodpPsrqieNJLMZeKeZAA"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIwMzAiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6InVWMVNvemFnbGFZNGhnOHdudGE2YlEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
+        "s": "VljhWNAYBt51DbcdxT9xZZ4_NMBOlV0nFoCSyk9AkAlasm37yKgbqKUVy6jH1McF1gtRUmy1n7xO7HpKJ68yCw"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -974,9 +1057,9 @@
       "name": "not_allowed_extended_audio_value",
       "description": "sense-audio-input: mic (yalniz bos / system / off)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4iLCJzZW5zZS1hdWRpby1pbnB1dCI6Im1pYyJ9LCJyZXZpc2lvbiI6M30sImRpZCI6IjEyMzQ1Njc4OSIsImR1dWlkIjoiZEdWemRDMTFkV2xrIiwiZXhwIjoxODAwNjA0ODAwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6InJlbW90ZS5leGFtcGxlLnRlc3QiLCJuYmYiOjE4MDAwMDAwMDAsIm5vbmNlIjoidUtfLXRBYmpVbzhDR19aYjJzbGdndyIsInNlcSI6NSwidHlwIjoic3RyYXRlZ3kiLCJ2IjoxfQ",
-        "s": "9p8LxsoBjR4aJ--d_rtpbgLOM4a9QLLeZBRk0T69XB46zlRPXAeNiB8K94zXIdP1GwMVT3KPitzSXGMMG_WBCQ"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiIsInNlbnNlLWF1ZGlvLWlucHV0IjoibWljIn0sInJldmlzaW9uIjozfSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJwNno4NHFEX3lZQ3A2d05uUWVzME1BIiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
+        "s": "8Ys4FwJwt3TFWXVSotBrfy_SzdN1axPituSId624HccxQIZA9mx_brVjn4822VEwwPWyP1e7nJoRTk82IJqbDA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -992,9 +1075,9 @@
       "name": "not_allowed_extended_delay_above_max",
       "description": "relay-fallback-delay: 31 (max 30)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4iLCJyZWxheS1mYWxsYmFjay1kZWxheSI6IjMxIn0sInJldmlzaW9uIjozfSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJSWjJlcW42ZDNTT1N1eFVyRXV0TDFBIiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
-        "s": "wY5Crsdtyh-OGdQ-enVBv3XVrF3n3jkCcbV_uDIgmg50ICmrG1xarodVEMGN-8wMZQ1WhRBHgG1m4C0uid2pCw"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiIsInJlbGF5LWZhbGxiYWNrLWRlbGF5IjoiMzEifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6ImltWnFVMnBWQmlCanJMYUxkVTZMaVEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
+        "s": "haKpUerPwWMk2LE85WPy_HzaZJNLkUo4yV_UU4OuzP2NVJrxhgTpkGpMx9PYL88H0N7R2RU5MXgbY-1t4HBvDw"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -1010,9 +1093,9 @@
       "name": "not_allowed_extended_delay_leading_zero",
       "description": "relay-fallback-delay: 05 (onde sifir)",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4iLCJyZWxheS1mYWxsYmFjay1kZWxheSI6IjA1In0sInJldmlzaW9uIjozfSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJ1TFZxMEZFR2Eydjc4UllpaGUyaHZBIiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
-        "s": "HJt6DyeFhpuZ-fkSXPbLrw_HGCDa9quAPU5qn6rH8FsPmt-AJGj28vHP6TxJExOjpH_6sZAzWq2YGZrPX4VRDQ"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXV0by1kaXNjb25uZWN0LXRpbWVvdXQiOiIzMCIsImVuYWJsZS1hdWRpbyI6IlkiLCJlbmFibGUtYmxvY2staW5wdXQiOiJZIiwiZW5hYmxlLWNhbWVyYSI6Ik4iLCJlbmFibGUtY2xpcGJvYXJkIjoiWSIsImVuYWJsZS1maWxlLXRyYW5zZmVyIjoiWSIsImVuYWJsZS1rZXlib2FyZCI6IlkiLCJlbmFibGUtcHJpdmFjeS1tb2RlIjoiWSIsImVuYWJsZS1yZWNvcmQtc2Vzc2lvbiI6IlkiLCJlbmFibGUtcmVtb3RlLXByaW50ZXIiOiJOIiwiZW5hYmxlLXJlbW90ZS1yZXN0YXJ0IjoiWSIsImVuYWJsZS10ZXJtaW5hbCI6Ik4iLCJlbmFibGUtdHVubmVsIjoiTiIsInJlbGF5LWZhbGxiYWNrLWRlbGF5IjoiMDUifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6IldMUF9pOHl3cjBvNF9qekNOUlZ5RFEiLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
+        "s": "YrhEvj4tpXn6YQUGvGyzfHR8rw7dypihW4J7cN9oyiL2cGKSATfyCctureZpQbR8RA9MFE6X_Ls_nsvc14gzBA"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -1028,9 +1111,9 @@
       "name": "not_allowed_rustdesk_audio_input",
       "description": "audio-input (RustDesk anahtari) listede degil; panel sense-audio-input gonderir",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiTiIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXVkaW8taW5wdXQiOiJTcGVha2VycyIsImF1dG8tZGlzY29ubmVjdC10aW1lb3V0IjoiIiwiZW5hYmxlLWF1ZGlvIjoiWSIsImVuYWJsZS1ibG9jay1pbnB1dCI6IlkiLCJlbmFibGUtY2FtZXJhIjoiTiIsImVuYWJsZS1jbGlwYm9hcmQiOiJZIiwiZW5hYmxlLWZpbGUtdHJhbnNmZXIiOiJZIiwiZW5hYmxlLWtleWJvYXJkIjoiWSIsImVuYWJsZS1wcml2YWN5LW1vZGUiOiJZIiwiZW5hYmxlLXJlY29yZC1zZXNzaW9uIjoiWSIsImVuYWJsZS1yZW1vdGUtcHJpbnRlciI6Ik4iLCJlbmFibGUtcmVtb3RlLXJlc3RhcnQiOiJZIiwiZW5hYmxlLXRlcm1pbmFsIjoiTiIsImVuYWJsZS10dW5uZWwiOiJOIn0sInJldmlzaW9uIjozfSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDA2MDQ4MDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJnQ3JURzJuaHVvX3VyeTloRUphNGJ3Iiwic2VxIjo1LCJ0eXAiOiJzdHJhdGVneSIsInYiOjF9",
-        "s": "H7zdJ4gpShVvULKI2se-wbogvrrDFD8pvth56vR7cY-pLs5ujiTeb9giRXZ3TJYub9zrjIc7uPKW5XSncWISBg"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImNvbmZpZ19vcHRpb25zIjp7ImFjY2Vzcy1tb2RlIjoiIiwiYWxsb3ctYXV0by1kaXNjb25uZWN0IjoiWSIsImFsbG93LXJlbW92ZS13YWxscGFwZXIiOiJOIiwiYXVkaW8taW5wdXQiOiJTcGVha2VycyIsImF1dG8tZGlzY29ubmVjdC10aW1lb3V0IjoiMzAiLCJlbmFibGUtYXVkaW8iOiJZIiwiZW5hYmxlLWJsb2NrLWlucHV0IjoiWSIsImVuYWJsZS1jYW1lcmEiOiJOIiwiZW5hYmxlLWNsaXBib2FyZCI6IlkiLCJlbmFibGUtZmlsZS10cmFuc2ZlciI6IlkiLCJlbmFibGUta2V5Ym9hcmQiOiJZIiwiZW5hYmxlLXByaXZhY3ktbW9kZSI6IlkiLCJlbmFibGUtcmVjb3JkLXNlc3Npb24iOiJZIiwiZW5hYmxlLXJlbW90ZS1wcmludGVyIjoiTiIsImVuYWJsZS1yZW1vdGUtcmVzdGFydCI6IlkiLCJlbmFibGUtdGVybWluYWwiOiJOIiwiZW5hYmxlLXR1bm5lbCI6Ik4ifSwicmV2aXNpb24iOjN9LCJkaWQiOiIxMjM0NTY3ODkiLCJkdXVpZCI6ImRHVnpkQzExZFdsayIsImV4cCI6MTgwMDYwNDgwMCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJyZW1vdGUuZXhhbXBsZS50ZXN0IiwibmJmIjoxODAwMDAwMDAwLCJub25jZSI6Im9tcjhjVEh5WThqSF9aalpjSkk0OHciLCJzZXEiOjUsInR5cCI6InN0cmF0ZWd5IiwidiI6MX0",
+        "s": "XhpTHPhb6F2vSuekb1Pdy4n46fZ6ARq8hpngRjFM9Rctr70c-K-k1Yy_4cFx8Cwph7KFRjbhvCvfL46v2Hs9Ag"
       },
       "expect": {
         "iss": "remote.example.test",
@@ -1046,9 +1129,9 @@
       "name": "unsupported_type_update",
       "description": "Gecerli imzali update zarfi; Dalga 2 istemcisi yalniz strategy uygular",
       "envelope": {
-        "k": "ea6c7c865333ce3b",
-        "p": "eyJib2R5Ijp7ImFwcF92ZXJzaW9uIjoyLCJpbnN0YWxsX3dpbmRvdyI6ImlkbGUiLCJwbGF0Zm9ybSI6IndpbmRvd3MteDY0Iiwic2hhMjU2IjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCIsInNpemUiOjEwMjQsInVybCI6Imh0dHBzOi8vcmVtb3RlLmV4YW1wbGUudGVzdC9pbmRpci9zZW5zZS1yZW1vdGUtMi5leGUifSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDI1OTIwMDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJrVmlYOVBpbUpLMXFhOGlnR3pFSzJ3Iiwic2VxIjo1LCJ0eXAiOiJ1cGRhdGUiLCJ2IjoxfQ",
-        "s": "NVARojef0mrUkTYqsVsvU0yYXFZqJ9XKeFtP9xaUoXauF97pBhZVmzdL1aTJmMovEonzXTD_a5FD2OH0CRC4Dw"
+        "k": "3aa3679608a68c82",
+        "p": "eyJib2R5Ijp7ImFwcF92ZXJzaW9uIjoyLCJpbnN0YWxsX3dpbmRvdyI6ImlkbGUiLCJwbGF0Zm9ybSI6IndpbmRvd3MteDY0Iiwic2hhMjU2IjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCIsInNpemUiOjEwMjQsInVybCI6Imh0dHBzOi8vcmVtb3RlLmV4YW1wbGUudGVzdC9pbmRpci9zZW5zZS1yZW1vdGUtMi5leGUifSwiZGlkIjoiMTIzNDU2Nzg5IiwiZHV1aWQiOiJkR1Z6ZEMxMWRXbGsiLCJleHAiOjE4MDI1OTIwMDAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoicmVtb3RlLmV4YW1wbGUudGVzdCIsIm5iZiI6MTgwMDAwMDAwMCwibm9uY2UiOiJENkVwZWM1RmpmcE12SXJMSHRoRW9RIiwic2VxIjo1LCJ0eXAiOiJ1cGRhdGUiLCJ2IjoxfQ",
+        "s": "jB7frCFoGRqegZ7Z5edySvUjPtIsvGmKQwOdqODdxqihcve1y2GWZ7GlXy9Tfv6kY87e2ZZV8MA5Rt46gyztAQ"
       },
       "expect": {
         "iss": "remote.example.test",

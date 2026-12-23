@@ -446,6 +446,8 @@ pub struct Connection<'a> {
     sense_actor_verified: bool,
     // Sense Remote (Sürüm 21): that person's e-mail, as the panel signed it ("" = none).
     sense_actor_email: String,
+    // Sense Remote (Sürüm 22): that person and when the proof was issued.
+    sense_person: Option<crate::sense::person_floor::Person>,
     // Sense Remote (Sürüm 21): permissions the panel took away while this connection is open.
     sense_live: crate::sense::conn_policy::LivePermissions,
     // Sense Remote (Sürüm 21): this connection locked the Host's own mouse and keyboard.
@@ -705,6 +707,7 @@ impl Connection<'_> {
             control_permissions,
             sense_actor_verified: false,
             sense_actor_email: String::new(),
+            sense_person: None,
             sense_live: Default::default(),
             sense_input_locked: false,
             sense_curtain_from: None,
@@ -1435,11 +1438,13 @@ impl Connection<'_> {
                                 enabled: false,
                             };
                             tx_from_cm_holder.send(off()).ok();
-                            // The Host card reads only this one back.
-                            if name == "privacy_mode" {
-                                conn.send_to_cm(off());
-                            }
+                            // The Host card shows it too.
+                            conn.send_to_cm(off());
                         }
+                    }
+                    // Sense Remote (Sürüm 22): a new document is refused before it is offered.
+                    if !Self::permission(keys::OPTION_ENABLE_REMOTE_PRINTER, &conn.control_permissions) {
+                        conn.sense_stop_printing().await;
                     }
                     if let Some(old) = conn.sense_curtain_from.filter(|_| conn.authorized) {
                         conn.sense_curtain_from = None;
@@ -1756,8 +1761,15 @@ impl Connection<'_> {
         self.turn_on_privacy(impl_key).await;
     }
 
-    // Sense Remote (Sürüm 21): the reason when this connection's only permission is gone.
+    // Sense Remote (Sürüm 21): the reason when this connection's only permission is gone, or
+    // (Sürüm 22) when the panel changed what its person may do: the whole connection ends, the
+    // Controller comes back with a new proof if the person still may.
     fn sense_scope_revoked(&self) -> Option<&'static str> {
+        if let Some(person) = &self.sense_person {
+            if let Some(ended) = crate::sense::person_floor::ended_now(person) {
+                return Some(crate::sense::conn_policy::person_revoked(ended));
+            }
+        }
         crate::sense::conn_policy::scope_revoked(self.authed_conn_type(), |key| {
             Self::permission(key, &self.control_permissions)
         })
@@ -1800,6 +1812,22 @@ impl Connection<'_> {
             });
             ids.push(id);
         }
+        for id in ids {
+            self.send(fs::new_error(id, "Permission denied", 0)).await;
+        }
+    }
+
+    // Sense Remote (Sürüm 22): the printer permission is off: a document that waits is dropped and
+    // one being sent stops.
+    async fn sense_stop_printing(&mut self) {
+        self.printer_data.clear();
+        let ids: Vec<i32> = self
+            .read_jobs
+            .iter()
+            .filter(|job| job.r#type == JobType::Printer)
+            .map(|job| job.id())
+            .collect();
+        self.read_jobs.retain(|job| job.r#type != JobType::Printer);
         for id in ids {
             self.send(fs::new_error(id, "Permission denied", 0)).await;
         }
@@ -3404,6 +3432,7 @@ impl Connection<'_> {
             crate::sense::conn_policy::LivePermissions::at_login(|key| Self::permission(key, cps));
         self.sense_actor_verified = true;
         self.sense_actor_email = actor.email.clone();
+        self.sense_person = Some(actor.person());
     }
 
     /// Sense Remote (Sürüm 14, G3): whether the Host card's `SwitchPermission(name, true)` is
@@ -7579,6 +7608,8 @@ impl Connection<'_> {
             self.terminal_persistent,
             user_token.to_terminal_service_token(),
         ));
+        // Sense Remote (Sürüm 22): the terminal ends with this person's access.
+        terminal_service::set_owner(&self.terminal_service_id, self.sense_person.clone());
         s.on_subscribe(self.inner.clone());
         self.terminal_generic_service = Some(s);
     }

@@ -157,6 +157,26 @@ pub struct Client {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+impl Client {
+    /// Sense Remote (Sürüm 22): the permission the connection calls `name`; false = no such one.
+    fn sense_set_permission(&mut self, name: &str, enabled: bool) -> bool {
+        let permission = match name {
+            "keyboard" => &mut self.keyboard,
+            "clipboard" => &mut self.clipboard,
+            "audio" => &mut self.audio,
+            "file" => &mut self.file,
+            "restart" => &mut self.restart,
+            "recording" => &mut self.recording,
+            "block_input" => &mut self.block_input,
+            "privacy_mode" => &mut self.privacy_mode,
+            _ => return false,
+        };
+        *permission = enabled;
+        true
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 struct IpcTaskRunner<T: InvokeUiCM> {
     stream: Connection,
     cm: ConnectionManager<T>,
@@ -636,23 +656,19 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                     self.cm.new_message(self.conn_id, text);
                                 }
                                 Data::SwitchPermission { name, enabled } => {
-                                    // Keep this branch scoped to privacy mode rollback.
-                                    // Other CM permission toggles are updated optimistically by the UI itself.
-                                    // The backend currently sends SwitchPermission back to CM only when
-                                    // privacy-mode turn-off fails and the UI state must be restored.
-                                    if name == "privacy_mode" {
-                                        let client = {
-                                            let mut clients = CLIENTS.write().unwrap();
-                                            clients.get_mut(&self.conn_id).map(|c| {
-                                                c.privacy_mode = enabled;
-                                                c.clone()
-                                            })
-                                        };
-                                        if let Some(client) = client {
-                                            // This reuses add_connection(), and cm.tis only selectively updates
-                                            // existing rows (authorized/privacy_mode) for this fallback path.
-                                            self.cm.ui_handler.add_connection(&client);
-                                        }
+                                    // The connection sends this back when a privacy-mode turn-off
+                                    // failed, and (Sense Remote, Sürüm 22) when the panel switched a
+                                    // permission off; the UI's own toggles are not echoed.
+                                    let client = {
+                                        let mut clients = CLIENTS.write().unwrap();
+                                        clients.get_mut(&self.conn_id).and_then(|c| {
+                                            c.sense_set_permission(&name, enabled)
+                                                .then(|| c.clone())
+                                        })
+                                    };
+                                    if let Some(client) = client {
+                                        // The UI updates the permissions of the existing row.
+                                        self.cm.ui_handler.add_connection(&client);
                                     }
                                 }
                                 Data::FS(mut fs) => {
@@ -1941,6 +1957,47 @@ mod tests {
     use base::message_proto::{FileDirectory, Message};
     use hbb_common::tokio::{runtime::Runtime, sync::mpsc::unbounded_channel};
     use std::fs;
+
+    // Sense Remote (Sürüm 22): every permission the panel can take away during a session has a
+    // place on the Host card, and only that one changes.
+    #[test]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn the_host_card_follows_every_live_permission() {
+        let on = Client {
+            id: 1,
+            authorized: true,
+            disconnected: false,
+            is_file_transfer: false,
+            is_view_camera: false,
+            is_terminal: false,
+            port_forward: String::new(),
+            name: String::new(),
+            avatar: String::new(),
+            peer_id: String::new(),
+            keyboard: true,
+            clipboard: true,
+            audio: true,
+            file: true,
+            restart: true,
+            recording: true,
+            block_input: true,
+            privacy_mode: true,
+            from_switch: false,
+            in_voice_call: false,
+            incoming_voice_call: false,
+            sense_recording: false,
+            tx: unbounded_channel().0,
+        };
+        for (name, _) in crate::sense::conn_policy::LIVE_PERMISSIONS {
+            let mut client = on.clone();
+            assert!(client.sense_set_permission(name, false), "{name}");
+            let mut expected = serde_json::to_value(&on).unwrap();
+            assert_eq!(expected[name], true, "{name}");
+            expected[name] = false.into();
+            assert_eq!(serde_json::to_value(&client).unwrap(), expected, "{name}");
+        }
+        assert!(!on.clone().sense_set_permission("no_such", false));
+    }
 
     #[test]
     #[cfg(not(any(target_os = "ios")))]

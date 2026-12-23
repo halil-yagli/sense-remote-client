@@ -224,6 +224,8 @@ pub struct Expect<'a> {
 pub struct Grants {
     /// Catalogue order, as signed.
     pub perms: Vec<String>,
+    /// The panel's id of the person.
+    pub uid: String,
     pub email: String,
     pub rev: u64,
     pub iat: i64,
@@ -409,6 +411,7 @@ pub fn verify(envelope: &Value, keys: &[TrustedKey], expect: &Expect) -> Result<
     }
     Ok(Grants {
         perms: payload.perms,
+        uid: payload.uid,
         email: payload.email,
         rev,
         iat: payload.iat,

@@ -757,6 +757,12 @@ where
         (authorized, peer_uid, active_uid)
     }
 
+    /// Sense Remote (Sürüm 22): the peer process runs as root (fails closed).
+    #[cfg(target_os = "macos")]
+    pub(crate) fn sense_peer_is_privileged(&self) -> bool {
+        self.peer_uid() == Some(0)
+    }
+
     pub(super) fn peer_pid(&self) -> Option<u32> {
         peer_pid_from_fd(self.inner.get_ref().as_raw_fd())
     }

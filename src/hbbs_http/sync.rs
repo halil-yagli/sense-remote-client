@@ -1013,7 +1013,7 @@ fn sense_follow_daemon(
     applied: crate::sense::mac_apply::AppliedByDaemon,
 ) {
     use crate::sense::{envelope_apply, mac_apply};
-    let options = mac_apply::applicable_options(&verified.body.config_options, true);
+    let options = mac_apply::applicable_options(&verified.body.settings(), true);
     if let Err(err) = sense_set_envelope_options(options.into_iter().collect()) {
         log::error!(
             "Sense Remote: settings of envelope {} not set here: {err}",
@@ -1186,7 +1186,7 @@ fn sense_apply(
     let new_role = envelope_apply::role_change(installed, verified.body.sense_role)?;
     // Allow list already checked; the upstream block list stays as defence in depth.
     let mut steps = SenseApplySteps {
-        options: verified.body.config_options.clone().into_iter().collect(),
+        options: verified.body.settings().into_iter().collect(),
         seq: verified.seq,
     };
     envelope_apply::apply_steps(&mut steps, installed, new_role)?;

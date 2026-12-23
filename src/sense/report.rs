@@ -354,7 +354,25 @@ fn heartbeat_caps(curtain_supported: bool) -> Vec<String> {
         VIDEO_CALL_SUPPORTED,
         super::report_sig::panel_has(PANEL_CAP_CAPS_32),
     );
+    // Sense Remote (Sürüm 22): before `host_opts`, which stays last.
+    let caps = caps_with_person_floor(
+        caps,
+        super::envelope_apply::APPLIES,
+        super::report_sig::panel_has(PANEL_CAP_CAPS_32),
+    );
     caps_with_host_opts(caps, super::envelope_apply::APPLIES)
+}
+
+/// Sense Remote (Sürüm 22): this build understands `sense_person_floor` in the device envelope.
+pub const CAP_PERSON_FLOOR: &str = "person_floor";
+
+/// Sense Remote (Sürüm 22): `person_floor` where envelopes are applied, only when the panel takes
+/// up to 32 capabilities (as `video_call`).
+fn caps_with_person_floor(mut caps: Vec<String>, applies: bool, panel_32: bool) -> Vec<String> {
+    if applies && panel_32 {
+        caps.push(CAP_PERSON_FLOOR.to_owned());
+    }
+    caps
 }
 
 /// Sense Remote (Sürüm 14, GÖR-B #194): this build has the video call (camera + microphone on the
@@ -1985,6 +2003,22 @@ mod tests {
         assert!(CAP_VIDEO_CALL.len() <= SCHEMA_CAP_MAX_CHARS);
         // No heartbeat answer yet in tests: the panel did not say `caps_32`.
         assert!(!heartbeat_caps(true).contains(&CAP_VIDEO_CALL.to_owned()));
+    }
+
+    // Sürüm 22: `person_floor` follows `APPLIES` and the panel's word, before `host_opts`.
+    #[test]
+    fn person_floor_cap_waits_for_the_panel() {
+        let base = || vec!["role_all".to_owned(), "apply".to_owned()];
+        assert_eq!(caps_with_person_floor(base(), true, false), base());
+        assert_eq!(caps_with_person_floor(base(), false, true), base());
+        assert_eq!(
+            caps_with_host_opts(caps_with_person_floor(base(), true, true), true),
+            ["role_all", "apply", "person_floor", "host_opts"]
+        );
+        assert!(CAP_PERSON_FLOOR.len() <= SCHEMA_CAP_MAX_CHARS);
+        assert!(!heartbeat_caps(true).contains(&CAP_PERSON_FLOOR.to_owned()));
+        // With everything on, the list fits what a `caps_32` panel takes.
+        assert!(heartbeat_caps(true).len() + 2 <= 32);
     }
 
     // Sürüm 9, paket A: `host_opts` follows `APPLIES` and comes last.

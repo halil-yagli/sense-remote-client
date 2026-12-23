@@ -972,7 +972,8 @@ fn sense_refuses_socks_write() -> bool {
 /// logged-in user is not taken on a computer that takes incoming connections; the value the
 /// service has stays. Clearing it (start again) is taken. Windows: every settings message (the
 /// installer and the uninstaller write the setting themselves). macOS: what the root daemon takes
-/// from a config sync; the user process keeps its own value, which the uninstaller sends to it.
+/// from a config sync, and (Sürüm 22) the settings message to the user's `--server`, except after
+/// the uninstaller removed the agent (`sense_agent_installed`).
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn sense_keep_service_running(
     state: &crate::sense::conn_policy::RoleState,
@@ -996,7 +997,7 @@ fn sense_keep_service_running(
 /// Sense Remote (Sürüm 21): `guard::keep_options` for the settings message, where the sender is
 /// known: SYSTEM or an elevated process (`--option`) may set or clear `ADMIN_ACCESS_OPTIONS`.
 /// A value that is already stored stays in force until then; it is never skipped.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn sense_keep_options_from(
     privileged: bool,
     state: &crate::sense::conn_policy::RoleState,
@@ -1013,6 +1014,14 @@ fn sense_keep_options_from(
             None => incoming.remove(key),
         };
     }
+}
+
+/// Sense Remote (Sürüm 22): the launch agent that keeps `--server` running. Only root writes in
+/// this folder; the uninstaller removes the file before it sends `stop-service = Y`.
+#[cfg(target_os = "macos")]
+fn sense_agent_installed() -> bool {
+    let agent = format!("/Library/LaunchAgents/{}_server.plist", crate::get_full_name());
+    std::path::Path::new(&agent).exists()
 }
 
 // Sense Remote (decision #68 (5)): `incoming` with `own`'s proxy. The field is private to
@@ -1493,7 +1502,10 @@ async fn handle(data: Data, stream: &mut Connection) {
                 // incoming connections, a UI process keeps SYSTEM's access and permission
                 // settings (the macOS daemon's list, `guard::keep_options`); envelopes are
                 // applied by `--server` itself, not through this message.
-                #[cfg(windows)]
+                // Sürüm 22: on macOS too. There `--server` runs as the logged-in user and takes
+                // root's copy at its start (`sync_and_watch_config_dir`), which already keeps
+                // these; this message could still shut the running one.
+                #[cfg(any(windows, target_os = "macos"))]
                 let value = {
                     let mut value = value;
                     let state = crate::sense::installed_role_state();
@@ -1503,7 +1515,13 @@ async fn handle(data: Data, stream: &mut Connection) {
                         &mut value,
                         Config::get_options,
                     );
-                    sense_keep_service_running(&state, &mut value, Config::get_options);
+                    #[cfg(target_os = "macos")]
+                    let keep_running = sense_agent_installed();
+                    #[cfg(windows)]
+                    let keep_running = true;
+                    if keep_running {
+                        sense_keep_service_running(&state, &mut value, Config::get_options);
+                    }
                     value
                 };
                 let _chk = CheckIfRestart::new();
@@ -1595,18 +1613,22 @@ async fn handle(data: Data, stream: &mut Connection) {
             // Sense Remote (permanent password plan §3.7): on Windows no Sense flow sends this;
             // with a role installed a UI process must not replace SYSTEM's identity, key pair,
             // password or salt this way (macOS: `sense_keep_root_config`, G4-3).
-            #[cfg(windows)]
+            // Sürüm 22: nor on macOS the user's `--server` (root took `sense_keep_root_config`,
+            // which lets the first sync after an install through).
+            #[cfg(any(windows, target_os = "macos"))]
             let (config, config2) = {
-                let state = crate::sense::installed_role_state();
-                let config =
-                    crate::sense::password::guard::sync_config_for(&state, config, Config::get);
-                let mut config2 = config2;
-                crate::sense::password::guard::keep_options(&state, &mut config2.options, || {
-                    Config2::get().options
-                });
-                sense_keep_service_running(&state, &mut config2.options, || {
-                    Config2::get().options
-                });
+                let (mut config, mut config2) = (config, config2);
+                if cfg!(windows) || !crate::platform::is_root() {
+                    let state = crate::sense::installed_role_state();
+                    config =
+                        crate::sense::password::guard::sync_config_for(&state, config, Config::get);
+                    crate::sense::password::guard::keep_options(&state, &mut config2.options, || {
+                        Config2::get().options
+                    });
+                    sense_keep_service_running(&state, &mut config2.options, || {
+                        Config2::get().options
+                    });
+                }
                 (config, config2)
             };
             let _chk = CheckIfRestart::new();
@@ -3206,7 +3228,7 @@ mod test {
         let arm = &source[start..];
         let arm = &arm[..arm.find("        Data::SyncConfig(None) => {").unwrap()];
         let filter = arm.find("let (config, config2) = {").unwrap();
-        assert!(arm[..filter].trim_end().ends_with("#[cfg(windows)]"), "{arm}");
+        assert!(arm[..filter].trim_end().ends_with("#[cfg(any(windows, target_os = \"macos\"))]"), "{arm}");
         let block = &arm[filter..];
         assert!(block.contains("guard::sync_config_for(&state, config, Config::get)"));
         assert!(block.contains("guard::keep_options(&state, &mut config2.options"));
@@ -3221,13 +3243,18 @@ mod test {
         let keep = arm
             .find("sense_keep_options_from(\n                        stream.sense_peer_is_privileged(),")
             .unwrap();
-        let cfg = arm.find("#[cfg(windows)]\n                let value = {").unwrap();
+        // Sürüm 22: on macOS as well (E-1).
+        let cfg = arm
+            .find("#[cfg(any(windows, target_os = \"macos\"))]\n                let value = {")
+            .unwrap();
         assert!(cfg < keep);
         assert!(keep < arm.find("update_options(value)").unwrap());
 
         // Sürüm 21: both whole-map paths also keep the service switch, before the write.
         let running = arm.find("sense_keep_service_running(&state, &mut value").unwrap();
         assert!(running < arm.find("update_options(value)").unwrap());
+        // Sürüm 22: on macOS except after the uninstaller removed the agent.
+        assert!(arm.contains("let keep_running = sense_agent_installed();"));
         assert!(block.contains("sense_keep_service_running(&state, &mut config2.options"));
     }
 
