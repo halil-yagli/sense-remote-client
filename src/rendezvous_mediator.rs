@@ -1388,6 +1388,9 @@ impl RendezvousMediator {
                 log::info!("UUID_MISMATCH received from {}", self.host);
                 Config::set_key_confirmed(false);
                 Config::update_id();
+                // Sense Remote (S22, IG-6): registration reads the published ID.
+                #[cfg(windows)]
+                std::thread::spawn(crate::sense::device_key::publish_after_self_check);
                 *solving = self.host.clone();
             } else {
                 return Ok(());

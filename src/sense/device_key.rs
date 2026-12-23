@@ -5,9 +5,11 @@
 //! - The service answers a config sync without the secret half ([`for_client`]).
 //! - Once SYSTEM has a complete identity on its own disk it writes the public part (ID + public
 //!   key) to HKLM ([`publish`]); after an update only when the update's self-check has passed.
-//! - A user's older full copy is taken out of the profile only when that value is there
-//!   ([`settle`]). Before that it stays: an update that is rolled back leaves the old version
-//!   everything it had.
+//! - A user's older full copy is taken out of the profile in one place only ([`settle`]), and
+//!   only when it is proven to be a copy: the same ID and public key are in HKLM and the running
+//!   service answers with them ([`may_drop`]). Anything else stays and is logged: an update that
+//!   is rolled back leaves the old version everything it had, and a key the service does not
+//!   have is never removed.
 //! - The setup wizard has no key: `--import-config` keeps the service's identity, takes a full
 //!   source an older version left, or makes a new pair ([`import_plan`]), and registration sends
 //!   the published identity.
@@ -55,19 +57,40 @@ pub fn for_client(own: Config) -> Config {
     own.sense_without_secret()
 }
 
-/// What a user process stores of a synced config. `published`: the service's identity is in
-/// HKLM. Until then an older full copy of the same key stays as it is (see the module text).
-pub fn for_profile(incoming: Config, own: Config, published: bool) -> Config {
-    if published {
-        return incoming.sense_without_secret();
-    }
-    let keeps_own = !incoming.sense_has_secret()
-        && own.sense_has_secret()
-        && own.sense_public_key() == incoming.sense_public_key();
-    if !keeps_own {
+/// What a user process stores of a synced config: never a secret key it did not have. A key it
+/// has stays until [`settle`]; one that is not the service's stays together with its ID.
+pub fn for_profile(incoming: Config, own: Config) -> Config {
+    let incoming = incoming.sense_without_secret();
+    if !own.sense_has_secret() {
         return incoming;
     }
-    mac_apply::keep_root_config(&incoming, own, &["key_pair", "key_confirmed", "keys_confirmed"])
+    let fields: &[&str] = if own.sense_public_key() == incoming.sense_public_key() {
+        &["key_pair", "key_confirmed", "keys_confirmed"]
+    } else {
+        &["id", "enc_id", "key_pair", "key_confirmed", "keys_confirmed"]
+    };
+    mac_apply::keep_root_config(&incoming, own, fields)
+}
+
+/// Every secret key in `copies` (a profile's config in memory and on disk) belongs to `identity`.
+pub fn only_copies_of(copies: &[Config], identity: &DeviceIdentity) -> bool {
+    copies.iter().filter(|copy| copy.sense_has_secret()).all(|copy| {
+        copy.sense_identity()
+            .is_some_and(|(id, pk)| id == identity.id && pk == identity.public_key)
+    })
+}
+
+/// Whether the profile's secret key may go. `published` alone is not enough: it can be older than
+/// the service's file. `live` = what the running service answers, asked for last.
+pub fn may_drop(
+    copies: &[Config],
+    published: Option<&DeviceIdentity>,
+    settled: bool,
+    live: impl FnOnce() -> Option<DeviceIdentity>,
+) -> bool {
+    published.is_some_and(|published| {
+        settled && only_copies_of(copies, published) && live().as_ref() == Some(published)
+    })
 }
 
 /// What `--import-config` does with the service's identity.
@@ -124,8 +147,19 @@ pub use win::*;
 mod win {
     use super::*;
     use hbb_common::log;
-    use std::time::Duration;
+    use std::{
+        sync::{Mutex, MutexGuard, Once},
+        time::Duration,
+    };
     use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+
+    static PROFILE: Mutex<()> = Mutex::new(());
+    static PUBLISH: Mutex<()> = Mutex::new(());
+
+    /// Held while this process rewrites its config from a sync or takes the key out of it.
+    pub fn lock_profile() -> MutexGuard<'static, ()> {
+        PROFILE.lock().unwrap_or_else(|err| err.into_inner())
+    }
 
     /// The service's identity, `None` until a service of this version has stored it.
     pub fn published() -> Option<DeviceIdentity> {
@@ -149,13 +183,7 @@ mod win {
         key.set_value(REG_VALUE_DEVICE, &identity.encode())
     }
 
-    /// The older copies in the profiles may go: the service has its identity, and no update is
-    /// open (the value can be from an earlier installation of this version, before a rollback).
-    pub fn may_settle() -> bool {
-        published().is_some() && update_is_settled(&crate::sense::update::store::read())
-    }
-
-    /// The service's start, after the update's self-check.
+    /// The service's start, after the update's self-check, and every change of its ID.
     pub fn publish_after_self_check() {
         if update_is_settled(&crate::sense::update::store::read()) {
             publish();
@@ -170,6 +198,8 @@ mod win {
         if !crate::platform::is_root() {
             return;
         }
+        // One at a time, so that the last one writes what is on the disk last.
+        let _publish = PUBLISH.lock().unwrap_or_else(|err| err.into_inner());
         let mut on_disk = None;
         for _ in 0..50 {
             on_disk = Config::sense_identity_on_disk();
@@ -200,9 +230,58 @@ mod win {
         }
     }
 
-    /// Takes the secret key out of this user's profile; `true` when there is nothing left to do.
+    /// This process's config, in memory and on disk.
+    fn copies() -> [Config; 2] {
+        [Config::get(), hbb_common::config::load_path(Config::file())]
+    }
+
+    /// The identity the running service has. Only a pipe owned by SYSTEM is asked: a window of
+    /// this program can also answer on that name.
+    #[tokio::main(flavor = "current_thread")]
+    async fn ask_service() -> Option<DeviceIdentity> {
+        use crate::ipc::Data;
+        let mut service = crate::ipc::connect_main_system(1000).await.ok()?;
+        service.send(&Data::SyncConfig(None)).await.ok()?;
+        let Ok(Some(Data::SyncConfig(Some(configs)))) = service.next_timeout(1000).await else {
+            return None;
+        };
+        let (config, _) = *configs;
+        Some(DeviceIdentity {
+            public_key: config.sense_public_key().to_vec(),
+            id: config.id,
+        })
+    }
+
+    /// Takes the secret key out of this user's profile when the service has the same one; `true`
+    /// when there is nothing left to do. Not for async code (asks the service, blocking).
     pub fn settle() -> bool {
-        may_settle() && Config::sense_drop_secret()
+        let before = copies();
+        if !before.iter().any(Config::sense_has_secret) {
+            return true;
+        }
+        let published = published();
+        if published.as_ref().is_some_and(|device| !only_copies_of(&before, device)) {
+            static WARNED: Once = Once::new();
+            WARNED.call_once(|| {
+                log::warn!("Sense Remote: this profile's device key is not the service's, kept")
+            });
+            return false;
+        }
+        let settled = update_is_settled(&crate::sense::update::store::read());
+        if !may_drop(&before, published.as_ref(), settled, ask_service) {
+            return false;
+        }
+        let _profile = lock_profile();
+        // Looked at again: a sync or another process may have written meanwhile.
+        published.is_some_and(|device| only_copies_of(&copies(), &device))
+            && Config::sense_drop_secret()
+    }
+
+    /// The profile has a secret key that is not the published one: its ID stays with it.
+    pub fn has_other_key() -> bool {
+        let own = Config::get();
+        own.sense_has_secret()
+            && published().is_some_and(|device| own.sense_public_key() != &device.public_key[..])
     }
 
     /// Start of every process: a user process never makes a key pair, and its older copy goes as
@@ -212,22 +291,25 @@ mod win {
             return;
         }
         Config::sense_no_keygen();
-        if settle() {
-            return;
-        }
         std::thread::spawn(|| {
-            for _ in 0..150 {
-                std::thread::sleep(Duration::from_secs(2));
+            for wait in 2..26 {
                 if settle() {
                     return;
                 }
+                std::thread::sleep(Duration::from_secs(wait));
             }
         });
     }
 
-    /// A server in a user process needs the key; without it the window waits for the service.
+    /// A server in a user process needs the device's key; without it, or with another one, the
+    /// window waits for the service.
     pub fn may_serve_here() -> bool {
-        crate::platform::is_root() || Config::get().sense_has_secret()
+        if crate::platform::is_root() {
+            return true;
+        }
+        let own = Config::get();
+        own.sense_has_secret()
+            && published().map_or(true, |device| only_copies_of(&[own], &device))
     }
 }
 
@@ -286,21 +368,19 @@ mod tests {
             self.published = identity(&self.service).map(|identity| identity.encode());
         }
 
-        fn is_published(&self) -> bool {
-            self.published.as_deref().and_then(DeviceIdentity::parse).is_some()
-        }
-
         /// The window of this version syncs with the service.
         fn open_window(&mut self) {
-            self.profile = for_profile(
-                for_client(self.service.clone()),
-                self.profile.clone(),
-                self.is_published(),
-            );
+            self.profile = for_profile(for_client(self.service.clone()), self.profile.clone());
         }
 
         fn settle(&mut self) {
-            if self.is_published() {
+            // The service that answers has its key; the config it sends has only the public half.
+            let live = || {
+                let (id, public_key) = self.service.sense_identity()?;
+                Some(DeviceIdentity { id, public_key })
+            };
+            let published = self.registers();
+            if may_drop(&[self.profile.clone()], published.as_ref(), true, live) {
                 self.profile = self.profile.clone().sense_without_secret();
             }
         }
@@ -392,8 +472,13 @@ mod tests {
             pc.wizard(full("333"));
             assert_eq!(pc.service, before, "case {case}");
             assert_eq!(pc.registers(), identity(&before), "case {case}");
+            let had = pc.profile.clone();
             pc.settle();
-            assert!(!pc.profile.sense_has_secret(), "case {case}");
+            // The other installation's key exists nowhere else: it stays.
+            assert_eq!(pc.profile.sense_has_secret(), case == 2, "case {case}");
+            if case == 2 {
+                assert_eq!(pc.profile, had);
+            }
         }
     }
 
@@ -432,12 +517,60 @@ mod tests {
         let sent = serde_json::to_value(for_client(own.clone())).unwrap();
         assert_eq!(sent["key_pair"][0], json!([]));
         assert_eq!(sent["key_pair"][1], json!(own.sense_public_key()));
-        // Published: also a full answer (an older service) is not stored in full.
-        assert!(!for_profile(own.clone(), Config::default(), true).sense_has_secret());
-        // Another key in the profile is not the device's: the service's public key replaces it.
-        let other = for_profile(for_client(own.clone()), full("111"), false);
-        assert!(!other.sense_has_secret());
-        assert_eq!(other.sense_public_key(), own.sense_public_key());
+        // Also a full answer (an older service) is not stored in full.
+        assert!(!for_profile(own.clone(), Config::default()).sense_has_secret());
+    }
+
+    #[test]
+    fn a_key_the_service_does_not_have_is_never_lost() {
+        // The service's file was lost and it made another key. HKLM still has the old identity
+        // (nothing published yet), or already the new one; the window syncs in both cases.
+        for published_again in [false, true] {
+            let mut pc = Computer::old("111");
+            let kept = identity(&pc.profile);
+            pc.publish();
+            pc.service = full("111");
+            if published_again {
+                pc.publish();
+            }
+            pc.settle();
+            pc.open_window();
+            pc.settle();
+            assert_eq!(identity(&pc.profile), kept, "{published_again}");
+        }
+        // The service does not answer: nothing goes, whatever HKLM says.
+        let pc = Computer::old("111");
+        let device = identity(&pc.service);
+        let copies = [pc.profile.clone()];
+        assert!(!may_drop(&copies, device.as_ref(), true, || None));
+        assert!(may_drop(&copies, device.as_ref(), true, || device.clone()));
+        assert!(!may_drop(&copies, device.as_ref(), false, || device.clone()));
+        assert!(!may_drop(&copies, None, true, || device.clone()));
+        // One of the two copies (memory, disk) has another key.
+        let two = [pc.profile, full("111")];
+        assert!(!may_drop(&two, device.as_ref(), true, || device.clone()));
+    }
+
+    #[test]
+    fn an_id_change_of_the_service_reaches_the_published_identity_and_the_profile() {
+        let mut pc = Computer::old("111");
+        pc.publish();
+        pc.service.id = "1222333444".to_owned();
+        // Not published again yet: HKLM and the service disagree, the copy stays.
+        pc.settle();
+        assert!(pc.profile.sense_has_secret());
+        pc.publish();
+        assert_eq!(pc.registers().unwrap().id, "1222333444");
+        pc.open_window();
+        assert_eq!(pc.profile.id, "1222333444");
+        pc.settle();
+        assert!(!pc.profile.sense_has_secret());
+
+        // The service publishes right after it has taken the new ID.
+        let mediator = include_str!("../rendezvous_mediator.rs");
+        let change = &mediator[mediator.find("Config::update_id();").unwrap()..];
+        let publish = change.find("device_key::publish_after_self_check").unwrap();
+        assert!(publish < change.find("self.register_pk(socket)").unwrap());
     }
 
     #[test]
@@ -468,7 +601,7 @@ mod tests {
             ("enable-file-transfer", "Y"),
             ("enable-terminal", "Y"),
             ("whitelist", "10.0.0.1"),
-            ("audio-input", "mic"),
+            ("theme", "dark"),
         ]);
         for state in [Ok(Some(SenseRole::Host)), Ok(Some(SenseRole::Both)), Err("x".to_owned())] {
             let kept = keep_service_settings(&state, profile.clone(), &own).options;
@@ -477,7 +610,7 @@ mod tests {
             assert_eq!(kept["approve-mode"], "password");
             assert!(!kept.contains_key("whitelist"));
             // The user's own settings still come over.
-            assert_eq!(kept["audio-input"], "mic");
+            assert_eq!(kept["theme"], "dark");
         }
     }
 
@@ -542,7 +675,17 @@ mod tests {
         // The import keeps the service's settings before it writes the second file.
         let kept = core.find("device_key::keep_service_settings(").unwrap();
         assert!(kept < core.find("store_path(Config2::file(), config2)").unwrap());
-        assert!(trusted.contains("crate::sense::device_key::may_settle(),"));
+        // Keeping the service's identity is Windows only; other systems import as before.
+        assert!(core.contains("cfg!(windows) && Config::sense_identity_on_disk().is_some(),"));
+        // A main config that was not written ends the import: no settings, nothing published.
+        let failed = &core[core.find("Sense Remote: config not written").unwrap()..];
+        assert!(failed.find("return;").unwrap() < failed.find("let config2: Config2").unwrap());
+        // A rollback closes the windows only once its process has started.
+        let apply = include_str!("update/apply_win.rs");
+        let started = apply.find("Sense Remote: update {} started").unwrap();
+        let closed = apply.find("windows.close();").unwrap();
+        assert!(apply.find("launch_privileged_process(session, &command)").unwrap() < closed);
+        assert!(closed < started);
     }
 
     // Windows CI (elevated runner), a test key: what SYSTEM writes is what a reader gets.

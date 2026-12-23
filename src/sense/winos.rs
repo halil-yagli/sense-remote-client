@@ -86,6 +86,11 @@ pub fn restore_plan(tray: &[u32], main_window: &[u32]) -> Vec<RestoreStep> {
     steps
 }
 
+/// The same program file (Windows paths: letter case does not count).
+pub fn same_program(a: &std::path::Path, b: &std::path::Path) -> bool {
+    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+}
+
 /// Sürüm 14 (YŞ, #190, B4): a real uninstall also removes this computer's identity (ID + device
 /// key pair) and the unpacked copy, so a copy started afterwards can not show up in the panel
 /// and the ID server with the old identity. Lines for the elevated uninstall script, run after
@@ -576,6 +581,14 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_installed_file_is_the_same_program() {
+        let same = |a: &str, b: &str| same_program(a.as_ref(), b.as_ref());
+        let own = r"C:\Program Files\SenseRemote\SenseRemote.exe";
+        assert!(same(own, r"c:\program files\SenseRemote\senseremote.exe"));
+        assert!(!same(own, r"C:\Users\x\Downloads\SenseRemote.exe"));
+    }
 
     #[test]
     fn uninstall_pre_commands_delete_the_guard_then_clean() {

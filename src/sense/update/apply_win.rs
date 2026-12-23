@@ -901,12 +901,16 @@ mod win {
             return Err(UpdateError::InstallFailed);
         }
         // Sense Remote (S22, IG-6): an older version's window makes a key of its own when it
-        // opens before the service answers, so a rollback does not bring the window back.
-        if job.kind == JobKind::Rollback {
-            crate::platform::windows::sense_close_main_windows();
-        }
+        // opens before the service answers, so a rollback does not bring the window back. Looked
+        // up before the start (slow), closed right after it: a failed start closes nothing, and
+        // `--update` finds none to open again.
+        let windows = (job.kind == JobKind::Rollback)
+            .then(crate::platform::windows::sense_main_windows);
         match crate::platform::launch_privileged_process(session, &command) {
             Ok(handle) if !handle.is_null() => {
+                if let Some(windows) = windows {
+                    windows.close();
+                }
                 unsafe { winapi::um::handleapi::CloseHandle(handle) };
                 log::info!("Sense Remote: update {} started", job.version);
                 // The started `--update` schedules the removal of its own verified copy.

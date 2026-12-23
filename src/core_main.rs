@@ -797,20 +797,28 @@ fn import_config(path: &str) {
     // Sense Remote (K3-2): same rule as upstream, in `sense::identity` (tested).
     // Sense Remote (S22, IG-6): a service that has an identity keeps it; the wizard's profile
     // normally has no key any more, so a missing one is made here, by SYSTEM.
+    // Other systems: upstream's rule, unchanged (an empty source ends it, a newer one is taken).
+    if !cfg!(windows) && config.is_empty() {
+        log::info!("Empty source config, skipped");
+        return;
+    }
     let source = crate::sense::identity::import_runs(
-        config.sense_identity().is_none(),
+        cfg!(windows) && config.sense_identity().is_none(),
         get_modified_time(&path),
         get_modified_time(&Config::file()),
         get_exe_time(),
     );
     let plan = crate::sense::device_key::import_plan(
-        Config::sense_identity_on_disk().is_some(),
+        cfg!(windows) && Config::sense_identity_on_disk().is_some(),
         source,
     );
     log::info!("Sense Remote: config import: {plan:?} (source: {source:?})");
     if plan == crate::sense::device_key::ImportPlan::TakeSource {
         if let Err(err) = store_path(Config::file(), config) {
             log::error!("Sense Remote: config not written: {err}");
+            // The settings and the published identity must not get ahead of it.
+            #[cfg(windows)]
+            return;
         }
     }
     let config2: Config2 = load_path(path2.into());
