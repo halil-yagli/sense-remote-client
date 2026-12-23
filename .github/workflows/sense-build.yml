@@ -908,7 +908,14 @@ jobs:
       # duser; macos-notarize ve release-draft calismaz.
       - name: First install smoke test (dmg on a clean machine)
         shell: bash
-        run: bash tools/smoke/ilk-kurulum-dumani.sh "./out/SenseRemote-$SENSE_VERSION.dmg" ./smoke-out
+        run: |
+          # Intel kosucu Apple Silicon uygulamasini acamaz (Rust testleriyle ayni sinir): deneme
+          # atlanir ama sessiz kalmaz, kosu ozetinde uyari gorunur.
+          if [ "$(uname -m)" = "x86_64" ]; then
+            echo "::warning title=Mac ilk kurulum denemesi kosmadi::Intel kosucu Apple Silicon uygulamasini acamaz. Kanit icin Apple Silicon kosucu kullanin (SENSE_MACOS_RUNNER)."
+            exit 0
+          fi
+          bash tools/smoke/ilk-kurulum-dumani.sh "./out/SenseRemote-$SENSE_VERSION.dmg" ./smoke-out
 
       - name: Upload first install smoke test output
         if: ${{ always() }}

@@ -74,6 +74,17 @@ fn record(entries: &mut Entries, name: &str, original: Size, changed: Size, now:
     );
 }
 
+/// The change just recorded did not happen, the screen still has `actual`: an earlier change
+/// stays recorded with its original.
+fn undo(entries: &mut Entries, name: &str, actual: Size) {
+    if let Some(entry) = entries.get_mut(name) {
+        entry.changed = actual;
+        if entry.original == actual {
+            entries.remove(name);
+        }
+    }
+}
+
 fn read(path: &Path) -> Entries {
     std::fs::read_to_string(path)
         .ok()
@@ -117,6 +128,11 @@ pub fn changed(name: &str, original: Size, changed: Size) {
     update(&Config::path(FILE), |entries| {
         record(entries, name, original, changed, now_s())
     });
+}
+
+/// The system refused the change told to [`changed`].
+pub fn refused(name: &str, actual: Size) {
+    update(&Config::path(FILE), |entries| undo(entries, name, actual));
 }
 
 /// The screen has its original resolution again.
@@ -250,6 +266,25 @@ mod tests {
         assert!(path.exists());
         assert!(!pass(&path, 100 + MAX_AGE_S + 1, |_| None, |_, _| panic!("too old")));
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_refused_change_keeps_the_way_back() {
+        let path = file("refused");
+        one(&path, 100);
+        update(&path, |e| record(e, "D1", SMALL, (1234, 777), 101));
+        update(&path, |e| undo(e, "D1", SMALL));
+        let set = RefCell::new(Vec::new());
+        assert!(!pass(&path, 200, |_| Some(SMALL), |_, s| {
+            set.borrow_mut().push(s);
+            true
+        }));
+        assert_eq!(*set.borrow(), [FULL]);
+        // The first change refused: nothing to set back.
+        let mut e = Entries::new();
+        record(&mut e, "D1", FULL, (1234, 777), 1);
+        undo(&mut e, "D1", FULL);
+        assert!(e.is_empty());
     }
 
     #[test]

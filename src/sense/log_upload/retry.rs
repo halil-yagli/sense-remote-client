@@ -28,7 +28,8 @@ const GAP_S: i64 = 60;
 pub(super) struct Pending {
     pub reason: Reason,
     pub meta: Meta,
-    /// Log positions at its start, and (once a send failed) at its end.
+    /// Log positions at its start and at its end (taken before the first send: a slow send must
+    /// not let the lines of the next session in).
     pub since: Option<Offsets>,
     pub until: Option<Offsets>,
     /// Event window, Unix ms.
@@ -104,8 +105,6 @@ pub(super) fn first_sent(mut p: Pending, outcome: Outcome) {
         forget(&dir, &p);
         return;
     }
-    let now = std::time::SystemTime::now();
-    p.until = Some(super::snapshot_offsets(now));
     p.next_s = super::now_s();
     log::info!("Sense Remote: {} record waits for the panel", p.reason.as_str());
     add(&QUEUE, &dir, p);
@@ -166,10 +165,18 @@ fn run_one(
             }
             keep
         });
-        let at = queue.iter().position(|p| p.next_s <= now)?;
-        if !allow(queue[at].reason) {
-            return None;
-        }
+        // A reason without a slot left does not hold up the others.
+        let mut refused: Vec<Reason> = Vec::new();
+        let at = queue.iter().position(|p| {
+            if p.next_s > now || refused.contains(&p.reason) {
+                return false;
+            }
+            let ok = allow(p.reason);
+            if !ok {
+                refused.push(p.reason);
+            }
+            ok
+        })?;
         queue.remove(at)
     };
     p.tries = p.tries.saturating_add(1);
@@ -305,6 +312,29 @@ mod tests {
         assert_eq!(queue.lock().unwrap().len(), MAX_PENDING);
         assert!(run_one(&queue, &dir, 1100 + MAX_AGE_S, |_| true, |_| panic!("too old")).is_none());
         assert!(queue.lock().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_reason_without_a_slot_does_not_hold_up_the_others() {
+        let dir = dir("slots");
+        let queue = Mutex::new(Vec::new());
+        for sid in ["h100-1", "h100-2"] {
+            add(&queue, &dir, Pending { reason: Reason::Crash, ..record(sid, 1000) });
+        }
+        add(&queue, &dir, record("h100-3", 1000));
+        let asked = RefCell::new(Vec::new());
+        let allow = |r: Reason| {
+            asked.borrow_mut().push(r);
+            r != Reason::Crash
+        };
+        let sent = run_one(&queue, &dir, 1010, allow, |p| {
+            assert_eq!(p.reason, Reason::Session);
+            Outcome::Sent
+        });
+        assert_eq!(sent, Some(Outcome::Sent));
+        assert_eq!(*asked.borrow(), [Reason::Crash, Reason::Session], "asked once each");
+        assert_eq!(queue.lock().unwrap().len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

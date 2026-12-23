@@ -591,6 +591,37 @@ pub fn set_last_changed_resolution(display_name: &str, original: (i32, i32), cha
     }
 }
 
+/// Sense Remote (S21): the size a session of this process gave this screen last.
+pub fn sense_last_changed_resolution(display_name: &str) -> Option<(i32, i32)> {
+    CHANGED_RESOLUTIONS
+        .read()
+        .unwrap()
+        .get(display_name)
+        .map(|res| res.changed)
+}
+
+/// Sense Remote (S21): the system refused the change recorded just before: the screen still has
+/// the size of the change before it, or (none) `actual`.
+pub fn sense_resolution_refused(
+    display_name: &str,
+    before: Option<(i32, i32)>,
+    actual: (i32, i32),
+) {
+    let mut lock = CHANGED_RESOLUTIONS.write().unwrap();
+    match before {
+        Some(size) => {
+            if let Some(res) = lock.get_mut(display_name) {
+                res.changed = size;
+            }
+        }
+        None => {
+            lock.remove(display_name);
+        }
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    crate::sense::resolution_restore::refused(display_name, before.unwrap_or(actual));
+}
+
 /// Sense Remote (S21): a session of this process changed the resolution of this screen.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn sense_resolution_changed_here(display_name: &str) -> bool {
