@@ -983,21 +983,17 @@ pub fn on_progress(sid: u64, id: i32, finished: u64) {
 /// Running jobs whose bytes did not move for [`STALL_MS`] (at `now`, ms) end as
 /// [`ERR_STALLED`]: "Aktarılamadı · yanıt yok", and the person may send it again. A job that
 /// still finishes later shows its real result.
-/// Files go one after the other (`fs::handle_read_jobs`): one that waits for its turn is alive
-/// while another of the session in the same direction moves (S22).
+/// Files go one after the other in the order they were added (`fs::handle_read_jobs`): one that
+/// waits for its turn is alive while one before it, in the same direction, moves (S22). One
+/// that files after it have passed is not waiting.
 fn sweep_stalled(now: u64) {
     let mut all = SESSIONS.lock().unwrap();
     for s in all.iter_mut() {
         for incoming in [false, true] {
-            let moved = s.jobs.iter().filter(|j| j.incoming == incoming);
-            let Some(moved_at) = moved.map(|j| j.moved_at).max() else {
-                continue;
-            };
-            if now.saturating_sub(moved_at) <= STALL_MS {
-                continue;
-            }
-            for j in s.jobs.iter_mut() {
-                if j.incoming != incoming || j.state != State::Run {
+            let mut moved_at = 0;
+            for j in s.jobs.iter_mut().filter(|j| j.incoming == incoming) {
+                moved_at = moved_at.max(j.moved_at);
+                if j.state != State::Run || now.saturating_sub(moved_at) <= STALL_MS {
                     continue;
                 }
                 j.state = State::Err;
@@ -1388,19 +1384,30 @@ impl HostJob {
 
 static HOST_JOBS: Mutex<Vec<HostJob>> = Mutex::new(Vec::new());
 
-/// The number of the first offer of this process (S22). The connection manager closes with its
-/// last connection; a new one that began at the first number again offered ids the Controller's
-/// session already knew, and those files were ignored.
-fn first_offer(now_s: u64) -> i32 {
-    (now_s % (OFFER_END - OFFER_FIRST) as u64) as i32
+/// The next offer id (S22). The connection manager closes with its last connection, and a
+/// Controller ignores an offer whose id its session already knows. So a new process goes on
+/// after the last id (`path`: the next number); without that file it starts anywhere.
+fn offer_id_after(path: &Path, next: &mut Option<u16>) -> i32 {
+    // Every `u16` is an offer id.
+    const _: () = assert!(OFFER_END - OFFER_FIRST == 1 << 16);
+    let n = next.unwrap_or_else(|| {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or_else(hbb_common::rand::random)
+    });
+    let after = n.wrapping_add(1);
+    *next = Some(after);
+    if let Err(e) = std::fs::write(path, after.to_string()) {
+        log::warn!("sense chat file: offer number not stored: {e}");
+    }
+    OFFER_FIRST + i32::from(n)
 }
 
 fn next_offer_id() -> i32 {
-    static NEXT: std::sync::OnceLock<AtomicI32> = std::sync::OnceLock::new();
-    let n = NEXT
-        .get_or_init(|| AtomicI32::new(first_offer(now_secs())))
-        .fetch_add(1, Ordering::SeqCst);
-    OFFER_FIRST + n.rem_euclid(OFFER_END - OFFER_FIRST)
+    static NEXT: Mutex<Option<u16>> = Mutex::new(None);
+    let path = hbb_common::config::Config::path("sense_offer_next");
+    offer_id_after(&path, &mut NEXT.lock().unwrap())
 }
 
 /// Host card: offers `paths` on connection `conn_id`; `send` hands the offer to the connection
@@ -1572,6 +1579,7 @@ pub fn host_from_conn(conn_id: i32, name: &str, value: Option<&str>) -> bool {
                             (false, true) => j.sent(),
                             (false, false) => {
                                 j.state = State::Err;
+                                j.moved_at = now_ms(); // the next file starts now
                                 j.error = ERR_FAILED;
                             }
                             (true, true) => {
@@ -1607,16 +1615,14 @@ pub fn host_from_conn(conn_id: i32, name: &str, value: Option<&str>) -> bool {
 /// Host card: a running file whose bytes did not move for [`STALL_MS`] (at `now`, ms) ends as
 /// [`ERR_STALLED`]. The transfer log moves `done` while bytes go: the CM logs its write and read
 /// jobs on every block / tick, the connection its own reads (macOS) on every tick. One that
-/// waits for its turn is alive while another one moves, as in [`sweep_stalled`].
+/// waits for its turn is alive while one before it moves, as in [`sweep_stalled`].
 fn host_sweep_stalled(now: u64) {
     let mut all = HOST_JOBS.lock().unwrap();
-    let moving: Vec<(i32, bool)> = all
-        .iter()
-        .filter(|j| now.saturating_sub(j.moved_at) <= STALL_MS)
-        .map(|j| (j.conn_id, j.incoming))
-        .collect();
+    let mut moved = std::collections::HashMap::new();
     for j in all.iter_mut() {
-        if j.state == State::Run && !moving.contains(&(j.conn_id, j.incoming)) {
+        let moved_at: &mut u64 = moved.entry((j.conn_id, j.incoming)).or_default();
+        *moved_at = j.moved_at.max(*moved_at);
+        if j.state == State::Run && now.saturating_sub(*moved_at) > STALL_MS {
             j.state = State::Err;
             j.error = ERR_STALLED;
             file_event(
@@ -3409,20 +3415,28 @@ mod tests {
         with_job(sid, ids[0], |j| assert!(j.moved_at > before));
         assert_eq!(parse(&ffi_file_jobs(sid))[1]["state"], "run");
         with_job(sid, ids[0], |j| j.moved_at = old);
-        assert_eq!(parse(&ffi_file_jobs(sid))[1]["error"], ERR_STALLED);
+        // A file added after it moves: this one was passed, it does not wait.
+        let more = parse(&ffi_send_files(sid, "p", &paths[..1], |_| {}));
+        on_progress(sid, more[0].as_str().unwrap().parse().unwrap(), 1);
+        let rows = parse(&ffi_file_jobs(sid));
+        assert_eq!(rows[1]["error"], ERR_STALLED);
+        assert_eq!(rows[2]["state"], "run");
         forget_closed(|s, _| s != sid);
 
-        let (conn, a, b, other) = (9204, 0x5E_7311, 0x5E_7312, 0x5E_7313);
+        let (conn, a, b, other, later) =
+            (9204, 0x5E_7311, 0x5E_7312, 0x5E_7313, 0x5E_7314);
         for id in [a, b] {
             host_job_in(conn, id, "/in/a.bin", 10);
         }
         host_job_in(conn + 1, other, "/in/a.bin", 10);
         host_job_update(Some(conn), b, |j| j.moved_at = old);
         assert_eq!(host_row(b)["state"], "run");
-        // Another connection's file says nothing about this one.
+        // Another connection's file says nothing about this one, nor does one added after it.
         host_job_update(Some(conn), a, |j| j.moved_at = old);
+        host_job_in(conn, later, "/in/a.bin", 10);
         assert_eq!(host_row(b)["error"], ERR_STALLED);
         assert_eq!(host_row(other)["state"], "run");
+        assert_eq!(host_row(later)["state"], "run");
         host_forget(conn);
         host_forget(conn + 1);
         std::fs::remove_dir_all(&dir).ok();
@@ -3447,11 +3461,25 @@ mod tests {
     /// S22: a new connection manager does not begin with the numbers of the last one.
     #[test]
     fn offer_numbers_do_not_begin_again() {
-        assert_ne!(first_offer(1_800_000_000), first_offer(1_800_000_060));
-        for s in [0, 65_535, 65_536, u64::MAX] {
-            assert!(is_offer_id(OFFER_FIRST + first_offer(s)));
-        }
-        assert!(is_offer_id(next_offer_id()));
+        let dir = temp_dir("offer_next");
+        let path = dir.join("next");
+        let process = |count: usize| -> Vec<i32> {
+            let mut next = None;
+            (0..count).map(|_| offer_id_after(&path, &mut next)).collect()
+        };
+        // Many offers, and at once a new process: none of its numbers was used before.
+        let mut all = process(20);
+        all.extend(process(20));
+        assert!(all.iter().all(|id| is_offer_id(*id)));
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), 40);
+        // Past the last number, and a file nobody can read.
+        std::fs::write(&path, "65535").unwrap();
+        assert_eq!(process(2), [OFFER_END - 1, OFFER_FIRST]);
+        std::fs::write(&path, "x").unwrap();
+        assert!(is_offer_id(process(1)[0]));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

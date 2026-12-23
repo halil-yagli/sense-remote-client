@@ -4711,18 +4711,27 @@ impl Connection<'_> {
                         if self.restart {
                             // Sense Remote (S22): the session does not end before the computer
                             // does, and on Windows a changed resolution outlives the restart.
-                            display_service::restore_resolutions();
-                            // force_reboot, not work on linux vm and macos 14
-                            #[cfg(any(target_os = "linux", target_os = "windows"))]
-                            match system_shutdown::force_reboot() {
-                                Ok(_) => log::info!("Restart by the peer"),
-                                Err(e) => log::error!("Failed to restart: {}", e),
-                            }
-                            #[cfg(any(target_os = "linux", target_os = "macos"))]
-                            match system_shutdown::reboot() {
-                                Ok(_) => log::info!("Restart by the peer"),
-                                Err(e) => log::error!("Failed to restart: {}", e),
-                            }
+                            display_service::sense_restart(|| {
+                                let mut restarts = false;
+                                // force_reboot, not work on linux vm and macos 14
+                                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                                match system_shutdown::force_reboot() {
+                                    Ok(_) => {
+                                        log::info!("Restart by the peer");
+                                        restarts = true;
+                                    }
+                                    Err(e) => log::error!("Failed to restart: {}", e),
+                                }
+                                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                                match system_shutdown::reboot() {
+                                    Ok(_) => {
+                                        log::info!("Restart by the peer");
+                                        restarts = true;
+                                    }
+                                    Err(e) => log::error!("Failed to restart: {}", e),
+                                }
+                                restarts
+                            });
                         }
                     }
                     #[cfg(windows)]

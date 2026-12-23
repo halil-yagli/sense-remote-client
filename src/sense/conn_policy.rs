@@ -751,7 +751,7 @@ mod tests {
         let start = conn.find("Some(misc::Union::RestartRemoteDevice(_)) => {").unwrap();
         let restart = &conn[start..start + conn[start..].find("ElevationRequest").unwrap()];
         assert!(
-            restart.find("display_service::restore_resolutions();").unwrap()
+            restart.find("display_service::sense_restart(|| {").unwrap()
                 < restart.find("system_shutdown::").unwrap()
         );
         // S22: the video of a lost connection stops before the new one starts.
