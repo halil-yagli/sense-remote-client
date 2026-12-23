@@ -2575,7 +2575,12 @@ pub fn get_id() -> String {
             if let Ok(Some(v2)) = get_config("salt") {
                 Config::set_salt(&v2);
             }
-            if v != Config::get_id() {
+            // Sense Remote (S22, IG-6): a key that is not the service's keeps its own ID.
+            #[cfg(windows)]
+            let keep = v != Config::get_id() && crate::sense::device_key::has_other_key();
+            #[cfg(not(windows))]
+            let keep = false;
+            if v != Config::get_id() && !keep {
                 Config::set_key_confirmed(false);
                 Config::set_id(&v);
             }

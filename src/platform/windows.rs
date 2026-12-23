@@ -85,7 +85,9 @@ use windows::Win32::{
     System::Threading::{
         OpenProcess as WinOpenProcess, OpenProcessToken as WinOpenProcessToken,
         QueryFullProcessImageNameW as WinQueryFullProcessImageNameW,
+        TerminateProcess as WinTerminateProcess,
         PROCESS_QUERY_LIMITED_INFORMATION as WIN_PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_TERMINATE as WIN_PROCESS_TERMINATE,
     },
 };
 use windows_service::{
@@ -2102,11 +2104,45 @@ pub fn sense_ui_sessions() -> (Vec<u32>, Vec<u32>) {
     (tray, main_window)
 }
 
-/// Sense Remote (S22, IG-6): closes the main windows (not the tray, not the service).
-pub fn sense_close_main_windows() {
+/// Sense Remote (S22, IG-6): the open main windows of this very program (not the tray, not the
+/// service, not another program of the same name). Every session: the file they run is replaced
+/// for all of them, and `update_me` closes them all anyway.
+pub struct SenseMainWindows(Vec<WinHANDLE>);
+
+pub fn sense_main_windows() -> SenseMainWindows {
     let name = format!("{}.exe", crate::get_app_name());
+    let Ok(own) = std::env::current_exe() else {
+        return SenseMainWindows(Vec::new());
+    };
     let pids = crate::platform::get_pids_of_process_with_args::<_, &str>(&name, &[]);
-    allow_err!(kill_process_by_pids(&name, pids));
+    SenseMainWindows(
+        pids.into_iter()
+            .map(|pid| pid.as_u32())
+            .filter(|pid| {
+                get_process_executable_path(*pid)
+                    .is_ok_and(|exe| crate::sense::winos::same_program(&exe, &own))
+            })
+            .filter_map(|pid| unsafe { WinOpenProcess(WIN_PROCESS_TERMINATE, false, pid) }.ok())
+            .collect(),
+    )
+}
+
+impl SenseMainWindows {
+    pub fn close(self) {
+        for process in &self.0 {
+            if let Err(err) = unsafe { WinTerminateProcess(*process, 0) } {
+                log::warn!("Sense Remote: a main window was not closed: {err}");
+            }
+        }
+    }
+}
+
+impl Drop for SenseMainWindows {
+    fn drop(&mut self) {
+        for process in &self.0 {
+            let _ = unsafe { WinCloseHandle(*process) };
+        }
+    }
 }
 
 /// Sense Remote (YŞ, #193): starts the tray again in the sessions it ran in and the main window

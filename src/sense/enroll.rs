@@ -684,7 +684,6 @@ pub fn enroll(input_json: &str) -> String {
             log::error!("Sense Remote: the service has not published its identity");
             return error("retry");
         };
-        super::device_key::settle();
         (device.id, device.public_key)
     };
     #[cfg(not(windows))]
