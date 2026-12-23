@@ -2,7 +2,10 @@
 # rustdesk/rustdesk'in son sürüm etiketini okur, depodaki taban (.github/sense-upstream-base)
 # ile karşılaştırır. Yeniyse upstream/<etiket> dalında etiketi master'a birleştirmeyi dener:
 #   temiz   -> dalı iter, PR açar, sense-pr.yml'yi o dalda başlatır
-#   çakışma -> PR açmaz; çakışan dosyaları ve sürüm notu bağlantısını içeren issue açar
+#   çakışma -> PR açmaz; çakışan dosyaları ve sürüm notu bağlantısını yazar: Issues açıksa issue,
+#              kapalıysa koşu özeti + uyarı
+# Bildirim: yeni sürüm issue / PR ile duyurulamıyorsa koşu yalnız İLK hafta kırmızı biter (GitHub
+# e-posta gönderir); sonraki haftalar yeşil kalır ve özet durumu yazmaya devam eder.
 # HİÇBİR ŞEYİ birleştirmez, derlemez, yayınlamaz. Aynı sürüm için ikinci dal/PR/issue açmaz.
 # Sır yok: yalnız GITHUB_TOKEN. GITHUB_TOKEN iş akışı dosyası iten bir push'u reddeder; bu yüzden
 # birleşmede .github/workflows/ master'daki haliyle bırakılır, fark PR metnine yazılır.
@@ -46,7 +49,11 @@ jobs:
         id: ver
         shell: bash
         run: |
-          latest=$(gh api repos/rustdesk/rustdesk/releases/latest --jq .tag_name)
+          gh api repos/rustdesk/rustdesk/releases/latest > "$RUNNER_TEMP/release.json"
+          latest=$(jq -r .tag_name "$RUNNER_TEMP/release.json")
+          published=$(jq -r '.published_at | fromdateiso8601' "$RUNNER_TEMP/release.json")
+          # Haftalık koşu: son 8 günde çıkan sürüm ilk kez görülüyor demektir.
+          if [ $(( $(date +%s) - published )) -lt $(( 8 * 86400 )) ]; then fresh=true; else fresh=false; fi
           base=$(tr -d ' \r\n' < .github/sense-upstream-base)
           # Etiket komut satırına girmeden önce biçimi doğrulanır.
           case "$latest" in
@@ -62,6 +69,8 @@ jobs:
             echo "latest=$latest"
             echo "base=$base"
             echo "new=$new"
+            echo "fresh=$fresh"
+            echo "issues=$(gh api "repos/$REPO" --jq .has_issues)"
           } >> "$GITHUB_OUTPUT"
           {
             echo "### RustDesk sürüm izleme"
@@ -77,13 +86,17 @@ jobs:
         shell: bash
         env:
           TAG: ${{ steps.ver.outputs.latest }}
+          ISSUES: ${{ steps.ver.outputs.issues }}
         run: |
           handled=false
           if git ls-remote --exit-code --heads origin "upstream/$TAG" >/dev/null 2>&1; then handled=true; fi
           n=$(gh pr list --repo "$REPO" --state all --head "upstream/$TAG" --json number --jq length)
           [ "$n" = 0 ] || handled=true
-          n=$(gh issue list --repo "$REPO" --state all --search "\"RustDesk $TAG\" in:title" --json number --jq length)
-          [ "$n" = 0 ] || handled=true
+          # Issues kapalıyken `gh issue` hata verir; o durumda sonuç her hafta özete yeniden yazılır.
+          if [ "$ISSUES" = true ]; then
+            n=$(gh issue list --repo "$REPO" --state all --search "\"RustDesk $TAG\" in:title" --json number --jq length)
+            [ "$n" = 0 ] || handled=true
+          fi
           echo "handled=$handled" >> "$GITHUB_OUTPUT"
           echo "Daha önce işlendi mi: $handled" >> "$GITHUB_STEP_SUMMARY"
 
@@ -99,25 +112,26 @@ jobs:
           git remote add upstream https://github.com/rustdesk/rustdesk.git
           git fetch --no-tags upstream "refs/tags/$TAG:refs/tags/upstream-$TAG"
           git checkout -b "upstream/$TAG" "origin/$DEFAULT_BRANCH"
-          if git merge --no-commit --no-ff "refs/tags/upstream-$TAG" > "$RUNNER_TEMP/merge.log" 2>&1; then
-            echo "conflict=false" >> "$GITHUB_OUTPUT"
-          else
-            git diff --name-only --diff-filter=U > "$RUNNER_TEMP/conflicts.txt"
-            if [ -s "$RUNNER_TEMP/conflicts.txt" ]; then
-              echo "conflict=true" >> "$GITHUB_OUTPUT"
-              git merge --abort || true
-              exit 0
-            fi
+          if ! git merge --no-commit --no-ff "refs/tags/upstream-$TAG" > "$RUNNER_TEMP/merge.log" 2>&1 \
+            && ! git rev-parse -q --verify MERGE_HEAD > /dev/null; then
             cat "$RUNNER_TEMP/merge.log"
             echo "::error::Birleştirme çakışma dışı bir nedenle başarısız."
             exit 1
           fi
-          # GITHUB_TOKEN iş akışı dosyası iten push'u reddeder: .github/workflows/ master'daki haline döner.
+          # GITHUB_TOKEN iş akışı dosyası iten push'u reddeder: .github/workflows/ master'daki haline
+          # döner. Çakışmaya bundan sonra bakılır; yalnız iş akışlarındaki çakışma engel değildir.
           git diff --cached --name-status "origin/$DEFAULT_BRANCH" -- .github/workflows > "$RUNNER_TEMP/wf-diff.txt" || true
           if [ -s "$RUNNER_TEMP/wf-diff.txt" ]; then
             git ls-files .github/workflows | xargs -r git rm -q -f
             git checkout "origin/$DEFAULT_BRANCH" -- .github/workflows
           fi
+          git diff --name-only --diff-filter=U > "$RUNNER_TEMP/conflicts.txt"
+          if [ -s "$RUNNER_TEMP/conflicts.txt" ]; then
+            echo "conflict=true" >> "$GITHUB_OUTPUT"
+            git reset -q --hard "origin/$DEFAULT_BRANCH"
+            exit 0
+          fi
+          echo "conflict=false" >> "$GITHUB_OUTPUT"
           printf '%s\n' "$TAG" > .github/sense-upstream-base
           git add .github/sense-upstream-base
           git commit -q -m "RustDesk $TAG birleştirildi (sense-upstream; otomatik, incelenmeden birleştirilmez)"
@@ -143,20 +157,32 @@ jobs:
               echo '```'
             fi
           } > "$RUNNER_TEMP/body.md"
-          url=$(gh pr create --repo "$REPO" --base "$DEFAULT_BRANCH" --head "upstream/$TAG" \
-            --title "RustDesk $TAG yukarı akış birleştirmesi" --body-file "$RUNNER_TEMP/body.md")
-          echo "PR: $url"
-          num=${url##*/}
-          # GITHUB_TOKEN ile açılan PR pull_request iş akışını tetiklemez; elle başlatılır.
-          gh workflow run sense-pr.yml --repo "$REPO" --ref "upstream/$TAG" -f pr="$num"
-          echo "Temiz birleşme: PR $url; PR kontrolü başlatıldı." >> "$GITHUB_STEP_SUMMARY"
+          # GITHUB_TOKEN ile açılan PR pull_request iş akışını tetiklemez; elle, bütün alanlarla başlatılır.
+          gh workflow run sense-pr.yml --repo "$REPO" --ref "upstream/$TAG" -f tam=true
+          if url=$(gh pr create --repo "$REPO" --base "$DEFAULT_BRANCH" --head "upstream/$TAG" \
+            --title "RustDesk $TAG yukarı akış birleştirmesi" --body-file "$RUNNER_TEMP/body.md"); then
+            echo "Temiz birleşme: PR $url; PR kontrolü başlatıldı." >> "$GITHUB_STEP_SUMMARY"
+          else
+            # Depo ayarı Actions'ın PR açmasına izin vermiyor olabilir; dal hazır, PR elle açılır.
+            {
+              echo "Temiz birleşme: \`upstream/$TAG\` dalı itildi, denetim başlatıldı; PR **açılamadı**."
+              echo
+              echo "PR'ı açın: https://github.com/$REPO/compare/$DEFAULT_BRANCH...upstream/$TAG?expand=1"
+              echo
+              cat "$RUNNER_TEMP/body.md"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=RustDesk $TAG hazır::Dal upstream/$TAG temiz birleşti ama PR açılamadı; bağlantı koşu özetinde. Bu sürüm için yeniden kırmızı olmaz."
+            exit 1
+          fi
 
-      - name: Open conflict issue
+      - name: Report the conflict
         if: ${{ steps.merge.outputs.conflict == 'true' }}
         shell: bash
         env:
           TAG: ${{ steps.ver.outputs.latest }}
           BASE: ${{ steps.ver.outputs.base }}
+          ISSUES: ${{ steps.ver.outputs.issues }}
+          FRESH: ${{ steps.ver.outputs.fresh }}
         run: |
           {
             echo "RustDesk [$TAG](https://github.com/rustdesk/rustdesk/releases/tag/$TAG) çıktı (taban: $BASE). \`$DEFAULT_BRANCH\` ile otomatik birleştirme **çakışıyor**; PR açılmadı."
@@ -166,7 +192,17 @@ jobs:
             cat "$RUNNER_TEMP/conflicts.txt"
             echo '```'
             echo
-            echo "Elle alım: İnşa planı §9.3 (\`upstream/$TAG\` dalı, çakışmalar işaretli çağrı noktalarında beklenir). Bu iş aynı sürüm için ikinci issue açmaz."
+            echo "Elle alım: İnşa planı §9.3 (\`upstream/$TAG\` dalı, çakışmalar işaretli çağrı noktalarında beklenir)."
           } > "$RUNNER_TEMP/issue.md"
-          gh issue create --repo "$REPO" --title "RustDesk $TAG birleştirme çakışması" --body-file "$RUNNER_TEMP/issue.md"
-          echo "Çakışma: issue açıldı." >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/issue.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ISSUES" = true ]; then
+            gh issue create --repo "$REPO" --title "RustDesk $TAG birleştirme çakışması" --body-file "$RUNNER_TEMP/issue.md"
+            exit 0
+          fi
+          n=$(wc -l < "$RUNNER_TEMP/conflicts.txt")
+          msg="Taban $BASE; otomatik birleştirme $n dosyada çakışıyor, elle alınmalı. Dosyalar koşu özetinde."
+          if [ "$FRESH" = true ]; then
+            echo "::error title=RustDesk $TAG çıktı::$msg Bu sürüm için yalnız bu hafta kırmızı olur."
+            exit 1
+          fi
+          echo "::warning title=RustDesk $TAG bekliyor::$msg"

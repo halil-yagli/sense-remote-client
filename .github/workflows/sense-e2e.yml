@@ -28,6 +28,9 @@ env:
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   VERSION: "1.5.3"
   SENSE_VERSION: "1"
+  # sense-build.yml ile ayni motor ve ozet.
+  ENGINE_WINDOWS_URL: "https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip"
+  ENGINE_WINDOWS_SHA256: "ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e"
 
 jobs:
   # Panel deposu özel: okumak için ince ayarlı, yalnız okuma izinli bir anahtar gerekir.
@@ -36,8 +39,10 @@ jobs:
     name: panel access
     runs-on: ubuntu-24.04
     # G7: jeton depo duzeyinde degil, korumali ortamda (Settings > Environments > panel-okuma:
-    # yalniz master dali, sir burada). Ortam bossa panel kipi atlanir.
-    environment: panel-okuma
+    # yalniz master dali, sir burada). Ortam kurulunca depo degiskeni SENSE_E2E_PANEL=true yazilir;
+    # o zamana dek ortam hic anilmaz (GitHub, anilan ama olmayan ortami korumasiz olusturur) ve
+    # panel kipi atlanir.
+    environment: ${{ vars.SENSE_E2E_PANEL == 'true' && 'panel-okuma' || '' }}
     outputs:
       panel: ${{ steps.check.outputs.panel }}
     steps:
@@ -52,7 +57,7 @@ jobs:
             echo "Panel kipi: SENSE_PANEL_READ_TOKEN tanımlı (değer yazılmaz)."
           else
             echo "panel=false" >> "$GITHUB_OUTPUT"
-            MSG="SENSE_PANEL_READ_TOKEN sırrı yok: panel adımları (kurulum girişi, kayıt, panelde etkin, imzalı rapor kabulü) ATLANDI. Yalnız panelsiz kip çalışır. Sır: sense-remote-panel için yalnız 'Contents: Read' izinli ince ayarlı anahtar (Settings > Secrets and variables > Actions)."
+            MSG="SENSE_PANEL_READ_TOKEN sırrı yok: panel adımları (kurulum girişi, kayıt, panelde etkin, imzalı rapor kabulü) ATLANDI. Yalnız panelsiz kip çalışır. Sır: sense-remote-panel için yalnız 'Contents: Read' izinli ince ayarlı anahtar (Settings > Environments > panel-okuma) ve depo degiskeni SENSE_E2E_PANEL=true."
             echo "::warning title=Panel adımları atlandı::$MSG"
             { echo "### Panel adımları atlandı"; echo; echo "$MSG"; } >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -66,7 +71,7 @@ jobs:
     name: windows e2e (${{ needs.gate.outputs.panel == 'true' && 'panel' || 'panelsiz' }})
     needs: [gate, generate-bridge]
     runs-on: windows-2022
-    environment: panel-okuma
+    environment: ${{ vars.SENSE_E2E_PANEL == 'true' && 'panel-okuma' || '' }}
     timeout-minutes: 150
     env:
       SENSE_E2E_PORT: "3110"
@@ -101,6 +106,29 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
+      # Koşucu görüntüsü 20261207'de Git Bash'ten unzip'i çıkardı; flutter-action zip açamayıp
+      # sessizce Flutter'sız kalıyordu. 7-Zip'e giden küçük bir unzip kabuğu eklenir.
+      - name: Provide unzip for flutter-action
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/unzip-shim"
+          cat > "$RUNNER_TEMP/unzip-shim/unzip" <<'SHIM'
+          #!/usr/bin/env bash
+          # yalniz flutter-action'in kullandigi bicim: unzip -q -o <zip> -d <hedef>
+          zip=""; dest="."
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -d) dest="$2"; shift 2 ;;
+              -*) shift ;;
+              *) zip="$1"; shift ;;
+            esac
+          done
+          mkdir -p "$dest"
+          "/c/Program Files/7-Zip/7z.exe" x -y -bd "-o$dest" "$zip" > /dev/null
+          SHIM
+          chmod +x "$RUNNER_TEMP/unzip-shim/unzip"
+          echo "$RUNNER_TEMP/unzip-shim" >> "$GITHUB_PATH"
+
       - name: Install flutter
         uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
         with:
@@ -112,7 +140,14 @@ jobs:
         run: |
           flutter doctor -v
           flutter precache --windows
-          Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+          Invoke-WebRequest -Uri $env:ENGINE_WINDOWS_URL -OutFile windows-x64-release.zip
+          # Sense Remote (G3-2): ozet tutmazsa derleme durur (dagitilan kurulum dosyasina girer).
+          $actual = (Get-FileHash -Algorithm SHA256 windows-x64-release.zip).Hash.ToLowerInvariant()
+          if ($actual -ne $env:ENGINE_WINDOWS_SHA256) {
+            Write-Output "::error title=Motor ozeti tutmuyor::beklenen $env:ENGINE_WINDOWS_SHA256, gelen $actual"
+            exit 1
+          }
+          Write-Output "Motor SHA-256 dogrulandi: $actual"
           Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
           mv -Force windows-x64-release/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
 
