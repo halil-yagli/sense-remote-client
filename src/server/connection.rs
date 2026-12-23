@@ -1637,7 +1637,16 @@ impl Connection {
     // Controller is told, and may switch it on again.
     async fn sense_take_over_curtain(&mut self, old: i32) {
         let impl_key = privacy_mode::get_cur_impl_key().unwrap_or_default();
-        match privacy_mode::get_privacy_mode_conn_id().filter(|id| *id != 0) {
+        let owner = privacy_mode::get_privacy_mode_conn_id().filter(|id| *id != 0);
+        if old == self.inner.id() {
+            // Sense Remote (S22): handed over at the login, the curtain never went down. Unless
+            // it was switched off since, the Controller hears that it is on.
+            if owner == Some(old) {
+                self.turn_on_privacy(impl_key).await;
+            }
+            return;
+        }
+        match owner {
             Some(owner) if owner == old => {
                 let turned_off = privacy_mode::turn_off_privacy(old, None);
                 if matches!(turned_off, Some(Err(_))) {
@@ -2248,6 +2257,18 @@ impl Connection {
             self.lr.clone(),
             self.sense_actor_email.clone(),
         ));
+        // Sense Remote (S22): the curtain changes hands here, before the lost connection can
+        // end and take it down. If it can not, `sense_take_over_curtain` does it the long way.
+        if let Some(old) = self.sense_curtain_from {
+            let id = self.inner.id();
+            if self.is_authed_remote_conn()
+                && self.privacy_mode
+                && privacy_mode::hand_over(old, id)
+            {
+                log::info!("Sense Remote: curtain handed over from #{old} to #{id}");
+                self.sense_curtain_from = Some(id);
+            }
+        }
         drop(sense_admission);
         // Sense Remote (H2): the Host's "Son bağlantılar" list keeps remote connections.
         if auth_conn_type == AuthConnType::Remote {
@@ -2600,6 +2621,7 @@ impl Connection {
         let is_remote = self.is_remote();
         if is_remote && !self.services_subed {
             self.services_subed = true;
+            let lost = self.sense_lost_connections();
             if let Some(s) = self.server.upgrade() {
                 let mut noperms = Vec::new();
                 if !self.peer_keyboard_enabled() && !self.show_remote_cursor {
@@ -2626,6 +2648,12 @@ impl Connection {
                 let _h = try_start_record_cursor_pos();
                 self.auto_disconnect_timer = Self::get_auto_disconenct_timer();
                 s.try_add_monitor_service(self.display_idx);
+                // Sense Remote (S22, O1): the video waits up to 3 s per picture for every
+                // connection it went to. The lost connection of this session (it may take 30 s
+                // to time out) gets no more, so this one does not wait for it.
+                for old in lost {
+                    s.sense_stop_video(old);
+                }
                 s.add_monitor_connection(self.inner.clone(), &noperms, self.display_idx);
             }
         }
@@ -4536,6 +4564,9 @@ impl Connection {
                     Some(misc::Union::RestartRemoteDevice(_)) => {
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         if self.restart {
+                            // Sense Remote (S22): the session does not end before the computer
+                            // does, and on Windows a changed resolution outlives the restart.
+                            display_service::restore_resolutions();
                             // force_reboot, not work on linux vm and macos 14
                             #[cfg(any(target_os = "linux", target_os = "windows"))]
                             match system_shutdown::force_reboot() {
@@ -5560,6 +5591,8 @@ impl Connection {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn change_resolution(&mut self, d: Option<usize>, r: &Resolution) {
         if self.keyboard {
+            // Sense Remote (S22): not between the look and the change of a restore.
+            let _one = crate::sense::resolution_restore::screens();
             if let Ok(displays) = display_service::try_get_displays() {
                 let display_idx = d.unwrap_or(self.display_idx);
                 if let Some(display) = displays.get(display_idx) {
@@ -6794,6 +6827,25 @@ impl Connection {
             name: self.lr.my_name.clone(),
             session_id: self.lr.session_id,
         }
+    }
+
+    // Sense Remote (S22): remote connections this one replaces: a session has only one.
+    fn sense_lost_connections(&self) -> Vec<i32> {
+        let key = self.session_key();
+        if key.session_id == 0 {
+            return Vec::new();
+        }
+        AUTHED_CONNS
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| {
+                c.conn_type == AuthConnType::Remote
+                    && c.conn_id < self.inner.id()
+                    && c.session_key == key
+            })
+            .map(|c| c.conn_id)
+            .collect()
     }
 
     // Sense Remote (S8): whether this login may join the connections already authorized here.

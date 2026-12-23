@@ -681,6 +681,12 @@ mod mac {
         fn get_impl_key(&self) -> &str {
             &self.impl_key
         }
+
+        // The curtain windows do not know their connection.
+        fn set_owner(&mut self, conn_id: i32) -> bool {
+            self.conn_id = conn_id;
+            true
+        }
     }
 
     impl Drop for PrivacyModeImpl {

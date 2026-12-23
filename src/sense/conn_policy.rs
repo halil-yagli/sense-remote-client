@@ -713,6 +713,23 @@ mod tests {
         let start = conn.find("async fn sense_take_over_curtain(").unwrap();
         let take = &conn[start..start + conn[start..].find("None => {}").unwrap()];
         assert!(take.contains("Self::turn_off_privacy_result_to_msg(turned_off, impl_key)"));
+        // S22: it changes hands at the login, before the lost connection may end.
+        let start = conn.find("self.authed_conn_id = Some(self::raii::AuthedConnID::new(").unwrap();
+        let end = start + conn[start..].find("drop(sense_admission);").unwrap();
+        assert!(conn[start..end].contains("&& privacy_mode::hand_over(old, id)"));
+        // S22: a restart sets the resolution back first.
+        let start = conn.find("Some(misc::Union::RestartRemoteDevice(_)) => {").unwrap();
+        let restart = &conn[start..start + conn[start..].find("ElevationRequest").unwrap()];
+        assert!(
+            restart.find("display_service::restore_resolutions();").unwrap()
+                < restart.find("system_shutdown::").unwrap()
+        );
+        // S22: the video of a lost connection stops before the new one starts.
+        let start = conn.find("fn try_sub_monitor_services(").unwrap();
+        let sub = &conn[start..];
+        assert!(
+            sub.find("sense_stop_video(old)").unwrap() < sub.find("add_monitor_connection(").unwrap()
+        );
         // A permission switched off undoes the lock; every way a lock is set is remembered.
         assert_eq!(conn.matches("conn.sense_release_input_lock();").count(), 2);
         assert_eq!(conn.matches("send(MessageInput::BlockOn)").count(), 1);

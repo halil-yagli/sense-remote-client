@@ -396,6 +396,15 @@ pub fn show() -> hbb_common::ResultType<()> {
 #[allow(dead_code)]
 pub fn hide() {}
 
+/// Sense Remote (S22): a check that runs all the time tells an error once, until it changes or
+/// goes away. `now` empty = no error.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn new_error(last: &mut String, now: String) -> bool {
+    let told = now.is_empty() || *last == now;
+    *last = now;
+    !told
+}
+
 /// Sense Remote (S21, D1): window style bits as text (`0x80800a8`).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn ex_style_text(ex_style: u32) -> String {
@@ -573,7 +582,7 @@ mod win {
     // Sense Remote (B5): the curtain thread, readable without `RUNNING` (`show` holds that lock
     // up to START_TIMEOUT while the video service, under the Server lock, reports watched
     // screens). 0 = none.
-    static THREAD_ID: AtomicU32 = AtomicU32::new(0);
+    pub(super) static THREAD_ID: AtomicU32 = AtomicU32::new(0);
 
     /// Shows the curtain on every screen; returns once it is painted (or failed).
     pub fn show() -> ResultType<()> {
@@ -696,6 +705,7 @@ mod win {
         screens: Vec<Screen>,
         own_pid: u32,
         own_exe: String,
+        refresh_error: String,
         // Sense Remote (H5): per window, the green level shown (0 white, 1 green) and whether
         // its screen is watched; the transition timer runs only while they differ.
         levels: Vec<f32>,
@@ -719,6 +729,7 @@ mod win {
                 screens,
                 own_pid: GetCurrentProcessId(),
                 own_exe: process_exe(GetCurrentProcess()).unwrap_or_default(),
+                refresh_error: String::new(),
                 levels: Vec::new(),
                 watched: Vec::new(),
                 anim_timer: 0,
@@ -734,6 +745,7 @@ mod win {
 
         /// Follows screen changes and keeps the order: Sense icon, curtain, everything else.
         unsafe fn refresh(&mut self) {
+            let mut error = String::new();
             match monitor_screens() {
                 Ok(screens) if !screens.is_empty() && screens != self.screens => {
                     // New windows first, so the screens are never uncovered in between.
@@ -745,11 +757,14 @@ mod win {
                             self.reset_levels();
                             log::info!("Sense curtain: screens changed ({})", self.screens.len());
                         }
-                        Err(e) => log::warn!("Sense curtain: screens changed, {}", e),
+                        Err(e) => error = format!("screens changed, {e}"),
                     }
                 }
-                Err(e) => log::warn!("Sense curtain: {}", e),
+                Err(e) => error = e.to_string(),
                 _ => {}
+            }
+            if new_error(&mut self.refresh_error, error) {
+                log::warn!("Sense curtain: {}", self.refresh_error);
             }
             self.restack();
         }
@@ -1768,6 +1783,21 @@ mod tests {
                 hide();
                 assert!(!is_shown());
                 assert_eq!(unsafe { win::count_windows() }, 0);
+                // S22: ghost mode goes to another connection under the same windows.
+                use crate::privacy_mode::{
+                    win_exclude_from_capture::PrivacyModeImpl, PrivacyMode,
+                };
+                let mut mode = PrivacyModeImpl::new("");
+                assert!(mode.turn_on_privacy(7).unwrap());
+                let thread = win::THREAD_ID.load(Ordering::SeqCst);
+                assert!(mode.set_owner(9));
+                assert!(mode.turn_off_privacy(7, None).is_err());
+                assert!(mode.turn_on_privacy(9).unwrap());
+                assert!(is_shown());
+                assert_eq!(win::THREAD_ID.load(Ordering::SeqCst), thread);
+                assert_eq!(unsafe { win::count_windows() }, screens);
+                mode.turn_off_privacy(9, None).unwrap();
+                assert_eq!(unsafe { win::count_windows() }, 0);
             }
             Err(e) => {
                 eprintln!("curtain not available here: {e}");
@@ -1777,6 +1807,18 @@ mod tests {
         }
         hide();
         assert!(!is_shown());
+    }
+
+    #[test]
+    fn a_repeated_error_is_told_once() {
+        let mut last = String::new();
+        let mut told = |e: &str| new_error(&mut last, e.to_owned());
+        assert!(!told(""));
+        assert!(told("a"));
+        assert!(!told("a"));
+        assert!(told("b"));
+        assert!(!told(""));
+        assert!(told("b"));
     }
 
     /// #108: ghost mode never blocks the Host's own mouse and keyboard.
