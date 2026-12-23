@@ -61,6 +61,8 @@ class _FakeHost implements SenseConnectHost {
   @override
   void retry() => retries++;
   @override
+  Future<bool> renewAccess() async => false;
+  @override
   Future<SensePanelInfo?> panelInfo() async => null;
   @override
   void retryViaRelay() {}

@@ -284,6 +284,10 @@ abstract class SenseConnectHost {
   /// Connect again in this window.
   void retry();
 
+  /// S22: the Host says this person's proof is outdated: fetch a new one from the panel. True =
+  /// the person may still connect (trying again makes sense).
+  Future<bool> renewAccess();
+
   /// S21 (IA-5): connect again through the relay server.
   void retryViaRelay();
 
@@ -319,6 +323,16 @@ class SenseConnectController extends ChangeNotifier {
 
   /// Sürüm 14: the refusal code and side of the "refused" card.
   ({String code, bool local})? refused;
+
+  // S22: the one automatic try with a renewed proof was used; a session that came up or
+  // "Yeniden dene" gives it back.
+  bool _renewed = false;
+
+  // S22: a later message or "Yeniden dene" makes an answer still on its way count for nothing.
+  int _renewSerial = 0;
+
+  /// Longest wait for the panel before the "refused" card shows (the core's request ends at 12 s).
+  static const Duration renewWait = Duration(seconds: 15);
 
   /// Sürüm 15 (#200, #201): the "no permission" card came from the remote computer's own
   /// permission ("No permission of …"), not from "Incoming only".
@@ -441,6 +455,7 @@ class SenseConnectController extends ChangeNotifier {
     if (_waiting(c) && host.connected && !_staleConnected) {
       _set(null, why: 'connected');
       _loginSent = false;
+      _renewed = false;
       _backoff = 1;
       return;
     }
@@ -500,13 +515,18 @@ class SenseConnectController extends ChangeNotifier {
         card == SenseConnectCard.otp ||
         card == SenseConnectCard.otpWrong ||
         card == SenseConnectCard.waitingAccept;
-    if (host.connected && !loginCard && !dropped) return false;
-    // S21: the lost / ended card gives its place to the question: one card at a time.
-    if (loginCard) _layer?.yieldToConnectCard();
+    // S22: the Host also refuses in the middle of an open session (the panel changed what the
+    // person may do): the same card, not RustDesk's box with the raw text.
+    final isRefused = card == SenseConnectCard.refused;
+    if (host.connected && !loginCard && !dropped && !isRefused) return false;
+    // S21: the lost / ended card gives its place to the question: one card at a time. S22: after
+    // a refusal the session layers must not connect again by themselves either.
+    if (loginCard || isRefused) _layer?.yieldToConnectCard(refused: isRefused);
     _loginSent = false;
     relayFirst = type == 'relay-hint2';
     busySince = card == SenseConnectCard.busy ? senseBusySinceOf(text) : null;
-    refused = card == SenseConnectCard.refused ? senseRefusedReasonOf(text) : null;
+    refused = isRefused ? senseRefusedReasonOf(text) : null;
+    _renewSerial++;
     policyOff = card == SenseConnectCard.noPermission && senseNoPermissionIsPolicy(text);
     if (card == SenseConnectCard.busy || card == SenseConnectCard.offline) _loadPanel();
     // Sürüm 14 (KG, D13-5): RustDesk connects a tunnel again only when a program uses it, so an
@@ -525,7 +545,36 @@ class SenseConnectController extends ChangeNotifier {
       _retryIn = null;
       _backoff = 1;
     }
+    if (isRefused && _renewAccess(closedSession: title == 'Connection Error')) return true;
     _set(card);
+    return true;
+  }
+
+  /// S22: the Host refused an outdated proof (`actor_invalid`): the panel changed the person's
+  /// access and this computer may not have the new proof yet. A refused login fetches it and
+  /// tries once more under "Bağlanılıyor" (true = no card yet). A session the Host closed only
+  /// fetches it: connecting again is the user's decision.
+  bool _renewAccess({required bool closedSession}) {
+    final r = refused;
+    if (r == null || r.local || r.code != 'actor_invalid') return false;
+    // A tunnel connects again only when a program uses it.
+    if (closedSession || kind == SenseConnectKind.tunnel) {
+      _renewed = false;
+      host.renewAccess().catchError((_) => false);
+      return false;
+    }
+    if (_renewed) return false;
+    _renewed = true;
+    final serial = _renewSerial;
+    _set(SenseConnectCard.connecting);
+    host.renewAccess().timeout(renewWait, onTimeout: () => false).catchError((_) => false).then((may) {
+      if (_disposed || serial != _renewSerial) return;
+      if (may) {
+        host.retry();
+      } else {
+        _set(SenseConnectCard.refused);
+      }
+    });
     return true;
   }
 
@@ -603,6 +652,8 @@ class SenseConnectController extends ChangeNotifier {
   void retryNow({bool auto = false, bool relay = false}) {
     if (!auto && retrying) return;
     if (!auto) _backoff = 1;
+    if (!auto) _renewed = false;
+    _renewSerial++;
     _retryIn = null;
     if (!auto) _retryHold = SenseLinkTiming.retryLockTicks;
     // A press shows the card again; RustDesk's own retry leaves a closed card in the logo.
@@ -1160,13 +1211,14 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
         buttons = [close, retry];
       case SenseConnectCard.refused:
         // Sürüm 14: retrying does not help until the panel or the sign-in changed; only Kapat.
+        // S22: an outdated proof is renewed, so there it does.
         final r = _c.refused ?? (code: '', local: false);
         final (head, body) = SenseConnectStrings.refused(r.code, local: r.local, name: name);
         children
           ..add(title(head, SenseColors.dangerText))
           ..add(sub(body));
         if (r.code.isNotEmpty) children.add(hint(SenseConnectStrings.refusedCode(r.code)));
-        buttons = [close];
+        buttons = [close, if (!r.local && r.code == 'actor_invalid') retry];
       case SenseConnectCard.relay:
         final relayFirst = _c.relayFirst;
         VoidCallback? go(bool relay) => _c.retrying ? null : () => _c.retryNow(relay: relay);

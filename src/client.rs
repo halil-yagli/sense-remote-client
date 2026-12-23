@@ -4971,6 +4971,7 @@ pub fn handle_login_error(
     err: &str,
     interface: &impl Interface,
 ) -> bool {
+    crate::sense::grants::note_refusal(err); // Sense Remote (Sürüm 22)
     if err == LOGIN_MSG_PASSWORD_EMPTY {
         lc.write().unwrap().password = Default::default();
         interface.msgbox("input-password", "Password Required", "", "");
@@ -5701,6 +5702,7 @@ pub fn check_if_retry(msgtype: &str, title: &str, text: &str, retry_for_relay: b
                 && !text.to_lowercase().contains("manually")
                 && !text.to_lowercase().contains("restricted")
                 && !text.to_lowercase().contains("incoming only")
+                && !text.contains(crate::sense::conn_policy::REFUSED) // Sense Remote (Sürüm 22)
                 && !text.to_lowercase().contains("not allowed")))
 }
 
