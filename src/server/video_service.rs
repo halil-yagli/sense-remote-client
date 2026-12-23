@@ -1808,7 +1808,7 @@ mod tests {
     // S22, O1: a new connection rebuilds a running capture at once, also when the one before it
     // has just left; a run that sent nothing yet simply takes it in.
     #[test]
-    fn a_new_connection_starts_with_a_key_frame() {
+    fn a_new_connection_rebuilds_the_capture() {
         let sp = GenericService::new("monitor0".to_owned(), true);
         let join = |id| sp.on_subscribe(ConnInner::new(id, None, None));
         join(1);

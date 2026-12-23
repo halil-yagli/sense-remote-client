@@ -17,6 +17,7 @@ pub const NAME: &'static str = "display";
 #[cfg(windows)]
 const DUMMY_DISPLAY_SIDE_MAX_SIZE: usize = 1024;
 
+#[derive(Clone)]
 struct ChangedResolution {
     original: (i32, i32),
     changed: (i32, i32),
@@ -654,6 +655,39 @@ pub fn restore_resolutions() {
     CHANGED_RESOLUTIONS.write().unwrap().clear();
 }
 
+/// Sense Remote (S22): the computer restarts (`reboot`, true: it was accepted) with the
+/// resolutions it had. If it does not restart, the session goes on with its own ones and still
+/// owes the originals.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn sense_restart(reboot: impl FnOnce() -> bool) {
+    let session = CHANGED_RESOLUTIONS.read().unwrap().clone();
+    restore_resolutions();
+    if !reboot() {
+        sense_change_again(session, |name, (w, h)| {
+            crate::platform::change_resolution(name, w as _, h as _)
+        });
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn sense_change_again(
+    session: HashMap<String, ChangedResolution>,
+    set: impl Fn(&str, (i32, i32)) -> ResultType<()>,
+) {
+    let _one = crate::sense::resolution_restore::screens();
+    for (name, res) in session {
+        // Changed by a connection meanwhile: that one counts.
+        if sense_last_changed_resolution(&name).is_some() {
+            continue;
+        }
+        set_last_changed_resolution(&name, res.original, res.changed);
+        if let Err(e) = set(&name, res.changed) {
+            log::error!("Resolution of '{name}' not changed again: {e}");
+            sense_resolution_refused(&name, None, res.original);
+        }
+    }
+}
+
 #[inline]
 fn is_capturer_mag_supported() -> bool {
     #[cfg(windows)]
@@ -1180,5 +1214,41 @@ mod wayland_layout_tests {
         l.observe(&rotated);
         l.reset_baseline(rotated.clone());
         assert!(!l.edge(&rotated, false, 0));
+    }
+}
+
+#[cfg(test)]
+mod sense_restart_tests {
+    use super::*;
+
+    // S22: a refused restart leaves the session its resolution and the debt of the original.
+    #[test]
+    fn a_refused_restart_keeps_the_resolution_of_the_session() {
+        let (kept, gone, newer) = ("sense-test-a", "sense-test-b", "sense-test-c");
+        let res = |changed| ChangedResolution {
+            original: (1920, 1080),
+            changed,
+        };
+        let session = [kept, gone, newer]
+            .iter()
+            .map(|n| (n.to_string(), res((1280, 720))))
+            .collect();
+        set_last_changed_resolution(newer, (1920, 1080), (800, 600));
+        sense_change_again(session, |name, size| {
+            assert_eq!(size, (1280, 720));
+            assert_ne!(name, newer);
+            if name == gone {
+                hbb_common::bail!("no such screen");
+            }
+            Ok(())
+        });
+        assert_eq!(sense_last_changed_resolution(kept), Some((1280, 720)));
+        assert_eq!(sense_last_changed_resolution(gone), None);
+        assert_eq!(sense_last_changed_resolution(newer), Some((800, 600)));
+        for name in [kept, newer] {
+            let original = CHANGED_RESOLUTIONS.read().unwrap()[name].original;
+            assert_eq!(original, (1920, 1080));
+            sense_resolution_refused(name, None, original);
+        }
     }
 }
