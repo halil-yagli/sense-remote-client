@@ -224,7 +224,14 @@ function Dosyalar-Tam {
   Yaz "  $($liste.Count) dosyanin hepsi yerinde"
 }
 
+function Meta-Yaz {
+  foreach ($d in $program, $paket) {
+    $f = Join-Path $d 'meta.toml'
+    if (Test-Path $f) { $c = @(Get-Content $f); Yaz "  META $d satir=$($c.Count) ilk=$($c[0] -replace '=',':' -replace '(\d{5})','$1.')  yazildi=$((Get-Item $f).LastWriteTimeUtc.ToString('HH:mm:ss'))" } else { Yaz "  META $d YOK" }
+  }
+}
 function Kurulu-Ozetler {
+  Meta-Yaz
   $o = @{}
   foreach ($f in Get-ChildItem -LiteralPath $program -Recurse -File) {
     if ($f.Name -eq 'RuntimeBroker_rustdesk.exe' -or $f.Extension -eq '.lnk') { continue }
@@ -237,7 +244,8 @@ function Kurulu-Ozetler {
 # $birebir: fazladan dosya da olmamali (bekcinin geri koymasi); yoksa yalniz bu dosyalar aranir.
 function Eski-Dosyalar([hashtable]$once, [bool]$birebir) {
   $simdi = Kurulu-Ozetler
-  $fark = @($once.Keys | Where-Object { $simdi[$_] -ne $once[$_] })
+  # meta.toml: kurulum dosyasinin kendi notu (acilis ani); `--update` onu program klasorunden siler.
+  $fark = @($once.Keys | Where-Object { $simdi[$_] -ne $once[$_] -and ($birebir -or $_ -ne 'meta.toml') })
   if ($birebir) { $fark += @($simdi.Keys | Where-Object { -not $once.ContainsKey($_) }) }
   if ($fark.Count) { throw "eski surumun dosyalari geri gelmedi ($($fark.Count)): $(($fark | Select-Object -First 5) -join ', ')" }
   Yaz "  eski surumun $($once.Count) dosyasi yerinde"
