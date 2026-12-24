@@ -22,6 +22,8 @@
 # Ciktiya bilgisayar kimligi ve anahtar yazilmaz.
 # Kullanim: powershell -File tools/smoke/kurulum-yolu-dumani.ps1 -Kurulum out\SenseRemote-Kurulum-1.exe `
 #               -Surum 1 -EskiSurum 21 -EskiSha256 <ozet>
+#           powershell -File tools/smoke/kurulum-yolu-dumani.ps1 -YalnizIndir -EskiSurum 21 -EskiSha256 <ozet>
+#               # derlemeden once: eski kurulum dosyasini alir, sonraki calistirma onu kullanir
 #           pwsh -File tools/smoke/kurulum-yolu-dumani.ps1 -OzDeneme      # uygulama gerekmez
 param(
   [string]$Kurulum = '',
@@ -29,6 +31,7 @@ param(
   [int]$EskiSurum = 0,
   [string]$EskiSha256 = '',
   [string]$OutDir = 'smoke-out/kurulum-yolu',
+  [switch]$YalnizIndir,
   [switch]$OzDeneme
 )
 $ErrorActionPreference = 'Stop'
@@ -118,12 +121,36 @@ if ($OzDeneme) {
 # --- Kosucu ---------------------------------------------------------------------------------
 
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Yalniz CI kosucusunda calisir (program, servis ve kayit silinir)' }
-if ($Surum -lt 1 -or $EskiSurum -lt 1 -or $EskiSurum -eq $Surum) { throw 'Surum ve EskiSurum gerekli' }
+if ($EskiSurum -lt 1) { throw 'EskiSurum gerekli' }
 if ($EskiSha256 -notmatch '^[0-9a-f]{64}$') { throw 'EskiSha256 64 hex olmali' }
-$yeniExe = (Resolve-Path $Kurulum).Path
-New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $log = New-Object System.Collections.Generic.List[string]
 function Yaz([string]$m) { Write-Host $m; $log.Add($m) }
+
+# Onceden indirilmis (onbellekteki) dosya ozeti tutuyorsa kullanilir; ozet her durumda denetlenir.
+function Eski-Kurulumu-Al([string]$panel) {
+  $hedef = Join-Path $env:RUNNER_TEMP "eski\SenseRemote-Kurulum-$EskiSurum.exe"
+  New-Item -ItemType Directory -Force -Path (Split-Path $hedef) | Out-Null
+  if ((Test-Path $hedef) -and (Get-FileHash -Algorithm SHA256 $hedef).Hash -eq $EskiSha256) {
+    Yaz "Surum $EskiSurum hazir, SHA-256 dogrulandi"
+    return $hedef
+  }
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  for ($i = 1; ; $i++) {
+    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -Uri "$panel/indir/SenseRemote-Kurulum-$EskiSurum.exe" -OutFile $hedef; break }
+    catch { if ($i -ge 4) { throw "eski kurulum dosyasi indirilemedi: $($_.Exception.Message)" }; Start-Sleep -Seconds 15 }
+  }
+  $ozet = (Get-FileHash -Algorithm SHA256 $hedef).Hash.ToLowerInvariant()
+  if ($ozet -ne $EskiSha256) { throw "eski kurulum dosyasinin ozeti tutmuyor: $ozet" }
+  Yaz "Surum $EskiSurum indirildi, SHA-256 dogrulandi"
+  return $hedef
+}
+
+$panel = Varsayilan (Get-Content -Raw -Encoding UTF8 (Join-Path $kok 'src/sense.rs')) 'option_env!\("SENSE_API_SERVER"\)[^"]*"(https://[^"]+)"'
+if ($YalnizIndir) { Eski-Kurulumu-Al $panel | Out-Null; exit 0 }
+
+if ($Surum -lt 1 -or $EskiSurum -eq $Surum) { throw 'Surum gerekli, EskiSurum ile ayni olamaz' }
+$yeniExe = (Resolve-Path $Kurulum).Path
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 $program = Join-Path $env:ProgramFiles 'SenseRemote'
 $programExe = Join-Path $program 'SenseRemote.exe'
@@ -227,7 +254,7 @@ function Dosyalar-Tam {
 function Meta-Yaz {
   foreach ($d in $program, $paket) {
     $f = Join-Path $d 'meta.toml'
-    if (Test-Path $f) { $c = @(Get-Content $f); Yaz "  META $d satir=$($c.Count) ilk=$($c[0] -replace '=',':' -replace '(\d{5})','$1.')  yazildi=$((Get-Item $f).LastWriteTimeUtc.ToString('HH:mm:ss'))" } else { Yaz "  META $d YOK" }
+    if (Test-Path $f) { $c = @(Get-Content $f); Yaz "  META $d satir=$($c.Count) ilk=$($c[0] -replace '(\d{5})','$1.')  yazildi=$((Get-Item $f).LastWriteTimeUtc.ToString('HH:mm:ss'))" } else { Yaz "  META $d YOK" }
   }
 }
 function Kurulu-Ozetler {
@@ -315,20 +342,6 @@ function Sonuc-Bak([int]$surum) {
 
 # --- Ag engeli ------------------------------------------------------------------------------
 
-function Eski-Kurulumu-Al([string]$panel) {
-  $hedef = Join-Path $env:RUNNER_TEMP "eski\SenseRemote-Kurulum-$EskiSurum.exe"
-  New-Item -ItemType Directory -Force -Path (Split-Path $hedef) | Out-Null
-  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-  for ($i = 1; ; $i++) {
-    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -Uri "$panel/indir/SenseRemote-Kurulum-$EskiSurum.exe" -OutFile $hedef; break }
-    catch { if ($i -ge 4) { throw "eski kurulum dosyasi indirilemedi: $($_.Exception.Message)" }; Start-Sleep -Seconds 15 }
-  }
-  $ozet = (Get-FileHash -Algorithm SHA256 $hedef).Hash.ToLowerInvariant()
-  if ($ozet -ne $EskiSha256) { throw "eski kurulum dosyasinin ozeti tutmuyor: $ozet" }
-  Yaz "Surum $EskiSurum indirildi, SHA-256 dogrulandi"
-  return $hedef
-}
-
 function Baglanir([string]$ip, [int]$kapi) {
   $adres = [Net.IPAddress]::Parse($ip)
   $c = New-Object Net.Sockets.TcpClient($adres.AddressFamily)
@@ -352,7 +365,8 @@ function Agi-Kapat([string]$panel, [string]$eskiExe) {
   }
   $adresler = @($denenecek | ForEach-Object { $_.ip } | Sort-Object -Unique)
   if (-not $adresler.Count) { throw 'sunucu adresleri cozulemedi, ag engeli kurulamaz' }
-  if (-not @($denenecek | Where-Object { $_.kapi -eq 443 -and (Baglanir $_.ip 443) }).Count) { throw 'panel engelden once de yanit vermiyor; engel denenemez' }
+  # Engelin tuttugu ancak once yanit veren bir adresle gorulur (site bazi kosuculara yanit vermiyor).
+  if (-not @($denenecek | Where-Object { Baglanir $_.ip $_.kapi }).Count) { throw 'sunucular engelden once de yanit vermiyor; engel denenemez' }
 
   Set-NetFirewallProfile -All -Enabled True
   New-NetFirewallRule -DisplayName 'CI engel: sunucular' -Direction Outbound -Action Block -Profile Any -RemoteAddress $adresler | Out-Null
@@ -461,7 +475,6 @@ function Dene([string]$ad, [scriptblock]$is) {
 }
 
 try {
-  $panel = Varsayilan (Get-Content -Raw -Encoding UTF8 (Join-Path $kok 'src/sense.rs')) 'option_env!\("SENSE_API_SERVER"\)[^"]*"(https://[^"]+)"'
   $eskiExe = Eski-Kurulumu-Al $panel
   Agi-Kapat $panel $eskiExe
   Dene '1 temiz kurulum' { Temiz-Kurulum }

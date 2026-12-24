@@ -23,6 +23,12 @@ jobs:
           path: out
           run-id: 51488292413
           github-token: ${{ github.token }}
+      - uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c
+        with:
+          path: ${{ runner.temp }}/eski
+          key: smoke-old-deneme
+      - shell: powershell
+        run: ./tools/smoke/kurulum-yolu-dumani.ps1 -YalnizIndir -EskiSurum 21 -EskiSha256 ba43bdd22ac3db569b120082da8bd5f83a94e80c2e71d72e14b63c61da9074ec
       - shell: powershell
         run: |
           Get-ChildItem out -Recurse -File | Select-Object -ExpandProperty Name
