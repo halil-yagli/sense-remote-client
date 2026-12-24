@@ -1,0 +1,29 @@
+# Gecici: yalniz bu deneme dalinda, birlestirilmez.
+name: Deneme kurulum dumani
+on:
+  push:
+    branches: [deneme/s22-kurulum-dumani]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  duman:
+    runs-on: windows-2022
+    timeout-minutes: 50
+    env:
+      SENSE_RENDEZVOUS_SERVER: ${{ vars.SENSE_RENDEZVOUS_SERVER }}
+      SENSE_RELAY_SERVER: ${{ vars.SENSE_RELAY_SERVER }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: sense-remote-windows-x86_64
+          path: out
+          run-id: 51431028000
+          github-token: ${{ github.token }}
+      - shell: powershell
+        run: |
+          Get-ChildItem out -Recurse -File | Select-Object -ExpandProperty Name
+          ./tools/smoke/kurulum-yolu-dumani.ps1 -Kurulum ./out/SenseRemote-Kurulum-1.exe -Surum 1 -EskiSurum 21 -EskiSha256 ba43bdd22ac3db569b120082da8bd5f83a94e80c2e71d72e14b63c61da9074ec -OutDir smoke-out/kurulum-yolu
