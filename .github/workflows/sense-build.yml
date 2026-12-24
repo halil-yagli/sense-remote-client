@@ -91,8 +91,8 @@ env:
   # Surum 22: kurulum yolu dumaninin (tools/smoke/kurulum-yolu-dumani.ps1) guncelleme denemesine
   # baslangic olan, yayindaki onceki surum; site /indir/ adresinden alinir, ozet tutmazsa adim
   # duser. Her yayindan sonra ikisi birlikte yeni surume gecirilir.
-  SMOKE_OLD_VERSION: "21"
-  SMOKE_OLD_SHA256: "ba43bdd22ac3db569b120082da8bd5f83a94e80c2e71d72e14b63c61da9074ec"
+  SMOKE_OLD_VERSION: "22"
+  SMOKE_OLD_SHA256: "9a67985118d12994484c16bcd557051d6e0e648626b518bf6cd95a2f5ad1166e"
   ENGINE_WINDOWS_URL: "https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip"
   ENGINE_WINDOWS_SHA256: "ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e"
   # Sense Remote (G4-5): macOS isindeki NASM 2.16.03 zip dosyasinin sabit ozeti.
