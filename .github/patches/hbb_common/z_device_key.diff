@@ -1,0 +1,201 @@
+diff --git a/src/config.rs b/src/config.rs
+index 584fff3..bde65e2 100644
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -816,6 +816,184 @@ mod sense_store_retry_tests {
+     }
+ }
+ 
++/// Sense Remote (S22, IG-6): see [`Config::sense_no_keygen`].
++static SENSE_NO_KEYGEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// Sense Remote (S22, IG-6): the device's secret key lives with the service only. A user's config
++/// file keeps the public half (`key_pair = [[], pk]`), which older versions read as "no key".
++impl Config {
++    /// This process never makes a key pair: without one `get_key_pair` returns what the file has
++    /// (an empty secret half).
++    pub fn sense_no_keygen() {
++        SENSE_NO_KEYGEN.store(true, std::sync::atomic::Ordering::SeqCst);
++    }
++
++    pub fn sense_has_secret(&self) -> bool {
++        !self.key_pair.0.is_empty()
++    }
++
++    pub fn sense_public_key(&self) -> &[u8] {
++        &self.key_pair.1
++    }
++
++    /// The same config without the secret key. The "confirmed" flags go with it: they belong to
++    /// the key's owner, and an older version that makes a key of its own must register it.
++    pub fn sense_without_secret(mut self) -> Config {
++        self.key_pair.0.clear();
++        self.key_confirmed = false;
++        self.keys_confirmed.clear();
++        self
++    }
++
++    /// ID and public key, only when the ID and both halves of the key pair are there.
++    pub fn sense_identity(&self) -> Option<(String, Vec<u8>)> {
++        let id = if self.id.is_empty() {
++            let (id, decrypted, _) = decrypt_str_or_original(&self.enc_id, PASSWORD_ENC_VERSION);
++            if !decrypted {
++                return None;
++            }
++            id
++        } else {
++            self.id.clone()
++        };
++        let (sk, pk) = &self.key_pair;
++        // An Ed25519 secret key ends with its public key.
++        (!id.is_empty()
++            && sk.len() == sign::SECRETKEYBYTES
++            && pk.len() == sign::PUBLICKEYBYTES
++            && sk.ends_with(pk))
++        .then(|| (id, pk.clone()))
++    }
++
++    /// The identity in this process's config file (not the one in memory).
++    pub fn sense_identity_on_disk() -> Option<(String, Vec<u8>)> {
++        Self::load_::<Config>("").sense_identity()
++    }
++
++    /// Takes the secret key out of this process's config, in memory and in the file. `true` when
++    /// the file has none afterwards.
++    pub fn sense_drop_secret() -> bool {
++        {
++            let mut config = CONFIG.write().unwrap();
++            if config.sense_has_secret() || Self::load_::<Config>("").sense_has_secret() {
++                *config = config.clone().sense_without_secret();
++                config.store();
++            }
++        }
++        // After the CONFIG lock is released (lock order, see `Config::set`).
++        *KEY_PAIR.lock().unwrap() = None;
++        !Self::load_::<Config>("").sense_has_secret()
++    }
++}
++
++#[cfg(test)]
++mod sense_key_tests {
++    use super::*;
++
++    fn full() -> Config {
++        let (pk, sk) = sign::gen_keypair();
++        let mut config = Config::default();
++        config.id = "123456789".to_owned();
++        config.password = "p".to_owned();
++        config.salt = "s".to_owned();
++        config.key_pair = (sk.0.to_vec(), pk.0.to_vec());
++        config.key_confirmed = true;
++        config.keys_confirmed.insert("rs".to_owned(), true);
++        config
++    }
++
++    #[test]
++    fn without_the_secret_only_the_key_and_its_flags_change() {
++        let own = full();
++        let copy = own.clone().sense_without_secret();
++        assert!(own.sense_has_secret() && !copy.sense_has_secret());
++        assert_eq!(copy.key_pair.1, own.key_pair.1);
++        assert_eq!((&copy.id, &copy.password, &copy.salt), (&own.id, &own.password, &own.salt));
++        assert!(!copy.key_confirmed && copy.keys_confirmed.is_empty());
++        // Older versions: "no key" (`get_key_pair`, `--import-config`).
++        assert!(copy.is_empty() && !own.is_empty());
++    }
++
++    #[test]
++    fn the_file_of_an_older_version_gives_the_same_identity() {
++        let own = full();
++        let mut file = own.clone();
++        file.enc_id = encrypt_str_or_original(&own.id, PASSWORD_ENC_VERSION, ENCRYPT_MAX_LEN);
++        file.id.clear();
++        let file: Config = toml::from_str(&toml::to_string(&file).unwrap()).unwrap();
++        assert_eq!(file.sense_identity(), Some((own.id.clone(), own.key_pair.1.clone())));
++        // The copy without the secret survives the file too, and is no complete identity.
++        let copy = file.sense_without_secret();
++        let copy: Config = toml::from_str(&toml::to_string(&copy).unwrap()).unwrap();
++        assert_eq!(copy.key_pair, (vec![], own.key_pair.1.clone()));
++        assert_eq!(copy.sense_identity(), None);
++    }
++
++    #[test]
++    fn half_an_identity_is_none() {
++        assert_eq!(Config::default().sense_identity(), None);
++        let mut no_id = full();
++        no_id.id.clear();
++        assert_eq!(no_id.sense_identity(), None);
++        let mut other_pk = full();
++        other_pk.key_pair.1 = full().key_pair.1;
++        assert_eq!(other_pk.sense_identity(), None);
++        let mut short = full();
++        short.key_pair.0.truncate(10);
++        assert_eq!(short.sense_identity(), None);
++    }
++
++    // One test for the process-wide state (config file, caches, the no-keygen switch), in a child
++    // process: the other tests of this crate share them.
++    #[test]
++    fn a_user_process_drops_the_secret_and_makes_no_new_one() {
++        const CHILD: &str = "SENSE_KEY_TEST_CHILD";
++        const DONE: i32 = 42;
++        if std::env::var_os(CHILD).is_none() {
++            let status = std::process::Command::new(std::env::current_exe().unwrap())
++                .args([
++                    "--exact",
++                    "config::sense_key_tests::a_user_process_drops_the_secret_and_makes_no_new_one",
++                ])
++                .env(CHILD, "1")
++                .status()
++                .unwrap();
++            assert_eq!(status.code(), Some(DONE));
++            return;
++        }
++        *APP_NAME.write().unwrap() = format!("SenseKeyTest{}", std::process::id());
++        // The file an older version left: full key pair.
++        let own = full();
++        own.store();
++        assert_eq!(Config::get_id(), own.id);
++        assert_eq!(Config::get_key_pair(), own.key_pair);
++        assert_eq!(
++            Config::sense_identity_on_disk(),
++            Some((own.id.clone(), own.key_pair.1.clone()))
++        );
++
++        Config::sense_no_keygen();
++        assert!(Config::sense_drop_secret());
++        let public_only = (vec![], own.key_pair.1.clone());
++        assert_eq!(Config::get_key_pair(), public_only);
++        assert_eq!(Config::load_::<Config>("").key_pair, public_only);
++        assert_eq!(Config::sense_identity_on_disk(), None);
++        assert_eq!(Config::load().id, own.id);
++
++        // Another process of the same user wrote its old copy back: dropped again.
++        own.store();
++        assert!(Config::sense_drop_secret());
++        assert!(!Config::load_::<Config>("").sense_has_secret());
++        // Nothing left at all: still no new key.
++        Config::store_(&Config::default(), "");
++        assert_eq!(Config::get_key_pair(), (vec![], vec![]));
++        std::thread::sleep(std::time::Duration::from_millis(200));
++        assert!(!Config::load_::<Config>("").sense_has_secret());
++        std::fs::remove_file(Config::file()).ok();
++        std::process::exit(DONE);
++    }
++}
++
+ impl Config {
+     fn load_<T: serde::Serialize + serde::de::DeserializeOwned + Default + std::fmt::Debug>(
+         suffix: &str,
+@@ -1350,6 +1528,11 @@ impl Config {
+             return p.clone();
+         }
+         let mut config = Config::load_::<Config>("");
++        if config.key_pair.0.is_empty() && SENSE_NO_KEYGEN.load(std::sync::atomic::Ordering::SeqCst)
++        {
++            // Sense Remote (S22, IG-6): the service holds the key; not cached, not replaced.
++            return config.key_pair;
++        }
+         if config.key_pair.0.is_empty() {
+             log::info!("Generated new keypair for id: {}", config.id);
+             let (pk, sk) = sign::gen_keypair();

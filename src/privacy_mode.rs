@@ -29,7 +29,7 @@ pub mod macos;
 #[cfg(windows)]
 mod win_virtual_display;
 #[cfg(windows)]
-pub use win_virtual_display::restore_reg_connectivity;
+pub use win_virtual_display::{check_privacy_mode, restore_reg_connectivity};
 
 pub const INVALID_PRIVACY_MODE_CONN_ID: i32 = 0;
 pub const OCCUPIED: &'static str = "Privacy occupied by another one.";
@@ -77,6 +77,20 @@ pub trait PrivacyMode: Sync + Send {
     fn pre_conn_id(&self) -> i32;
 
     fn get_impl_key(&self) -> &str;
+
+    #[cfg(windows)]
+    fn add_prepared_virtual_display(&mut self, _index: u32) -> ResultType<()> {
+        bail!(
+            "Prepared virtual displays are unsupported for {}",
+            self.get_impl_key()
+        );
+    }
+
+    /// Sense Remote (S22): another connection owns the mode from now on; nothing on the screen
+    /// changes. False: this mode can not do that (its state belongs to one connection).
+    fn set_owner(&mut self, _conn_id: i32) -> bool {
+        false
+    }
 
     #[inline]
     fn check_on_conn_id(&self, conn_id: i32) -> ResultType<bool> {
@@ -244,11 +258,66 @@ fn get_supported_impl(impl_key: &str) -> String {
     cur_impl
 }
 
-pub async fn turn_on_privacy(impl_key: &str, conn_id: i32) -> Option<ResultType<bool>> {
+#[cfg(windows)]
+pub fn prepare_virtual_display(
+    impl_key: &str,
+    conn_id: i32,
+) -> ResultType<Option<oneshot::Receiver<ResultType<Option<u32>>>>> {
+    const LOG_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+    if get_supported_impl(impl_key) != PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY
+        || !crate::virtual_display_manager::is_amyuni_idd()
+        || !crate::virtual_display_manager::is_virtual_display_supported()
+        || get_privacy_mode_conn_id()
+            .is_some_and(|owner| owner != INVALID_PRIVACY_MODE_CONN_ID && owner != conn_id)
+    {
+        return Ok(None);
+    }
+    let (tx, rx) = oneshot::channel();
+    std::thread::Builder::new()
+        .name("privacy-prepare".to_owned())
+        .spawn(move || {
+            let result =
+                crate::virtual_display_manager::amyuni_idd::prepare_privacy_monitor(|| {
+                    tx.is_closed()
+                });
+            if let Err(Err(error)) = tx.send(result) {
+                hbb_common::throttled_log!(
+                    LOG_INTERVAL,
+                    debug,
+                    "Privacy mode preparation ended after cancellation: {}",
+                    error
+                );
+            }
+        })?;
+    Ok(Some(rx))
+}
+
+pub async fn turn_on_privacy(
+    impl_key: &str,
+    conn_id: i32,
+    #[cfg(windows)] prepared_display: Option<u32>,
+) -> Option<ResultType<bool>> {
+    #[cfg(windows)]
+    if get_supported_impl(impl_key) == PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY
+        && crate::virtual_display_manager::is_amyuni_idd()
+    {
+        return turn_on_privacy_async(impl_key.to_string(), conn_id, prepared_display).await;
+    }
     if is_async_privacy_mode() {
-        turn_on_privacy_async(impl_key.to_string(), conn_id).await
+        turn_on_privacy_async(
+            impl_key.to_string(),
+            conn_id,
+            #[cfg(windows)]
+            prepared_display,
+        )
+        .await
     } else {
-        turn_on_privacy_sync(impl_key, conn_id)
+        turn_on_privacy_sync(
+            impl_key,
+            conn_id,
+            #[cfg(windows)]
+            prepared_display,
+        )
     }
 }
 
@@ -262,10 +331,19 @@ fn is_async_privacy_mode() -> bool {
 }
 
 #[inline]
-async fn turn_on_privacy_async(impl_key: String, conn_id: i32) -> Option<ResultType<bool>> {
+async fn turn_on_privacy_async(
+    impl_key: String,
+    conn_id: i32,
+    #[cfg(windows)] prepared_display: Option<u32>,
+) -> Option<ResultType<bool>> {
     let (tx, rx) = oneshot::channel();
     std::thread::spawn(move || {
-        let res = turn_on_privacy_sync(&impl_key, conn_id);
+        let res = turn_on_privacy_sync(
+            &impl_key,
+            conn_id,
+            #[cfg(windows)]
+            prepared_display,
+        );
         let _ = tx.send(res);
     });
     // Wait at most 7.5 seconds for the result.
@@ -280,7 +358,11 @@ async fn turn_on_privacy_async(impl_key: String, conn_id: i32) -> Option<ResultT
     }
 }
 
-fn turn_on_privacy_sync(impl_key: &str, conn_id: i32) -> Option<ResultType<bool>> {
+fn turn_on_privacy_sync(
+    impl_key: &str,
+    conn_id: i32,
+    #[cfg(windows)] prepared_display: Option<u32>,
+) -> Option<ResultType<bool>> {
     // Check if privacy mode is already on or occupied by another one
     let mut privacy_mode_lock = PRIVACY_MODE.lock().unwrap();
 
@@ -321,8 +403,16 @@ fn turn_on_privacy_sync(impl_key: &str, conn_id: i32) -> Option<ResultType<bool>
         }
     }
 
+    let privacy_mode = privacy_mode_lock.as_mut()?;
+    #[cfg(windows)]
+    if let Some(index) = prepared_display {
+        if let Err(error) = privacy_mode.add_prepared_virtual_display(index) {
+            return Some(Err(error));
+        }
+    }
+
     // turn on privacy mode
-    Some(privacy_mode_lock.as_mut()?.turn_on_privacy(conn_id))
+    Some(privacy_mode.turn_on_privacy(conn_id))
 }
 
 #[cfg(not(target_os = "ios"))]
@@ -357,6 +447,23 @@ pub fn turn_off_privacy(conn_id: i32, state: Option<PrivacyModeState>) -> Option
             .as_mut()?
             .turn_off_privacy(conn_id, state),
     )
+}
+
+/// Sense Remote (S22): privacy mode goes from connection `from` to `to` without being switched
+/// off in between. False: `from` does not own it (any more), or the mode can not be handed over.
+pub fn hand_over(from: i32, to: i32) -> bool {
+    PRIVACY_MODE
+        .lock()
+        .unwrap()
+        .as_mut()
+        .map_or(false, |mode| hand_over_to(mode.as_mut(), from, to))
+}
+
+fn hand_over_to(mode: &mut dyn PrivacyMode, from: i32, to: i32) -> bool {
+    from != INVALID_PRIVACY_MODE_CONN_ID
+        && to != INVALID_PRIVACY_MODE_CONN_ID
+        && mode.pre_conn_id() == from
+        && mode.set_owner(to)
 }
 
 #[inline]
@@ -512,4 +619,80 @@ pub fn is_in_privacy_mode() -> bool {
         .as_ref()
         .map(|pm| pm.pre_conn_id() != INVALID_PRIVACY_MODE_CONN_ID)
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod sense_tests {
+    use super::*;
+
+    /// Counts how often it is switched on and off.
+    #[derive(Default)]
+    struct Fake {
+        owner: i32,
+        fixed: bool,
+        off: u32,
+    }
+
+    impl PrivacyMode for Fake {
+        fn is_async_privacy_mode(&self) -> bool {
+            false
+        }
+        fn init(&self) -> ResultType<()> {
+            Ok(())
+        }
+        fn clear(&mut self) {}
+        fn turn_on_privacy(&mut self, conn_id: i32) -> ResultType<bool> {
+            if !self.check_on_conn_id(conn_id)? {
+                self.owner = conn_id;
+            }
+            Ok(true)
+        }
+        fn turn_off_privacy(
+            &mut self,
+            conn_id: i32,
+            _state: Option<PrivacyModeState>,
+        ) -> ResultType<()> {
+            self.check_off_conn_id(conn_id)?;
+            self.off += 1;
+            self.owner = INVALID_PRIVACY_MODE_CONN_ID;
+            Ok(())
+        }
+        fn pre_conn_id(&self) -> i32 {
+            self.owner
+        }
+        fn get_impl_key(&self) -> &str {
+            ""
+        }
+        fn set_owner(&mut self, conn_id: i32) -> bool {
+            if !self.fixed {
+                self.owner = conn_id;
+            }
+            !self.fixed
+        }
+    }
+
+    // S22: the mode changes hands without going off, and the lost connection can not end it.
+    #[test]
+    fn hand_over_keeps_the_mode_on() {
+        let mut mode = Fake::default();
+        mode.turn_on_privacy(7).unwrap();
+        assert!(!hand_over_to(&mut mode, 6, 9), "not the owner");
+        assert!(!hand_over_to(&mut mode, 7, INVALID_PRIVACY_MODE_CONN_ID));
+        assert_eq!(mode.owner, 7);
+        assert!(hand_over_to(&mut mode, 7, 9));
+        assert_eq!((mode.owner, mode.off), (9, 0));
+        assert!(mode.turn_off_privacy(7, None).is_err());
+        assert!(mode.turn_on_privacy(9).unwrap());
+        assert_eq!((mode.owner, mode.off), (9, 0));
+        mode.turn_off_privacy(9, None).unwrap();
+        // Off is not a mode anybody can hand over.
+        assert!(!hand_over_to(&mut mode, INVALID_PRIVACY_MODE_CONN_ID, 9));
+        let mut fixed = Fake {
+            owner: 7,
+            fixed: true,
+            off: 0,
+        };
+        assert!(!hand_over_to(&mut fixed, 7, 9));
+        assert_eq!(fixed.owner, 7);
+    }
 }

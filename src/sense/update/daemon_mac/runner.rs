@@ -165,7 +165,9 @@ fn measure_idle() {
     let idle = needs_idle(phase) && crate::updater::has_no_active_conns_ipc();
     if let Some(daemon) = lock().as_mut() {
         if idle {
-            daemon.idle_since.get_or_insert(now_s());
+            let now = now_s();
+            daemon.idle_since.get_or_insert(now);
+            engine::idle_time(&mut daemon.idle_since, now); // the clock may have been set back
         } else {
             daemon.idle_since = None;
         }

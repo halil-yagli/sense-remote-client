@@ -119,7 +119,8 @@ abstract final class SenseConnectStrings {
         return ('Kimliğin doğrulanamadı',
             'Bağlantı isteğinde panel yetkin yoktu. Uygulamayı güncelleyip Sense hesabınla yeniden gir.');
       case 'actor_invalid':
-        return ('Kimliğin doğrulanamadı', 'Panel yetkin geçersiz ya da süresi dolmuş. Sense hesabınla yeniden gir.');
+        return ('Yetkin değişti',
+            'Paneldeki yetkin değişti ya da süresi doldu. Yeniden dene; sürerse Sense hesabınla yeniden gir.');
       case 'actor_no_connect':
         return ('Bağlanma yetkin yok', 'Panelde bu bilgisayara bağlanma yetkin açık değil. Yöneticinden iste.');
     }
@@ -147,7 +148,7 @@ abstract final class SenseConnectStrings {
     if (t == 'no displays') return 'Uzak bilgisayarda açık ekran bulunamadı.';
     if (t == 'no cameras') return 'Uzak bilgisayarda kamera bulunamadı.';
     if (t.contains('turns on privacy mode')) {
-      return 'Uzak bilgisayarda başka biri hayalet modu açtı. Biraz sonra yeniden dene.';
+      return 'Uzak bilgisayar başka bir bağlantıda hayalet modda. Biraz sonra yeniden dene.';
     }
     if (t.contains('no active console user')) {
       return 'Uzak bilgisayarda oturum açık değil. Önce ekranına bağlanıp oturum aç.';

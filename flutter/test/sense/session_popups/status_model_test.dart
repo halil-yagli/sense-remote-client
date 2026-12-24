@@ -257,6 +257,12 @@ void main() {
       expect(meter(cat(v, 'storage').rows, 'C:').text, '190 / 476 GB');
     });
 
+    test('S22: no health values at all: "Ölçüm gelmedi", not "Her şey normal"', () {
+      final v = senseBuildStatusView(parseFull(v1Json()..['health'] = null));
+      expect((v.level, v.title), (SenseLevel.unknown, 'Ölçüm gelmedi'));
+      expect(senseBuildStatusView(parseFull(v1Json())).title, 'Her şey normal');
+    });
+
     test('without inventory, every inventory line is "okunamadı"', () {
       final v = senseBuildStatusView(parseFull(v1Json()));
       for (final id in ['components', 'software']) {

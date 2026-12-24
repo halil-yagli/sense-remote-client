@@ -31,7 +31,9 @@ import 'layer_spec.dart';
 import '../../tunnel/tunnel_connect.dart' show SenseTunnelConnectHost;
 import 'data/owner_registry.dart';
 import 'data/session_bridge.dart' show SenseFfiConnectHost;
+import 'layer_strings.dart';
 import 'layer_views.dart' show SenseLayerCard, SenseLayerVeil;
+import 'session_end.dart';
 
 /// What the window connects for.
 enum SenseConnectKind { screen, file, terminal, tunnel, camera }
@@ -282,6 +284,10 @@ abstract class SenseConnectHost {
   /// Connect again in this window.
   void retry();
 
+  /// S22: the Host says this person's proof is outdated: fetch a new one from the panel. True =
+  /// the person may still connect (trying again makes sense).
+  Future<bool> renewAccess();
+
   /// S21 (IA-5): connect again through the relay server.
   void retryViaRelay();
 
@@ -318,12 +324,30 @@ class SenseConnectController extends ChangeNotifier {
   /// Sürüm 14: the refusal code and side of the "refused" card.
   ({String code, bool local})? refused;
 
+  // S22: the one automatic try with a renewed proof was used; a session that came up or
+  // "Yeniden dene" gives it back.
+  bool _renewed = false;
+
+  // S22: a later message or "Yeniden dene" makes an answer still on its way count for nothing.
+  int _renewSerial = 0;
+
+  /// Longest wait for the panel before the "refused" card shows (the core's request ends at 12 s).
+  static const Duration renewWait = Duration(seconds: 15);
+
   /// Sürüm 15 (#200, #201): the "no permission" card came from the remote computer's own
   /// permission ("No permission of …"), not from "Incoming only".
   bool policyOff = false;
 
+  /// S22: that permission was switched off while the session was open: "Yeniden dene" is offered
+  /// (it may be switched on again), never tried alone.
+  bool policyClosed = false;
+
   /// S21 (IA-1): the message of the "error" and "security" cards, as the core sent it.
   String message = '';
+
+  /// S22: the "error" / "security" card came while the picture was up (camera window, which has no
+  /// session layers): "Bağlantı kesildi", not "Bağlanılamadı".
+  bool dropped = false;
 
   /// S21 (IA-5): `relay-hint2` (nothing was received at all): the relay is the first choice.
   bool relayFirst = false;
@@ -435,6 +459,7 @@ class SenseConnectController extends ChangeNotifier {
     if (_waiting(c) && host.connected && !_staleConnected) {
       _set(null, why: 'connected');
       _loginSent = false;
+      _renewed = false;
       _backoff = 1;
       return;
     }
@@ -463,11 +488,19 @@ class SenseConnectController extends ChangeNotifier {
     var card = senseConnectCardOf(type, title, text);
     // A tunnel is connected by the program that uses it; there is nothing to retry here.
     if (card == SenseConnectCard.relay && kind == SenseConnectKind.tunnel) card = SenseConnectCard.timeout;
+    // S22: the camera window has no lost / ended card of its own: a connection that drops there is
+    // said on the card, not in RustDesk's box over the frozen picture.
+    dropped = kind == SenseConnectKind.camera &&
+        host.connected &&
+        senseConnectIsError(type, title) &&
+        !text.contains('sense_ended_here');
+    // These two speak of a connection that was never made.
+    if (dropped && (card == SenseConnectCard.denied || card == SenseConnectCard.failed)) card = null;
     if (card == null) {
       // S21 (IA-1): while a card covers the window, RustDesk's box would open under it.
       final layer = _layer;
       final layerWaits = layer != null && layer.waitingImage;
-      final covered = layerWaits || (_card != null && !host.connected);
+      final covered = dropped || layerWaits || (_card != null && !host.connected);
       if (!covered || text.contains('sense_ended_here')) return false;
       if (!senseConnectIsError(type, title)) {
         if (_isControl(type, title, text)) return false;
@@ -486,14 +519,25 @@ class SenseConnectController extends ChangeNotifier {
         card == SenseConnectCard.otp ||
         card == SenseConnectCard.otpWrong ||
         card == SenseConnectCard.waitingAccept;
-    if (host.connected && !loginCard) return false;
-    // S21: the lost / ended card gives its place to the question: one card at a time.
-    if (loginCard) _layer?.yieldToConnectCard();
+    // S22: the Host also refuses in the middle of an open session (the panel changed what the
+    // person may do): the same card, not RustDesk's box with the raw text.
+    final isRefused = card == SenseConnectCard.refused;
+    // S22: so does a permission of the computer switched off meanwhile (files, terminal, camera;
+    // Hosts since Sürüm 21 close with the login's text).
+    final isPolicyClose = card == SenseConnectCard.noPermission &&
+        title == 'Connection Error' &&
+        text.startsWith('No permission of ');
+    if (host.connected && !loginCard && !dropped && !isRefused && !isPolicyClose) return false;
+    // S21: the lost / ended card gives its place to the question: one card at a time. S22: after
+    // a refusal the session layers must not connect again by themselves either.
+    if (loginCard || isRefused) _layer?.yieldToConnectCard(refused: isRefused);
     _loginSent = false;
     relayFirst = type == 'relay-hint2';
     busySince = card == SenseConnectCard.busy ? senseBusySinceOf(text) : null;
-    refused = card == SenseConnectCard.refused ? senseRefusedReasonOf(text) : null;
+    refused = isRefused ? senseRefusedReasonOf(text) : null;
+    _renewSerial++;
     policyOff = card == SenseConnectCard.noPermission && senseNoPermissionIsPolicy(text);
+    policyClosed = isPolicyClose;
     if (card == SenseConnectCard.busy || card == SenseConnectCard.offline) _loadPanel();
     // Sürüm 14 (KG, D13-5): RustDesk connects a tunnel again only when a program uses it, so an
     // automatic "yeniden deneniyor" would take the error card down after ~1 s for nothing
@@ -511,7 +555,36 @@ class SenseConnectController extends ChangeNotifier {
       _retryIn = null;
       _backoff = 1;
     }
+    if (isRefused && _renewAccess(closedSession: title == 'Connection Error')) return true;
     _set(card);
+    return true;
+  }
+
+  /// S22: the Host refused an outdated proof (`actor_invalid`): the panel changed the person's
+  /// access and this computer may not have the new proof yet. A refused login fetches it and
+  /// tries once more under "Bağlanılıyor" (true = no card yet). A session the Host closed only
+  /// fetches it: connecting again is the user's decision.
+  bool _renewAccess({required bool closedSession}) {
+    final r = refused;
+    if (r == null || r.local || r.code != 'actor_invalid') return false;
+    // A tunnel connects again only when a program uses it.
+    if (closedSession || kind == SenseConnectKind.tunnel) {
+      _renewed = false;
+      host.renewAccess().catchError((_) => false);
+      return false;
+    }
+    if (_renewed) return false;
+    _renewed = true;
+    final serial = _renewSerial;
+    _set(SenseConnectCard.connecting);
+    host.renewAccess().timeout(renewWait, onTimeout: () => false).catchError((_) => false).then((may) {
+      if (_disposed || serial != _renewSerial) return;
+      if (may) {
+        host.retry();
+      } else {
+        _set(SenseConnectCard.refused);
+      }
+    });
     return true;
   }
 
@@ -589,6 +662,8 @@ class SenseConnectController extends ChangeNotifier {
   void retryNow({bool auto = false, bool relay = false}) {
     if (!auto && retrying) return;
     if (!auto) _backoff = 1;
+    if (!auto) _renewed = false;
+    _renewSerial++;
     _retryIn = null;
     if (!auto) _retryHold = SenseLinkTiming.retryLockTicks;
     // A press shows the card again; RustDesk's own retry leaves a closed card in the logo.
@@ -986,6 +1061,13 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
     }
   }
 
+  /// S22: why a running camera connection went away; the same words as the ended card.
+  static String? _droppedBody(String text) => switch (senseClassifyMessage('error', '', text)) {
+        SenseMessageKind.hostEnded => SenseLayerStrings.reasonHost,
+        SenseMessageKind.peerGone => SenseLayerStrings.reasonGone,
+        _ => null,
+      };
+
   void _submitPassword() {
     _c.submitPassword(_field.text);
     _field.clear();
@@ -1121,7 +1203,7 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
         children
           ..add(title(SenseConnectStrings.noPermissionTitle, SenseColors.dangerText))
           ..add(sub(senseNoPermissionBody(_c.kind, name, policy: _c.policyOff)));
-        buttons = [close];
+        buttons = [close, if (_c.policyClosed) retry];
       case SenseConnectCard.timeout:
         children
           ..add(title(SenseConnectStrings.timeoutTitle, SenseColors.dangerText))
@@ -1139,13 +1221,14 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
         buttons = [close, retry];
       case SenseConnectCard.refused:
         // Sürüm 14: retrying does not help until the panel or the sign-in changed; only Kapat.
+        // S22: an outdated proof is renewed, so there it does.
         final r = _c.refused ?? (code: '', local: false);
         final (head, body) = SenseConnectStrings.refused(r.code, local: r.local, name: name);
         children
           ..add(title(head, SenseColors.dangerText))
           ..add(sub(body));
         if (r.code.isNotEmpty) children.add(hint(SenseConnectStrings.refusedCode(r.code)));
-        buttons = [close];
+        buttons = [close, if (!r.local && r.code == 'actor_invalid') retry];
       case SenseConnectCard.relay:
         final relayFirst = _c.relayFirst;
         VoidCallback? go(bool relay) => _c.retrying ? null : () => _c.retryNow(relay: relay);
@@ -1159,8 +1242,10 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
         ];
       case SenseConnectCard.error:
         children
-          ..add(title(SenseConnectStrings.failedTitle, SenseColors.dangerText))
-          ..add(sub(SenseConnectStrings.errorBody(_c.message) ?? _stockText(_c.message)));
+          ..add(title(_c.dropped ? SenseLayerStrings.lostTitle : SenseConnectStrings.failedTitle, SenseColors.dangerText))
+          ..add(sub((_c.dropped ? _droppedBody(_c.message) : null) ??
+              SenseConnectStrings.errorBody(_c.message) ??
+              _stockText(_c.message)));
         buttons = [close, retry];
       case SenseConnectCard.security:
         children

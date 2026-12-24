@@ -351,6 +351,38 @@ void main() {
       expect(c.backHomeIn, 5);
     });
 
+    test('S22: an answer after the 20 s still brings the session back', () {
+      c.onMessage('error', 'Connection Error', 'Closed manually by the peer');
+      c.reconnectEnded();
+      seconds(22);
+      expect((c.reconnectFailed, c.ended != null), (true, true));
+      clock.advance(const Duration(seconds: 1));
+      host.healthy();
+      c.tick();
+      expect(c.ended, isNull);
+      seconds(10, host.healthy);
+      expect(host.calls, isNot(contains('home')));
+    });
+
+    test('S22: the answers of a round that failed do not', () {
+      c.onMessage('error', 'Connection Error', 'Closed manually by the peer');
+      c.reconnectEnded();
+      clock.advance(const Duration(milliseconds: 500));
+      host.healthy();
+      c.onMessage('error', 'Connection Error', 'Failed to connect via relay server');
+      seconds(1);
+      expect(c.ended, isNotNull);
+      seconds(4);
+      expect(host.calls, contains('home'));
+    });
+
+    test('S22: "Yeniden bağlan" while that computer is in ghost mode: "Meşgul"', () {
+      c.onMessage('error', 'Connection Error', 'Closed manually by the peer');
+      c.reconnectEnded();
+      expect(c.onMessage('error', 'Login Error', 'Someone turns on privacy mode, exit'), isTrue);
+      expect(c.reconnectState, SenseReconnectState.busy);
+    });
+
     test('"Yeniden bağlan" and a connection error: not stuck on "Bağlanıyor…"', () {
       c.onMessage('error', 'Connection Error', 'Closed manually by the peer');
       c.reconnectEnded();

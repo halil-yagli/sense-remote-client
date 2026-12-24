@@ -106,8 +106,16 @@ pub fn start() {
         return;
     }
     std::thread::spawn(|| {
-        if let Err(err) = apply::self_check() {
-            log::error!("Sense Remote: update self-check failed: {}", err.as_str());
+        match apply::self_check() {
+            // Sense Remote (S22, IG-6): from here on the profiles' older key copies may go
+            // (not while an installation still waits for its verdict or its rollback).
+            Ok(()) => {
+                #[cfg(windows)]
+                crate::sense::device_key::publish_after_self_check();
+            }
+            Err(err) => {
+                log::error!("Sense Remote: update self-check failed: {}", err.as_str());
+            }
         }
         let state = State::restore(&store::read(), now_s());
         let (jobs, receiver) = tokio::sync::mpsc::unbounded_channel();
@@ -132,7 +140,12 @@ async fn run(mut jobs: tokio::sync::mpsc::UnboundedReceiver<Job>) {
     let mut timer = tokio::time::interval(Duration::from_secs(TICK_S));
     loop {
         tokio::select! {
-            _ = timer.tick() => step(Event::Tick),
+            _ = timer.tick() => {
+                // Sense Remote (S22): an ID change that had to wait for the update's verdict.
+                #[cfg(windows)]
+                crate::sense::device_key::publish_when_settled();
+                step(Event::Tick)
+            }
             job = jobs.recv() => match job {
                 Some(job) => perform(job),
                 None => return,
@@ -159,7 +172,7 @@ impl Runner {
             now_s: now,
             local_hour: local_hour(),
             installed: super::current_version(),
-            idle_s: self.idle_since.map_or(0, |t| (now - t).max(0) as u64),
+            idle_s: engine::idle_time(&mut self.idle_since, now),
             connected: !idle,
             free_bytes,
             jitter_s: hbb_common::rand::random::<u64>() % (MAX_JITTER_S + 1),

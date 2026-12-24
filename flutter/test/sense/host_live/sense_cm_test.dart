@@ -41,6 +41,20 @@ Client client(int id, String name,
 }
 
 void main() {
+  test('the card shows a permission the panel switched off', () {
+    final row = client(1, 'Ayşe')
+      ..file = true
+      ..restart = true
+      ..recording = true
+      ..blockInput = true
+      ..privacyMode = true;
+    expect(senseCmPermissions(row), hasLength(8));
+    row.senseTakePermissions(
+        client(1, 'Ayşe', keyboard: false, audio: false)..privacyMode = true);
+    expect(senseCmPermissions(row),
+        [senseCmText('perm_clipboard'), senseCmText('perm_privacy')]);
+  });
+
   group('geometry', () {
     const icon = Size(52, 52);
 

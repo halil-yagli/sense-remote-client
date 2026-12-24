@@ -288,16 +288,13 @@ pub fn ask_before_uninstall() -> Asked {
     }
 }
 
-/// macOS: the question, then the notice at once (the key is the user's own there).
-/// `false` = the person cancelled: the caller must not uninstall.
-pub fn before_uninstall() -> bool {
-    match ask_before_uninstall() {
-        Asked::Cancel => false,
-        Asked::NothingToReport => true,
-        Asked::Notify { remove_from_panel } => {
-            let _ = notify_uninstalled(remove_from_panel);
-            true
-        }
+/// Pure (Sürüm 22, macOS): what the panel is told after the uninstall script; nothing unless the
+/// program was `removed`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn notice_after(asked: Asked, removed: bool) -> Option<bool> {
+    match asked {
+        Asked::Notify { remove_from_panel } if removed => Some(remove_from_panel),
+        _ => None,
     }
 }
 
@@ -402,6 +399,18 @@ mod tests {
         for answer in [Some(true), Some(false)] {
             assert_eq!(parse_notice_arg(notice_arg(answer)), answer);
         }
+    }
+
+    #[test]
+    fn the_panel_hears_of_an_uninstall_only_after_it_happened() {
+        for remove_from_panel in [true, false] {
+            let asked = Asked::Notify { remove_from_panel };
+            // The administrator prompt was cancelled, or a step failed: the program is still here.
+            assert_eq!(notice_after(asked, false), None);
+            assert_eq!(notice_after(asked, true), Some(remove_from_panel));
+        }
+        assert_eq!(notice_after(Asked::NothingToReport, true), None);
+        assert_eq!(notice_after(Asked::Cancel, true), None);
     }
 
     #[test]

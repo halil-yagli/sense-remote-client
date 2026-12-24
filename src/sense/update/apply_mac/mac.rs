@@ -206,15 +206,20 @@ pub fn roll_back() -> Result<(), UpdateError> {
 fn restart_services() {
     let name = app_name();
     let daemon = format!("system/com.carriez.{name}_service");
-    if !crate::platform::macos::sense_launchctl_ok(&["kickstart", "-k", daemon.as_str()]) {
+    let ok = crate::platform::macos::sense_launchctl_ok;
+    let daemon_plist = format!("/Library/LaunchDaemons/com.carriez.{name}_service.plist");
+    let agent_plist = format!("/Library/LaunchAgents/com.carriez.{name}_server.plist");
+    if !super::start_job("system", &daemon, &daemon_plist, ok) {
         log::error!("Sense Remote: daemon not restarted after rollback");
     }
     for uid in crate::platform::macos::get_logged_in_uids() {
         if uid == 0 {
+            // Login window: no `gui/0`; as the update script does (a loaded job stays).
+            let _ = ok(&["load", "-w", "-S", "LoginWindow", agent_plist.as_str()]);
             continue;
         }
         let agent = format!("gui/{uid}/com.carriez.{name}_server");
-        if !crate::platform::macos::sense_launchctl_ok(&["kickstart", "-k", agent.as_str()]) {
+        if !super::start_job(&format!("gui/{uid}"), &agent, &agent_plist, ok) {
             log::warn!("Sense Remote: agent of uid {uid} not restarted after rollback");
         }
     }
@@ -258,12 +263,16 @@ pub fn self_check() -> Result<(), UpdateError> {
         return Ok(());
     };
     let healthy = next.state == StoredState::Installed;
+    let undone = next.state == StoredState::RolledBack;
     store::write(&next).map_err(|err| {
         log::error!("Sense Remote: self-check result not written: {err}");
         UpdateError::InstallFailed
     })?;
     if healthy {
         log::info!("Sense Remote: version {} is healthy", current_version());
+        Ok(())
+    } else if undone {
+        log::warn!("Sense Remote: the update script put this version back");
         Ok(())
     } else {
         log::error!("Sense Remote: self-check failed, the guard rolls back");

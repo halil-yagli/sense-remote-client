@@ -66,7 +66,7 @@ env:
   FLUTTER_MACOS_ARM_VERSION: "3.44.9"
   VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
-  VERSION: "1.5.3"
+  VERSION: "1.5.5"
   # Sense Remote surum numarasi (duz sayi); kurulum dosyalari SenseRemote-Kurulum-<n>.exe
   # ve SenseRemote-<n>.dmg.
   SENSE_VERSION: "1"
@@ -88,6 +88,11 @@ env:
   # Sense Remote (G3-2): RustDesk'in Flutter motoru (rustdesk/engine, surum eki "main",
   # varlik kimligi 210168939, 2024-12-01). Ozet sabit: dosya degisirse derleme duser.
   # Motor guncellemesi ayri PR'da: yeni ozet + kimlik buraya, gerekce PR'a.
+  # Surum 22: kurulum yolu dumaninin (tools/smoke/kurulum-yolu-dumani.ps1) guncelleme denemesine
+  # baslangic olan, yayindaki onceki surum; site /indir/ adresinden alinir, ozet tutmazsa adim
+  # duser. Her yayindan sonra ikisi birlikte yeni surume gecirilir.
+  SMOKE_OLD_VERSION: "21"
+  SMOKE_OLD_SHA256: "ba43bdd22ac3db569b120082da8bd5f83a94e80c2e71d72e14b63c61da9074ec"
   ENGINE_WINDOWS_URL: "https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip"
   ENGINE_WINDOWS_SHA256: "ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e"
   # Sense Remote (G4-5): macOS isindeki NASM 2.16.03 zip dosyasinin sabit ozeti.
@@ -99,6 +104,11 @@ jobs:
     name: verify release tag
     if: ${{ startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
       version: ${{ steps.check.outputs.version }}
     steps:
@@ -201,6 +211,20 @@ jobs:
               ;;
           esac
 
+      # Surum 22 (07-05): istemciye gomulecek ID ve aktarma adresi (degisken ya da koddaki
+      # varsayilan) cozulmuyor ya da TCP 21116/21117 yanit vermiyorsa derleme baslamaz.
+      - name: Check that the built-in servers answer
+        shell: bash
+        run: node .github/scripts/sense-release-gate.mjs server
+
+      # Surum 22 (07-09): onceki etiketten beri master'a giren her PR'in denetimi, birlesen son
+      # commit'inde yesil olmali. Mac makinesi bulunamadiysa uyariyla gecer (Mac'i bu kosu sinar).
+      - name: Check that the merged pull requests are green
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/sense-release-gate.mjs pr-check "$GITHUB_SHA"
+
   # Her kosuda (hizli, Linux): imza ve anahtar betikleri shellcheck + birim testi (gecici deneme
   # anahtari, sahte gh; sir kullanmaz) ve deneme surumu girdisinin denetimi. Dusmesi derlemeyi
   # baslatmadan durdurur.
@@ -249,6 +273,14 @@ jobs:
         if: ${{ vars.SENSE_RELEASE_KEYS != '' || vars.SENSE_TRIAL_RELEASE_KEYS != '' }}
         shell: bash
         run: bash .github/scripts/sense-sign-build.sh check-keys
+
+      # Etiket disinda yalniz bilgi (derlemeyi durdurmaz): master kosusu, etiketten once adresin
+      # GitHub kosucusundan erisilebildigini gosterir. Etikette ayni denetim verify-tag'dedir.
+      - name: Check that the built-in servers answer (information)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        continue-on-error: true
+        shell: bash
+        run: node .github/scripts/sense-release-gate.mjs server
 
       - name: Shellcheck the signing scripts
         shell: bash
@@ -305,6 +337,19 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           submodules: recursive
+
+      # Surum 22: kurulum yolu dumaninin eski kurulum dosyasi derlemeden ONCE alinir; site bir
+      # kosucuya yanit vermezse is en sonda degil basta duser. Onbellek o indirmeyi de gerektirmez;
+      # ozeti betik iki kez denetler (burada ve denemede).
+      - name: Cache the previous setup file
+        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3
+        with:
+          path: ${{ runner.temp }}/eski
+          key: smoke-old-${{ env.SMOKE_OLD_VERSION }}-${{ env.SMOKE_OLD_SHA256 }}
+
+      - name: Get the previous setup file
+        shell: powershell
+        run: ./tools/smoke/kurulum-yolu-dumani.ps1 -YalnizIndir -EskiSurum $env:SMOKE_OLD_VERSION -EskiSha256 $env:SMOKE_OLD_SHA256
 
       - name: Apply hbb_common patches
         shell: bash
@@ -487,6 +532,24 @@ jobs:
         shell: powershell
         run: ./tools/smoke/acilis-dumani.ps1 -Exe ./rustdesk/SenseRemote.exe -OutDir smoke-out -Rol both
 
+      # Kurulum yolu denemesinden once: deneme kalirsa dosya yine incelenebilir. Yayin isleri bu
+      # isin tamaminin basarisina bagli (needs), kalan bir deneme yayini durdurur.
+      - name: Upload Windows build
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sense-remote-windows-x86_64
+          path: ./out/
+          if-no-files-found: error
+          retention-days: 14
+
+      # Surum 22: gercek kurulum dosyasiyla temiz kurulum, eksik paket, onceki surumden guncelleme
+      # (bekcinin geri almasi dahil) ve geri donus. SON duman adimi olmali: giden agi sunuculara ve
+      # programa kapatir (bilgisayar panele ve ID sunucusuna kayit olmaz) ve engeli kaldirmaz.
+      - name: Install path smoke test (clean, update from the previous version, rollback)
+        timeout-minutes: 45
+        shell: powershell
+        run: ./tools/smoke/kurulum-yolu-dumani.ps1 -Kurulum "./out/SenseRemote-Kurulum-$env:SENSE_VERSION.exe" -Surum $env:SENSE_VERSION -EskiSurum $env:SMOKE_OLD_VERSION -EskiSha256 $env:SMOKE_OLD_SHA256 -OutDir smoke-out/kurulum-yolu
+
       - name: Upload startup smoke test output
         if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -495,14 +558,6 @@ jobs:
           path: smoke-out/
           if-no-files-found: warn
           retention-days: 7
-
-      - name: Upload Windows build
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: sense-remote-windows-x86_64
-          path: ./out/
-          if-no-files-found: error
-          retention-days: 14
 
   macos:
     name: macos-${{ matrix.job.arch }}
@@ -1166,3 +1221,25 @@ jobs:
             --repo "$REPO" --draft --verify-tag \
             --title "Sense Remote ${VERSION}" \
             --notes "Taslak. Imzasiz Windows kurulum dosyasi ve ${MAC_NOTE}; dogrulama icin SHA256SUMS.txt ve yapi beyanlari (*.yapi.json, yapi anahtariyla imzali). Surum notlari yayindan once eklenir."
+
+  # Surum 22 (07-11): GitHub'da herkese acik eski bir surum kalmis mi. Taslaktan SONRA kosar:
+  # kirmizi olmasi yeni taslagi etkilemez, yalniz eski surumun taslaga cekilmesini ister. Jeton salt
+  # okur; taslaklari gormez, yalniz yayindakileri gorur.
+  public-releases:
+    name: public releases
+    needs: [release-draft]
+    if: ${{ !cancelled() && needs.release-draft.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout history
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that no older release is public
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/sense-release-gate.mjs public-releases "$GITHUB_REF_NAME"

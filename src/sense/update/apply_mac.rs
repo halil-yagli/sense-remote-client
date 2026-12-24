@@ -88,6 +88,11 @@ pub fn prepare_download_dir() -> Option<PathBuf> {
     }
 }
 
+/// Sense Remote (Sürüm 22): `guard_watch`'s file.
+pub fn guard_watch_file() -> Option<PathBuf> {
+    cfg!(target_os = "macos").then(|| Path::new(UPDATE_DIR).join(super::guard_watch::FILE))
+}
+
 /// Pure rule for the updater's folders: a real directory (no symlink), root's, and nobody but
 /// root may write (`dl` also nobody may read: `max_mode` 0700).
 pub fn folder_ok(is_symlink: bool, is_dir: bool, uid: u32, mode: u32, max_mode: u32) -> bool {
@@ -196,6 +201,34 @@ pub struct SelfFacts {
     pub state_json_ok: bool,
 }
 
+/// How long after "healthy" the update script may still undo the update.
+const SCRIPT_UNDO_S: i64 = 3600;
+
+/// Pure (Sürüm 22): the new daemon declared itself healthy, then the update script did not get
+/// the session's agent running and put the old version back: `installed` is not true.
+fn undone_by_script(stored: &Persisted, current: u32, now_s: i64) -> bool {
+    stored.state == StoredState::Installed
+        && current != 0
+        && stored.target != Some(current)
+        && stored.from == Some(current)
+        && stored
+            .healthy_at
+            .is_some_and(|t| (now_s - t).abs() <= SCRIPT_UNDO_S)
+}
+
+/// Starts a launchd job again after a rollback; `launchctl` = runs it with these arguments.
+/// Sense Remote (Sürüm 22): the update script unloads the jobs before it swaps the bundle; cut
+/// there, `kickstart` finds no job, so it is loaded from its plist (`RunAtLoad` starts it).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn start_job(domain: &str, target: &str, plist: &str, launchctl: impl Fn(&[&str]) -> bool) -> bool {
+    if launchctl(&["kickstart", "-k", target]) {
+        return true;
+    }
+    // `unload -w` also disables the job.
+    let _ = launchctl(&["enable", target]);
+    launchctl(&["bootstrap", domain, plist]) || launchctl(&["kickstart", "-k", target])
+}
+
 /// Pure (§5.3): `None` = nothing to check (no installation of this version waiting); otherwise
 /// the record to store.
 pub fn self_check_verdict(
@@ -204,6 +237,13 @@ pub fn self_check_verdict(
     facts: &SelfFacts,
     now_s: i64,
 ) -> Option<Persisted> {
+    if undone_by_script(stored, current, now_s) {
+        let mut next = stored.clone();
+        next.state = StoredState::RolledBack;
+        next.healthy_at = None;
+        next.last_error = Some(UpdateError::HealthTimeout);
+        return Some(next);
+    }
     if stored.state != StoredState::Installing || current == 0 || stored.target != Some(current) {
         return None;
     }

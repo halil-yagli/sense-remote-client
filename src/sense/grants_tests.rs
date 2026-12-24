@@ -165,6 +165,7 @@ fn rev_never_goes_back_but_may_stay() {
 fn answer_is_closed_unless_ok() {
     let grants = Grants {
         perms: vec!["connect".to_owned(), "control".to_owned()],
+        uid: "usr_01".to_owned(),
         email: "calisan@example.test".to_owned(),
         rev: 7,
         iat: 1,
@@ -398,4 +399,28 @@ fn a_connection_closed_without_an_answer_is_tried_again_once_on_a_new_connection
     let second = request(url, "{}".to_owned()).expect("answered by the retry");
     assert_eq!(status_of(&second), Some(304));
     assert_eq!(accepted.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
+
+// Sürüm 22: a Host refused the stored proof as outdated: the next fetch asks for a new envelope.
+#[test]
+fn a_refused_proof_is_not_asked_about_again() {
+    let grants = Grants {
+        perms: vec!["connect".to_owned()],
+        uid: "usr_a".to_owned(),
+        email: "calisan@example.test".to_owned(),
+        rev: 7,
+        iat: 1_000,
+        exp: 2_000,
+    };
+    assert_eq!(if_none_match(Some(&grants), false), Some(etag(7, 2_000)));
+    assert_eq!(if_none_match(Some(&grants), true), None);
+    assert_eq!(if_none_match(None, false), None);
+
+    // Only the "outdated" answer counts.
+    REFUSED_BY_HOST.store(false, Ordering::SeqCst);
+    note_refusal(r#"sense_refused {"neden":"actor_no_connect"}"#);
+    note_refusal("Wrong Password");
+    assert!(!REFUSED_BY_HOST.load(Ordering::SeqCst));
+    note_refusal(r#"sense_refused {"neden":"actor_invalid"}"#);
+    assert!(REFUSED_BY_HOST.swap(false, Ordering::SeqCst));
 }

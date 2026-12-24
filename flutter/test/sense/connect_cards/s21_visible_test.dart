@@ -4,6 +4,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/connect_cards.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/layer_controller.dart';
+import 'package:flutter_hbb/sense/screens/session/layers/layer_strings.dart';
 import 'package:flutter_hbb/sense/strings/connect.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -228,6 +229,63 @@ void main() {
       seconds(60);
       expect(layers.ended, isNull);
       expect(layers.link.layerUp, isFalse);
+    });
+
+    test('S22: a password asked after the reconnect\'s time ran out: one card, the window stays', () {
+      seconds(1, host.healthy);
+      layers.onMessage('error', 'Connection Error', 'Closed manually by the peer');
+      layers.reconnectEnded();
+      seconds(22);
+      expect((layers.reconnectFailed, layers.ended != null), (true, true));
+      expect(c.onMessage('input-2fa', '', '', false), isTrue);
+      expect(layers.ended, isNull);
+      host.calls.clear();
+      seconds(60);
+      expect(host.calls, isEmpty);
+    });
+  });
+
+  group('S22: a camera connection that drops (that window has no session layers)', () {
+    SenseConnectController running(SenseConnectKind kind) =>
+        SenseConnectController(host: FakeConnectHost()..connected = true, kind: kind, autoStart: false);
+
+    for (final (text, body) in [
+      ('Reset by the peer', SenseLayerStrings.reasonGone),
+      ('Closed manually by the peer', SenseLayerStrings.reasonHost),
+      ('something else', 'something else'),
+    ]) {
+      testWidgets('$text: on the card, not in RustDesk\'s box', (tester) async {
+        final c = running(SenseConnectKind.camera);
+        addTearDown(c.dispose);
+        expect(c.onMessage('error', 'Connection Error', text, false), isTrue);
+        expect(c.card, SenseConnectCard.error);
+        await pumpCard(tester, SenseConnectCardView(controller: c));
+        expect(find.text(SenseLayerStrings.lostTitle), findsOneWidget);
+        expect(find.text(body), findsOneWidget);
+      });
+    }
+
+    test('the core\'s retry goes on; the next failure is an ordinary one', () {
+      final c = running(SenseConnectKind.camera);
+      addTearDown(c.dispose);
+      final host = c.host as FakeConnectHost;
+      c.onMessage('error', 'Connection Error', 'Reset by the peer', true);
+      expect(c.retryIn, 1);
+      c.tick();
+      expect(host.calls, ['retry']);
+      host.connected = false;
+      c.onMessage('error', 'Connection Error', 'Closed manually by the peer', false);
+      expect((c.dropped, c.card), (false, SenseConnectCard.denied));
+    });
+
+    test('a security refusal stays one; notices and other windows are as before', () {
+      final c = running(SenseConnectKind.camera), files = running(SenseConnectKind.file);
+      addTearDown(c.dispose);
+      addTearDown(files.dispose);
+      expect(c.onMessage('custom-nocancel', 'Note', 'something', false), isFalse);
+      expect(c.onMessage('error', 'Connection Error', 'Key mismatch', true), isTrue);
+      expect((c.card, c.retryIn), (SenseConnectCard.security, null));
+      expect(files.onMessage('error', 'Connection Error', 'Reset by the peer', true), isFalse);
     });
   });
 }

@@ -48,6 +48,9 @@ class SenseTunnelConnectHost implements SenseConnectHost {
   }
 
   @override
+  Future<bool> renewAccess() => inner.renewAccess();
+
+  @override
   void retryViaRelay() => inner.retryViaRelay();
 
   @override

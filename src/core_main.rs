@@ -43,9 +43,20 @@ fn finish_macos_update(result: hbb_common::ResultType<()>) -> Option<CoreMainAct
 /// If it returns [`Some`], the action determines whether to start the UI or report failure.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn core_main() -> Option<CoreMainAction> {
+    // Before global_init: with drm its is_x11() can read Config (allow-drm-capture), and Config
+    // loads from a path named after the custom client's app name. global_init's first two steps
+    // run first, for the custom client: its signature check uses libsodium, and the probe child
+    // must not get past its dispatch. global_init repeats both.
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    {
+        crate::common::init_sodium();
+        crate::platform::linux::dispatch_wayland_display_probe();
+        crate::load_custom_client();
+    }
     if !crate::common::global_init() {
         return None;
     }
+    #[cfg(not(all(target_os = "linux", feature = "drm")))]
     crate::load_custom_client();
     // Sense Remote (Sürüm 14, #193): no Windows error / "stopped working" dialog on screen.
     #[cfg(windows)]
@@ -55,6 +66,9 @@ pub fn core_main() -> Option<CoreMainAction> {
         // return None to terminate the process
         return None;
     }
+    // Sense Remote (S22, IG-6): the device key is the service's.
+    #[cfg(windows)]
+    crate::sense::device_key::start_user_process();
     let mut args = Vec::new();
     let mut flutter_args = Vec::new();
     let mut i = 0;
@@ -581,7 +595,11 @@ pub fn core_main() -> Option<CoreMainAction> {
                     let options = crate::ipc::get_options();
                     println!("{}", options.get(&args[1]).unwrap_or(&"".to_owned()));
                 } else if args.len() == 3 {
+                    #[cfg(all(target_os = "linux", feature = "drm"))]
+                    let drm_capture_was_on = crate::platform::linux::drm_capture_enabled();
                     crate::ipc::set_option(&args[1], &args[2]);
+                    #[cfg(all(target_os = "linux", feature = "drm"))]
+                    crate::ipc::sync_drm_capture_to_service_blocking(drm_capture_was_on);
                 }
             } else {
                 println!("Installation and administrative privileges required!");
@@ -791,30 +809,55 @@ fn import_config(path: &str) {
     let path = std::path::Path::new(path);
     log::info!("import config from {:?} and {:?}", path, path2);
     let config: Config = load_path(path.into());
-    if config.is_empty() {
+    // Sense Remote (K3-2): same rule as upstream, in `sense::identity` (tested).
+    // Sense Remote (S22, IG-6): a service that has an identity keeps it; the wizard's profile
+    // normally has no key any more, so a missing one is made here, by SYSTEM.
+    // Other systems: upstream's rule, unchanged (an empty source ends it, a newer one is taken).
+    if !cfg!(windows) && config.is_empty() {
         log::info!("Empty source config, skipped");
         return;
     }
-    // Sense Remote (K3-2): same rule as upstream, in `sense::identity` (tested); the reason is
-    // logged because a skipped import leaves the service with another ID and device key.
-    match crate::sense::identity::import_runs(
-        false,
+    let source = crate::sense::identity::import_runs(
+        cfg!(windows) && config.sense_identity().is_none(),
         get_modified_time(&path),
         get_modified_time(&Config::file()),
         get_exe_time(),
-    ) {
-        Ok(()) => {
-            if store_path(Config::file(), config).is_err() {
-                log::info!("config written");
-            }
+    );
+    let plan = crate::sense::device_key::import_plan(
+        cfg!(windows) && Config::sense_identity_on_disk().is_some(),
+        source,
+    );
+    log::info!("Sense Remote: config import: {plan:?} (source: {source:?})");
+    if plan == crate::sense::device_key::ImportPlan::TakeSource {
+        if let Err(err) = store_path(Config::file(), config) {
+            log::error!("Sense Remote: config not written: {err}");
+            // The settings and the published identity must not get ahead of it.
+            #[cfg(windows)]
+            return;
         }
-        Err(reason) => log::warn!("Sense Remote: config import skipped: {reason}"),
     }
     let config2: Config2 = load_path(path2.into());
+    // Sense Remote (S22): over an installed service its panel settings stay, like its identity.
+    let config2 = if plan == crate::sense::device_key::ImportPlan::KeepService {
+        crate::sense::device_key::keep_service_settings(
+            &crate::sense::installed_role_state(),
+            config2,
+            &load_path(Config2::file()),
+        )
+    } else {
+        config2
+    };
     if get_modified_time(&path2) > get_modified_time(&Config2::file()) {
         if store_path(Config2::file(), config2).is_err() {
             log::info!("config2 written");
         }
+    }
+    #[cfg(windows)]
+    {
+        if plan == crate::sense::device_key::ImportPlan::Make {
+            crate::sense::device_key::make();
+        }
+        crate::sense::device_key::publish();
     }
 }
 

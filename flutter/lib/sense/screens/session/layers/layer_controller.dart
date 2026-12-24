@@ -351,15 +351,17 @@ class SenseLayerController extends ChangeNotifier {
 
   /// S21: a password, 2-step code, accept or session card is asked while the lost or "Bağlanıyor…"
   /// card is up: this layer steps aside. Its count would close the window (or connect again)
-  /// under the user's hands.
-  void yieldToConnectCard() {
+  /// under the user's hands. S22: [refused] = the Host ended or refused the session: also from a
+  /// healthy session, so its silence is not taken for a lost link and connected again.
+  void yieldToConnectCard({bool refused = false}) {
     if (_disposed || _loginHold) return;
-    final reconnecting = _ended != null && _reconnect == SenseReconnectState.connecting;
+    // S22: also after "Bağlanılamadı": only a round that is still on its way can ask.
+    final reconnecting = _ended != null;
     final lost = _ended == null && (_link.transportDown || _link.view.phase == SenseLinkPhase.lost);
-    if (!reconnecting && !lost) return;
+    if (!reconnecting && !lost && !refused) return;
     final startedAt = _startedAt;
     _connectedAgain(_clock());
-    if (lost) _startedAt = startedAt; // the same session goes on
+    if (!reconnecting) _startedAt = startedAt; // the same session goes on
     _everUp = false;
     _watchingSince = _wall();
     _loginHold = true;
@@ -402,10 +404,12 @@ class SenseLayerController extends ChangeNotifier {
     if (_disposed) return;
     final now = _clock();
     if (_ended != null) {
-      if (_reconnect == SenseReconnectState.connecting) {
-        final raw = host.readLink();
-        final probe = raw.probeAt;
-        final up = probe != null && probe.isAfter(_watchingSince);
+      // S22: a round that answers after its time ran out still brings the session back.
+      final connecting = _reconnect == SenseReconnectState.connecting;
+      final raw = connecting || _reconnectFailed ? host.readLink() : null;
+      final probe = raw?.probeAt;
+      final up = probe != null && probe.isAfter(_watchingSince);
+      if (raw != null && (connecting || up)) {
         // S21: logged in, the new picture not here yet: this card says "Bağlanıyor…" until it
         // comes or "Görüntü bekleniyor" takes over, no black screen in between.
         _waitingSince = up && raw.waitingImage ? (_waitingSince ?? now) : null;
@@ -572,7 +576,8 @@ class SenseLayerController extends ChangeNotifier {
     }
     if (_ended != null) {
       if (_reconnect == SenseReconnectState.connecting) {
-        if (kind == SenseMessageKind.busy) {
+        // S22: ghost mode of another connection on that computer is "Meşgul" too.
+        if (kind == SenseMessageKind.busy || text.toLowerCase().contains('turns on privacy mode')) {
           _reconnect = SenseReconnectState.busy;
           _endedAt = _clock();
           _notify();
@@ -583,6 +588,7 @@ class SenseLayerController extends ChangeNotifier {
         if (kind != null || _isError(type, title)) {
           _reconnect = SenseReconnectState.idle;
           _reconnectFailed = true;
+          _watchingSince = _wall(); // this round is over: its answers do not count (S22)
           _endedAt = _clock();
           _notify();
           return true;

@@ -37,7 +37,10 @@ use hbb_common::{
 use serde_derive::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    sync::{Condvar, Mutex, OnceLock},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Condvar, Mutex, OnceLock,
+    },
     time::{Duration, Instant},
 };
 
@@ -152,7 +155,11 @@ fn ui_visible() -> bool {
 fn request(url: String, header: String) -> hbb_common::ResultType<String> {
     match crate::http_request_sync(url.clone(), "GET".to_owned(), None, header.clone()) {
         Err(err) if retry_at_once(&err.to_string()) => {
-            log::debug!("Sense Remote: grants request failed ({err}), trying again at once");
+            hbb_common::throttled_log!(
+                std::time::Duration::from_secs(60),
+                debug,
+                "Sense Remote: grants request failed ({err}), trying again at once"
+            );
             crate::http_request_sync(url, "GET".to_owned(), None, header)
         }
         result => result,
@@ -224,6 +231,8 @@ pub struct Expect<'a> {
 pub struct Grants {
     /// Catalogue order, as signed.
     pub perms: Vec<String>,
+    /// The panel's id of the person.
+    pub uid: String,
     pub email: String,
     pub rev: u64,
     pub iat: i64,
@@ -409,6 +418,7 @@ pub fn verify(envelope: &Value, keys: &[TrustedKey], expect: &Expect) -> Result<
     }
     Ok(Grants {
         perms: payload.perms,
+        uid: payload.uid,
         email: payload.email,
         rev,
         iat: payload.iat,
@@ -638,9 +648,37 @@ fn sync_session() -> Option<Session> {
     Some(session)
 }
 
+/// Sense Remote (Sürüm 22): a Host refused the stored envelope as outdated.
+static REFUSED_BY_HOST: AtomicBool = AtomicBool::new(false);
+
+/// What a Host answered (login error, close reason). When it refused the stored proof as outdated,
+/// the next fetch asks for a new envelope instead of "is mine still current?": the panel can
+/// answer 304 to that after it went back to a backup. The proof is only replaced by one the panel
+/// signs; the Host's check is the same.
+pub fn note_refusal(text: &str) {
+    if super::conn_policy::proof_outdated(text) {
+        REFUSED_BY_HOST.store(true, Ordering::SeqCst);
+    }
+}
+
+/// `If-None-Match` for the next fetch; none = the panel signs a new envelope. Pure.
+fn if_none_match(stored: Option<&Grants>, refused: bool) -> Option<String> {
+    stored.filter(|_| !refused).map(|grants| etag(grants.rev, grants.exp))
+}
+
+/// `fetch_with`, and a refused proof stays marked until the panel answered.
+fn fetch_once(session: &Session) -> bool {
+    let refused = REFUSED_BY_HOST.swap(false, Ordering::SeqCst);
+    let answered = fetch_with(session, refused);
+    if refused && !answered {
+        REFUSED_BY_HOST.store(true, Ordering::SeqCst);
+    }
+    answered
+}
+
 /// One `GET /api/sense/grants`. `false` = the panel did not answer (or not in a way that
 /// settles anything): network error, odd answer, rate limit, 409.
-fn fetch_once(session: &Session) -> bool {
+fn fetch_with(session: &Session, refused: bool) -> bool {
     let stored = stored_for(&session.email)
         .and_then(|stored| check(&stored.envelope, &session.email, stored.rev).ok());
     let mut header = serde_json::Map::new();
@@ -648,17 +686,18 @@ fn fetch_once(session: &Session) -> bool {
         "Authorization".to_owned(),
         Value::String(format!("Bearer {}", session.token)),
     );
-    if let Some(grants) = &stored {
-        header.insert(
-            "If-None-Match".to_owned(),
-            Value::String(etag(grants.rev, grants.exp)),
-        );
+    if let Some(etag) = if_none_match(stored.as_ref(), refused) {
+        header.insert("If-None-Match".to_owned(), Value::String(etag));
     }
     let url = format!("{}{GRANTS_PATH}", super::api_server());
     let response = match request(url, Value::Object(header).to_string()) {
         Ok(response) => response,
         Err(err) => {
-            log::debug!("Sense Remote: grants request failed: {err}");
+            hbb_common::throttled_log!(
+                std::time::Duration::from_secs(60),
+                debug,
+                "Sense Remote: grants request failed: {err}"
+            );
             return false;
         }
     };

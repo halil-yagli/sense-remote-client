@@ -90,6 +90,7 @@ type ConnMap = HashMap<i32, ConnInner>;
 pub struct ConnectionMeta {
     pub control_permissions: Option<ControlPermissions>,
     pub controlled_context: Option<ControlledContext>,
+    pub is_kcp: bool,
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -522,6 +523,25 @@ impl Server {
         self.sense_update_watched();
     }
 
+    /// Sense Remote (S22, O1): connection `id` gets no more pictures, and nobody waits for its
+    /// answer to the last one. The picture starts anew for the connection that replaces it.
+    pub fn sense_stop_video(&mut self, id: i32) {
+        for (name, s) in self.services.iter() {
+            if Self::is_video_service_name(name) && s.is_subed(id) {
+                s.on_unsubscribe(id);
+                s.set_option(
+                    video_service::OPTION_REFRESH,
+                    service::SERVICE_OPTION_VALUE_TRUE,
+                );
+            }
+        }
+        video_service::notify_video_frame_fetched_by_conn_id(id, None);
+        #[cfg(target_os = "macos")]
+        self.update_enable_retina();
+        #[cfg(any(windows, target_os = "macos"))]
+        self.sense_update_watched();
+    }
+
     // Sense Remote (`now` update): tells every connection why it ends; the Controller shows
     // `reason` and closes. Returns how many were told.
     pub fn sense_close_with_reason(&mut self, reason: &str) -> usize {
@@ -756,6 +776,19 @@ pub async fn start_server(is_server: bool, no_server: bool) {
             crate::sense::diag::kinds::sec_unconfigured("in_process_server");
             return;
         }
+        // Sense Remote (S22, IG-6): the service has the device key. A window that has none does
+        // not serve (and makes no key); it waits for the service and then syncs with it.
+        #[cfg(windows)]
+        if !crate::sense::device_key::may_serve_here() {
+            log::warn!("Sense Remote: no device key in this process, waiting for the service");
+            if !crate::is_server() {
+                while crate::ipc::connect(1000, "").await.is_err() {
+                    hbb_common::sleep(3.0).await;
+                }
+                std::thread::spawn(|| start_server(false, true));
+            }
+            return;
+        }
         #[cfg(windows)]
         if !crate::is_server() {
             if let Err(err) = start_gui_ipc().await {
@@ -965,7 +998,7 @@ async fn sync_and_watch_config_dir(sync_done_tx: Option<tokio::sync::oneshot::Se
     use hbb_common::sleep;
     for i in 1..=tries {
         sleep(i as f32 * CONFIG_SYNC_INTERVAL_SECS).await;
-        match crate::ipc::connect_trusted_device_service(1000).await {
+        match crate::ipc::connect_root_service(1000).await {
             Ok(mut conn) => {
                 if !synced {
                     if conn.send(&Data::SyncConfig(None)).await.is_ok() {
@@ -1036,7 +1069,7 @@ async fn sync_and_watch_config_dir(sync_done_tx: Option<tokio::sync::oneshot::Se
                         match conn.send(&Data::SyncConfig(Some(cfg.clone().into()))).await {
                             Err(e) => {
                                 log::error!("sync config to root failed: {}", e);
-                                match crate::ipc::connect_trusted_device_service(1000).await {
+                                match crate::ipc::connect_root_service(1000).await {
                                     Ok(mut _conn) => {
                                         conn = _conn;
                                         log::info!("reconnected to ipc_service");
@@ -1076,9 +1109,18 @@ async fn sync_and_watch_config_dir(sync_done_tx: Option<tokio::sync::oneshot::Se
 
 #[tokio::main(flavor = "current_thread")]
 pub async fn stop_main_window_process() {
+    const IPC_TIMEOUT_MS: u64 = 1_000;
     // this may also kill another --server process,
     // but --server usually can be auto restarted by --service, so it is ok
-    if let Ok(mut conn) = crate::ipc::connect(1000, "").await {
+    if let Ok(mut conn) = crate::ipc::connect(IPC_TIMEOUT_MS, "").await {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if unsafe { hbb_common::libc::geteuid() } != 0 && crate::platform::is_installed() {
+            allow_err!(
+                conn.send_takeover_close(IPC_TIMEOUT_MS).await,
+                "Main IPC takeover failed"
+            );
+            return;
+        }
         conn.send(&crate::ipc::Data::Close).await.ok();
     }
     #[cfg(windows)]
@@ -1152,6 +1194,28 @@ mod windows_gui_startup_tests {
 #[cfg(test)]
 mod sense_now_tests {
     use super::*;
+
+    // S22, O1: the lost connection of a session leaves the video, the others stay.
+    #[test]
+    fn a_lost_connection_gets_no_more_video() {
+        let server = new_for_test();
+        let mut server = server.write().unwrap();
+        for name in ["monitor0", "monitor1", "other"] {
+            let service = service::GenericService::new(name.to_owned(), true);
+            for id in [1, 2] {
+                service.on_subscribe(ConnInner::new(id, None, None));
+            }
+            server.add_service(Box::new(service));
+        }
+        server.sense_stop_video(1);
+        let subed = |name: &str, id| server.services[name].is_subed(id);
+        assert!(!subed("monitor0", 1) && !subed("monitor1", 1));
+        assert!(subed("monitor0", 2) && subed("monitor1", 2));
+        assert!(subed("other", 1));
+        let fresh = |name: &str| server.services[name].get_option(video_service::OPTION_REFRESH);
+        assert_eq!(fresh("monitor0").as_deref(), Some("1"));
+        assert_eq!(fresh("other"), None);
+    }
 
     // Sense Remote (`now` update): the close call reaches the remembered server and tells
     // exactly the connections it holds (none here); without a server it tells nobody.

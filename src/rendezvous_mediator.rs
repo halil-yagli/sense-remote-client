@@ -39,6 +39,8 @@ use crate::{
 
 type Message = RendezvousMessage;
 
+const FAST_RETRY_TIMEOUT: u64 = 3_000;
+
 fn connection_meta(
     control_permissions: Option<ControlPermissions>,
     controlled_context: Option<ControlledContext>,
@@ -46,6 +48,7 @@ fn connection_meta(
     ConnectionMeta {
         control_permissions,
         controlled_context,
+        ..Default::default()
     }
 }
 
@@ -370,13 +373,18 @@ impl RendezvousMediator {
                     futs.push(tokio::spawn(async move {
                         loop {
                             if let Err(err) = Self::start(server.clone(), host.clone()).await {
+                                #[cfg(target_os = "macos")]
+                                if crate::platform::is_host_unreachable_error(&err) {
+                                    // An app update can briefly invalidate its Local Network policy.
+                                    *timeout.write().unwrap() = FAST_RETRY_TIMEOUT;
+                                }
                                 let err = format!("rendezvous mediator error: {err}");
                                 // When user reboot, there might be below error, waiting too long
                                 // (CONNECT_TIMEOUT 18s) will make user think there is bug
                                 if err.contains("10054") || err.contains("11001") {
                                     // No such host is known. (os error 11001)
                                     // An existing connection was forcibly closed by the remote host. (os error 10054): also happens for UDP
-                                    *timeout.write().unwrap() = 3000;
+                                    *timeout.write().unwrap() = FAST_RETRY_TIMEOUT;
                                 }
                                 log::error!("{err}");
                             }
@@ -1388,6 +1396,9 @@ impl RendezvousMediator {
                 log::info!("UUID_MISMATCH received from {}", self.host);
                 Config::set_key_confirmed(false);
                 Config::update_id();
+                // Sense Remote (S22, IG-6): registration reads the published ID.
+                #[cfg(windows)]
+                std::thread::spawn(crate::sense::device_key::publish_after_self_check);
                 *solving = self.host.clone();
             } else {
                 return Ok(());
@@ -1594,7 +1605,7 @@ async fn udp_nat_listen(
     peer_addr: SocketAddr,
     peer_addr_v4: SocketAddr,
     server: ServerPtr,
-    meta: ConnectionMeta,
+    mut meta: ConnectionMeta,
     slot: PunchSlot,
 ) -> ResultType<()> {
     let tm = Instant::now();
@@ -1611,6 +1622,7 @@ async fn udp_nat_listen(
         // The KCP session is up: from here it is a connection like any other and the connection
         // layer's own limits apply to it, so the place goes back for the next punch.
         drop(slot);
+        meta.is_kcp = true;
         crate::server::create_tcp_connection(server, stream.1, peer_addr_v4, true, meta).await?;
         Ok(())
     };
@@ -1778,7 +1790,7 @@ where
             Ok(stream) => return Some(stream),
             // Not logged one by one, but the count says which gateway it was: RST fails a
             // punch at once and fits a dozen into the window, a silent drop holds the one
-            // punch for the whole of it. `connect_tcp_local` keeps no errno anyway.
+            // punch for the whole of it.
             Err(_) => round += 1,
         }
     }

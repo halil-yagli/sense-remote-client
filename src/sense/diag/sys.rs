@@ -33,7 +33,7 @@ pub fn hardware_fields(inventory: &Inventory) -> Value {
         "cpu": inventory.cpu.as_ref().and_then(|c| c.model.clone()),
         "cekirdek": inventory.cpu.as_ref().and_then(|c| c.cores),
         "is_parcacigi": inventory.cpu.as_ref().and_then(|c| c.threads),
-        "bellek_mb": inventory.memory.as_ref().and_then(|m| m.total_mb),
+        "bellek_kurulu_mb": inventory.memory.as_ref().and_then(|m| m.total_mb),
         "os_ad": os.and_then(|o| o.name.clone()),
         "os_surum": os.and_then(|o| o.version.clone()),
         "os_derleme": os.and_then(|o| o.build.clone()),
@@ -196,7 +196,7 @@ mod tests {
         assert_eq!(v["gpu"][0]["ad"], "AMD Radeon");
         assert_eq!(v["gpu"][0]["vram_mb"], 8192);
         assert_eq!(v["cpu"], "AMD Ryzen 7");
-        assert_eq!(v["bellek_mb"], 32768);
+        assert_eq!(v["bellek_kurulu_mb"], 32768);
         assert_eq!(v["os_ad"], "Windows 11 Pro");
         let text = v.to_string();
         assert!(!text.contains("SENSE-SLAYER") && !text.contains("ABC123"), "{text}");

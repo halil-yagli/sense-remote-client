@@ -228,6 +228,9 @@ mod tests {
 
     #[tokio::test]
     async fn request_approval_preserves_saved_password() {
+        // Sense Remote: another test moves the config folder once per run; not between the store
+        // and the load below.
+        crate::trusted_devices::tests::initialize_config();
         let (mut stream, mut peer) = connection().await;
         let id = format!("skip-saved-password-test-{}", uuid::Uuid::new_v4());
         let mut config = PeerConfig::default();

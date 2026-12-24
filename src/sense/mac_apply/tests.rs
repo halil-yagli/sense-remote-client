@@ -287,6 +287,37 @@ fn valid_envelope_is_applied_and_its_seq_stored() {
     assert_eq!(store.seq, 6);
 }
 
+// Sürüm 22: the list of ended proofs is stored with the settings (so it is there after a restart),
+// replaced by each envelope and undone when the envelope fails.
+#[test]
+fn the_people_list_is_stored_replaced_and_undone_with_the_settings() {
+    use crate::sense::person_floor::{ended, Person, OPTION_PERSON_FLOOR};
+    let s = signer();
+    let keys = vec![s.trusted.clone()];
+    let floor = |uid: &str| json!({ "sense_person_floor": [{ "uid": uid, "iat": NOW }] });
+    let old = |uid: &str| Person { uid: uid.to_owned(), iat: NOW - 1 };
+    let mut store = FakeStore::new(4);
+    let send = |store: &mut FakeStore, seq, extra| {
+        reason_of(&apply_one(&s.sign(&strategy(seq, extra)), &ctx(&keys), store)).to_owned()
+    };
+    assert_eq!(send(&mut store, 5, floor("usr_a")), "ok");
+    assert!(ended(&store.options[OPTION_PERSON_FLOOR], &old("usr_a")).is_some());
+    assert!(ended(&store.options[OPTION_PERSON_FLOOR], &old("usr_b")).is_none());
+    // A failed envelope leaves the old list in force.
+    store.fail_at = Some("seq");
+    assert_ne!(send(&mut store, 6, json!({})), "ok");
+    assert!(ended(&store.options[OPTION_PERSON_FLOOR], &old("usr_a")).is_some());
+    // The next list replaces it, an envelope without one clears it.
+    assert_eq!(send(&mut store, 7, floor("usr_b")), "ok");
+    assert!(ended(&store.options[OPTION_PERSON_FLOOR], &old("usr_a")).is_none());
+    assert!(ended(&store.options[OPTION_PERSON_FLOOR], &old("usr_b")).is_some());
+    assert_eq!(send(&mut store, 8, json!({})), "ok");
+    assert!(ended(&store.options[OPTION_PERSON_FLOOR], &old("usr_b")).is_none());
+    // A list that breaks the schema refuses the whole envelope.
+    assert_eq!(send(&mut store, 9, json!({ "sense_person_floor": [] })), "bad_payload");
+    assert_eq!(store.seq, 8);
+}
+
 #[test]
 fn unsupported_options_are_dropped_only_on_macos() {
     let full: BTreeMap<String, String> = serde_json::from_value(full_set()).unwrap();

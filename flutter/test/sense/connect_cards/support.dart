@@ -31,6 +31,15 @@ class FakeConnectHost implements SenseConnectHost {
   @override
   void retry() => calls.add('retry');
 
+  /// S22: the panel's answer to [renewAccess] (a test may hold it back).
+  Future<bool> Function() renew = () async => true;
+
+  @override
+  Future<bool> renewAccess() {
+    calls.add('renew');
+    return renew();
+  }
+
   SensePanelInfo? panel;
 
   @override

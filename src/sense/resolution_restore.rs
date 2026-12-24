@@ -23,6 +23,13 @@ const TRIES: u32 = 6;
 const TRY_EVERY: Duration = Duration::from_secs(10);
 
 static FILE_LOCK: Mutex<()> = Mutex::new(());
+/// Held while a screen's size is read and changed (S22): taken before every other lock here.
+static SCREENS: Mutex<()> = Mutex::new(());
+
+/// One change of a screen's size at a time: a session's, its undoing and [`at_start`].
+pub fn screens() -> std::sync::MutexGuard<'static, ()> {
+    SCREENS.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 type Size = (i32, i32);
 
@@ -155,6 +162,8 @@ fn pass(
     };
     let mut missing = false;
     for (name, entry) in &entries {
+        // A session that starts now changes this screen before the look or after the change.
+        let _one = screens();
         let done = match step(entry, current(name), now) {
             Step::Restore(size) => set(name, size),
             Step::Forget => true,
@@ -247,6 +256,26 @@ mod tests {
         assert!(!missing);
         assert_eq!(*set.borrow(), [("D1".to_owned(), FULL)]);
         assert!(!path.exists(), "nothing left for the next start");
+    }
+
+    // S22: no session changes a screen between the look at it and its change.
+    #[test]
+    fn a_session_waits_for_the_look_and_the_change() {
+        let path = file("race");
+        one(&path, 100);
+        let held = || std::thread::spawn(|| SCREENS.try_lock().is_err()).join().unwrap();
+        assert!(!pass(
+            &path,
+            200,
+            |_| {
+                assert!(held());
+                Some(SMALL)
+            },
+            |_, _| {
+                assert!(held());
+                true
+            }
+        ));
     }
 
     #[test]

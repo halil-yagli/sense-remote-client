@@ -326,8 +326,19 @@ async fn start_hbbs_sync_async() {
     let mut last_tick_end: Option<(Instant, i64)> = None;
     loop_beat();
     start_watchdog();
+    crate::sense::power::start();
     loop {
         tokio::select! {
+            // Sense Remote (Sürüm 22, Y1-b): one last heartbeat that says so.
+            // `last_tick_end` stays: the next tick still sees the gap of the sleep.
+            _ = crate::sense::power::going_to_sleep() => {
+                loop_beat();
+                if let Some(notice) = crate::sense::power::take_notice() {
+                    st.trigger = Some("uyuyor");
+                    sense_tick(&mut st, process_start).await;
+                    crate::sense::power::told(notice);
+                }
+            }
             _ = interval.tick() => {
                 loop_beat();
                 // Sense Remote (Sürüm 14, #188): a long gap since the last tick = woke from sleep.
@@ -337,7 +348,12 @@ async fn start_hbbs_sync_async() {
                         st.trigger = st.trigger.or(Some("uyandi"));
                         // Start the retries from the short wait again.
                         st.failures = 0;
+                        crate::sense::power::slept();
                     }
+                }
+                // Sense Remote (Sürüm 22, Y1-b): a Mac's dark wake is still asleep for the panel.
+                if crate::sense::power::look().await {
+                    st.trigger = st.trigger.or(Some("uyandi"));
                 }
                 sense_tick(&mut st, process_start).await;
                 last_tick_end = Some((Instant::now(), now_s()));
@@ -473,6 +489,8 @@ async fn sense_heartbeat(
         // Sense Remote (W16): wake orders carried out lately (`wol_done`), also
         // outside the signed report.
         crate::sense::wol::extend_heartbeat(&mut sense);
+        // Sense Remote (Sürüm 22, Y1-b): `sense.asleep`, likewise unsigned.
+        crate::sense::power::extend_heartbeat(&mut sense);
         // Sense Remote (permanent password plan §3.5): `sense.access`, likewise
         // outside the signed report (the ack signs itself); left out while `None`.
         crate::sense::password::status::extend_heartbeat(&mut sense);
@@ -654,10 +672,6 @@ async fn sense_sysinfo(st: &mut SyncState, url: &str, id: &str) {
     let ab_alias = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_ALIAS);
     if !ab_alias.is_empty() {
         v[keys::OPTION_PRESET_ADDRESS_BOOK_ALIAS] = json!(ab_alias);
-    }
-    let ab_password = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_PASSWORD);
-    if !ab_password.is_empty() {
-        v[keys::OPTION_PRESET_ADDRESS_BOOK_PASSWORD] = json!(ab_password);
     }
     let ab_note = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_NOTE);
     if !ab_note.is_empty() {
@@ -1017,7 +1031,7 @@ fn sense_follow_daemon(
     applied: crate::sense::mac_apply::AppliedByDaemon,
 ) {
     use crate::sense::{envelope_apply, mac_apply};
-    let options = mac_apply::applicable_options(&verified.body.config_options, true);
+    let options = mac_apply::applicable_options(&verified.body.settings(), true);
     if let Err(err) = sense_set_envelope_options(options.into_iter().collect()) {
         log::error!(
             "Sense Remote: settings of envelope {} not set here: {err}",
@@ -1190,7 +1204,7 @@ fn sense_apply(
     let new_role = envelope_apply::role_change(installed, verified.body.sense_role)?;
     // Allow list already checked; the upstream block list stays as defence in depth.
     let mut steps = SenseApplySteps {
-        options: verified.body.config_options.clone().into_iter().collect(),
+        options: verified.body.settings().into_iter().collect(),
         seq: verified.seq,
     };
     envelope_apply::apply_steps(&mut steps, installed, new_role)?;

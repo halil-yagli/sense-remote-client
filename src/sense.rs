@@ -50,6 +50,9 @@ pub mod enroll;
 pub mod panel_error;
 // Sense Remote (K3-2): the service imports the ID + key pair the panel registers.
 pub mod identity;
+// Sense Remote (S22, IG-6): the device's secret key stays with the service (Windows).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod device_key;
 // Sense Remote (update plan 2026-11-21, §3): signed self-update; on for Windows and macOS since
 // U8 (`update::SUPPORTED`).
 pub mod update;
@@ -361,9 +364,12 @@ pub fn installed_setup_info() -> Option<SetupInfo> {
 
 /// Lines for the elevated install script that store the role and setup info.
 pub fn install_commands(role: SenseRole, encoded_info: &str) -> String {
+    // `Device` (S22): the service's identity is written again by this installation's import.
     format!(
-        "reg add \"{REG_KEY_FOR_CMD}\" /f /v {REG_VALUE_ROLE} /t REG_SZ /d {role}\r\n\
+        "reg delete \"{REG_KEY_FOR_CMD}\" /f /v {device} > nul 2>&1\r\n\
+         reg add \"{REG_KEY_FOR_CMD}\" /f /v {REG_VALUE_ROLE} /t REG_SZ /d {role}\r\n\
          reg add \"{REG_KEY_FOR_CMD}\" /f /v {REG_VALUE_SETUP} /t REG_SZ /d {encoded_info}\r\n",
+        device = device_key::REG_VALUE_DEVICE,
         role = role.as_str(),
     ) + &version_command(REG_KEY_FOR_CMD, report::app_version())
 }
@@ -524,13 +530,9 @@ pub fn install(options: &str, path: String, role: &str, info_json: &str) -> Stri
     if let Err(err) = prepare_install(role, info_json) {
         return err.to_owned();
     }
-    // Sense Remote (K-R2-3, K3-2): create the RustDesk ID and device key pair and make sure
-    // both are in the config file before `install_me`, so the service imports this pair
-    // (`--import-config` skips a file without ID or key; `get_key_pair` writes the key from a
-    // background thread). Registration then reads the pair back from the service.
-    if let Err(err) = store_identity_for_import() {
-        return err.to_owned();
-    }
+    // Sense Remote (S22, IG-6; before: K3-2): the wizard makes no key pair. `--import-config`
+    // (SYSTEM) keeps the service's identity or makes one, and registration reads it from HKLM.
+    mark_identity_for_import();
     // silent = true: the setup screen shows "Kuruldu" and opens the app on request.
     match crate::platform::windows::install_me(options, path, true, false) {
         Ok(()) => {
@@ -556,36 +558,21 @@ pub fn install(options: &str, path: String, role: &str, info_json: &str) -> Stri
     }
 }
 
-/// Sense Remote (K3-2): ID and key pair in the setup process's config file, written before the
-/// service imports it. Waits briefly for `get_key_pair`'s background write.
+/// Sense Remote (K3-2, S22): a full identity an older version left in this profile is imported
+/// only when the service has none (`device_key::import_plan`), and the import only takes a file
+/// that is newer than the service's. Marking it as written now (content unchanged) allows that.
 #[cfg(windows)]
-fn store_identity_for_import() -> Result<(), &'static str> {
-    let _ = config::Config::get_id();
-    let _ = config::Config::get_key_pair();
-    let path = config::Config::file();
-    let mut ready = Err("identity-store");
-    for _ in 0..30 {
-        let file: config::Config = config::load_path(path.clone());
-        ready = identity::stored_for_import(file.is_empty());
-        if ready.is_ok() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+fn mark_identity_for_import() {
+    if config::Config::sense_identity_on_disk().is_none() {
+        return;
     }
-    if ready.is_err() {
-        log::error!("Sense Remote: RustDesk ID or device key not stored before installation");
-        return ready;
-    }
-    // Reinstall: the service's config is usually newer than this file, and the import only
-    // copies a newer file. Marking it as written now (content unchanged) keeps the import.
     let touched = std::fs::OpenOptions::new()
         .write(true)
-        .open(&path)
+        .open(config::Config::file())
         .and_then(|file| file.set_modified(std::time::SystemTime::now()));
     if let Err(err) = touched {
         log::warn!("Sense Remote: could not mark the config for import: {err}");
     }
-    ready
 }
 
 /// Sense Remote (Mac M0, plan §3.2): the macOS installation lives in `install_mac` (same
@@ -953,6 +940,8 @@ pub mod conn_policy;
 // Sense Remote (Sürüm 14, G4): the Controller's panel-signed identity in the login request.
 #[allow(dead_code)]
 pub mod actor;
+// Sense Remote (Sürüm 22): people whose earlier proofs no longer count (panel envelope).
+pub mod person_floor;
 #[allow(dead_code)]
 pub mod tray_menu;
 // Sense Remote (karar #84): the computer's cleaned logs go to the panel when a connection or an
@@ -960,6 +949,9 @@ pub mod tray_menu;
 pub mod log_upload;
 // Sense Remote (Sürüm 9, R1): signed Wake-on-LAN orders from the panel for this LAN.
 pub mod wol;
+/// Sense Remote (Sürüm 22): `sense.asleep` (going to sleep, macOS dark wake).
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod power;
 // Sense Remote (#103): structured event record, panic hook, crash records (log_upload sends them).
 pub mod diag;
 // Sense Remote (S11 E1a): camera of the two-way video call; E1b wires it to the connection.

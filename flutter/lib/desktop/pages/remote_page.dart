@@ -1637,7 +1637,6 @@ class CursorPaint extends StatelessWidget {
 /// Sense Remote (S19, black first picture): whether the body is shown with a fresh
 /// [BlockableOverlayState] (after `dismissAll()`). Stock: when no privacy-mode toggle is in
 /// its last 3 s. Always on the build that first shows the picture (see the call site).
-@visibleForTesting
 bool senseRefreshBodyOverlay(
         {required bool firstShown, required Duration sincePrivacyToggle}) =>
     firstShown || sincePrivacyToggle > const Duration(milliseconds: 3000);

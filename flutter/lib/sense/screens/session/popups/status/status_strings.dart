@@ -24,6 +24,7 @@ abstract final class SenseStatusStrings {
   // Overall box (T7).
   static const String allOk = 'Her şey normal';
   static const String warn = 'Uyarı var';
+  static const String noMeasurement = 'Ölçüm gelmedi';
   static const String hot = 'Dikkat gerekiyor';
 
   // Categories.

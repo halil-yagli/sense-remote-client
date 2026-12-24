@@ -117,6 +117,13 @@ async fn ipc_call(message: SensePasswordIpc, timeout_ms: Option<u64>) -> Option<
             return None;
         }
     };
+    // One way (no answer awaited): not a bare send (see `set_data_async`).
+    #[cfg(not(windows))]
+    if timeout_ms.is_none() {
+        let data = crate::ipc::Data::SensePassword(message);
+        crate::ipc::set_data_async(&data).await.ok()?;
+        return None;
+    }
     #[cfg(not(windows))]
     let mut conn = crate::ipc::connect(1_000, "").await.ok()?;
     conn.send(&crate::ipc::Data::SensePassword(message)).await.ok()?;

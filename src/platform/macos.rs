@@ -54,6 +54,7 @@ static PRIVILEGES_SCRIPTS_DIR: Dir =
     include_dir!("$CARGO_MANIFEST_DIR/src/platform/privileges_scripts");
 static mut LATEST_SEED: i32 = 0;
 const UPDATE_CLEANUP_FAILED_AFTER_COMMIT: &str = "UPDATE_CLEANUP_FAILED_AFTER_COMMIT";
+const UPDATE_DMG_FALLBACK: &str = "UPDATE_DMG_FALLBACK";
 // `kill -9` may not work without administrator privileges.
 // App-only update transaction used when launchd jobs are absent or intentionally stopped.
 // Keep its verification, staging, bundle rollback, and cleanup aligned with update.scpt.
@@ -67,10 +68,24 @@ const PRIVILEGED_UPDATE_BODY: &str = r#"
 	    set expected_sha256_q to quoted form of expected_sha256
 	    set expected_bundle_id_q to quoted form of expected_bundle_id
 
+	    set detach_dmg to "/usr/bin/hdiutil detach \"$dmg_mount\" -force >/dev/null"
+	    set attach_dmg to "/usr/bin/hdiutil attach -readonly -nobrowse -mountpoint \"$dmg_mount\" \"$verified_dmg\" >/dev/null"
+	    if expected_sha256 is not "" then
+	        -- macOS 27.0 deprecates hdiutil; this is not diskutil's minimum supported version.
+	        -- Source: hdiutil(1), WHAT'S NEW: https://keith.github.io/xcode-man-pages/hdiutil.1.html
+	        set hdiutil_deprecated_macos_version to 27
+	        set macos_major to do shell script "set -e; macos_version=$(/usr/bin/sw_vers -productVersion); printf '%s' \"${macos_version%%.*}\""
+	        if (macos_major as integer) >= hdiutil_deprecated_macos_version then
+	            -- Sense Remote: hdiutil still ships with macOS 27, so any diskutil failure falls back to it.
+	            set detach_dmg to "( set +e; if /usr/sbin/diskutil eject force \"$dmg_mount\" >/dev/null; then exit 0; fi; echo 'UPDATE_DMG_FALLBACK'; " & detach_dmg & " )"
+	            set attach_dmg to "( set +e; if /usr/sbin/diskutil image attach --readOnly --nobrowse --mountPoint \"$dmg_mount\" \"$verified_dmg\" >/dev/null; then exit 0; fi; echo 'UPDATE_DMG_FALLBACK'; " & attach_dmg & " )"
+	        end if
+	    end if
+
 	    set check_source to "if [ -n " & expected_sha256_q & " ]; then test -f " & source_path_q & "; else test -d " & source_path_q & "; fi;"
 	    set kill_others to "pids=$(pgrep -x '" & app_name & "' | grep -vx " & cur_pid & " || true); if [ -n \"$pids\" ]; then echo \"$pids\" | xargs kill -9 || true; fi;"
 	    -- Rehash the root-owned copy in a clean environment before staging bytes.
-	    set prepare_verified to "verified_dir=$(/usr/bin/mktemp -d /tmp/.rustdeskupdate-verified.XXXXXX); /bin/chmod 0700 \"$verified_dir\"; verified_app=\"$verified_dir/" & app_name & ".app\"; dmg_attached=0; if [ -n " & expected_sha256_q & " ]; then verified_dmg=\"$verified_dir/update.dmg\"; /bin/cp " & source_path_q & " \"$verified_dmg\"; /usr/sbin/chown root:wheel \"$verified_dmg\"; /bin/chmod 0400 \"$verified_dmg\"; actual_sha256=$(/usr/bin/env -i /usr/bin/shasum -a 256 \"$verified_dmg\"); actual_sha256=${actual_sha256%% *}; if [ \"$actual_sha256\" != " & expected_sha256_q & " ]; then echo 'Update DMG SHA256 mismatch' >&2; exit 1; fi; dmg_mount=\"$verified_dir/mount\"; /bin/mkdir \"$dmg_mount\"; dmg_attached=1; /usr/bin/hdiutil attach -readonly -nobrowse -mountpoint \"$dmg_mount\" \"$verified_dmg\" >/dev/null; /usr/bin/ditto \"$dmg_mount/" & app_name & ".app\" \"$verified_app\"; /usr/bin/hdiutil detach \"$dmg_mount\" -force >/dev/null; dmg_attached=0; /bin/rm -f \"$verified_dmg\"; else /usr/bin/ditto " & source_path_q & " \"$verified_app\"; fi; /usr/sbin/chown -R root:wheel \"$verified_app\"; /bin/chmod -R go-w \"$verified_app\";"
+	    set prepare_verified to "verified_dir=$(/usr/bin/mktemp -d /tmp/.rustdeskupdate-verified.XXXXXX); /bin/chmod 0700 \"$verified_dir\"; verified_app=\"$verified_dir/" & app_name & ".app\"; dmg_attached=0; if [ -n " & expected_sha256_q & " ]; then verified_dmg=\"$verified_dir/update.dmg\"; /bin/cp " & source_path_q & " \"$verified_dmg\"; /usr/sbin/chown root:wheel \"$verified_dmg\"; /bin/chmod 0400 \"$verified_dmg\"; actual_sha256=$(/usr/bin/env -i /usr/bin/shasum -a 256 \"$verified_dmg\"); actual_sha256=${actual_sha256%% *}; if [ \"$actual_sha256\" != " & expected_sha256_q & " ]; then echo 'Update DMG SHA256 mismatch' >&2; exit 1; fi; dmg_mount=\"$verified_dir/mount\"; /bin/mkdir \"$dmg_mount\"; dmg_attached=1; " & attach_dmg & "; /usr/bin/ditto \"$dmg_mount/" & app_name & ".app\" \"$verified_app\"; " & detach_dmg & "; dmg_attached=0; /bin/rm -f \"$verified_dmg\"; else /usr/bin/ditto " & source_path_q & " \"$verified_app\"; fi; /usr/sbin/chown -R root:wheel \"$verified_app\"; /bin/chmod -R go-w \"$verified_app\";"
 	    set validate_verified_app to "candidate_bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \"$verified_app/Contents/Info.plist\"); if [ -z " & expected_bundle_id_q & " ] || [ \"$candidate_bundle_id\" != " & expected_bundle_id_q & " ]; then echo 'Update app bundle identifier mismatch' >&2; exit 1; fi; if [ -e " & app_bundle_q & " ]; then installed_bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' " & installed_info_q & "); if [ \"$installed_bundle_id\" != " & expected_bundle_id_q & " ]; then echo 'Installed app bundle identifier mismatch' >&2; exit 1; fi; fi;"
 	    set prepare_swap_paths to "temp_bundle=" & app_bundle_q & ".new.$$; old_bundle=" & app_bundle_q & ".old.$$;"
 	    set cleanup_swap_paths to "rm -rf \"$temp_bundle\" \"$old_bundle\";"
@@ -80,7 +95,7 @@ const PRIVILEGED_UPDATE_BODY: &str = r#"
 	    set install_staged_bundle to "mv \"$temp_bundle\" " & app_bundle_q & "; bundle_swapped=1;"
 	    set restore_installed_owner to "if [ " & quoted form of restore_owner & " = '1' ]; then chown -R " & user_name_q & ":staff " & app_bundle_q & "; fi;"
 	    set rollback_bundle to "if [ \"${bundle_backed_up:-0}\" -eq 1 ]; then if [ ! -e \"$old_bundle\" ]; then rollback_status=1; elif ! rm -rf " & app_bundle_q & "; then rollback_status=1; elif ! mv \"$old_bundle\" " & app_bundle_q & "; then rollback_status=1; fi; elif [ \"${bundle_swapped:-0}\" -eq 1 ]; then rm -rf " & app_bundle_q & " || rollback_status=1; fi;"
-	    set cleanup_verified to "if [ \"${dmg_attached:-0}\" -eq 1 ]; then /usr/bin/hdiutil detach \"$dmg_mount\" -force >/dev/null 2>&1 || cleanup_status=1; fi; if [ -n \"${temp_bundle:-}\" ]; then rm -rf \"$temp_bundle\" || cleanup_status=1; fi; if [ -n \"${verified_dir:-}\" ]; then rm -rf \"$verified_dir\" || cleanup_status=1; fi;"
+	    set cleanup_verified to "if [ \"${dmg_attached:-0}\" -eq 1 ]; then " & detach_dmg & " || cleanup_status=1; fi; if [ -n \"${temp_bundle:-}\" ]; then rm -rf \"$temp_bundle\" || cleanup_status=1; fi; if [ -n \"${verified_dir:-}\" ]; then rm -rf \"$verified_dir\" || cleanup_status=1; fi;"
 	    set rollback_update to "status=$?; trap - EXIT; set +e; cleanup_status=0; if [ \"${transaction_started:-0}\" -eq 1 ] && [ \"${transaction_committed:-0}\" -ne 1 ]; then rollback_status=0;" & rollback_bundle & "if [ \"$rollback_status\" -ne 0 ]; then status=1; fi; fi; if [ \"${rollback_status:-0}\" -eq 0 ]; then " & cleanup_verified & "fi; if [ \"$cleanup_status\" -ne 0 ] && [ \"${transaction_committed:-0}\" -ne 1 ]; then status=1; elif [ \"$cleanup_status\" -ne 0 ]; then echo 'UPDATE_CLEANUP_FAILED_AFTER_COMMIT'; fi; exit \"$status\";"
 	    set commit_update to "transaction_committed=1; if ! rm -rf \"$old_bundle\"; then echo 'UPDATE_CLEANUP_FAILED_AFTER_COMMIT'; fi;"
 	    set copy_files to prepare_swap_paths & cleanup_swap_paths & stage_bundle & protect_staged_bundle & "transaction_started=1;" & move_current_bundle & install_staged_bundle & restore_installed_owner & commit_update
@@ -123,6 +138,14 @@ extern "C" {
 
 pub fn major_version() -> u32 {
     unsafe { majorVersion() }
+}
+
+pub(crate) fn is_host_unreachable_error(err: &hbb_common::anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|err| err.raw_os_error() == Some(hbb_common::libc::EHOSTUNREACH))
+    })
 }
 
 pub fn is_process_trusted(prompt: bool) -> bool {
@@ -411,6 +434,9 @@ enum UpdateSource {
 fn log_update_cleanup_warning(output: &std::process::Output) {
     if String::from_utf8_lossy(&output.stdout).contains(UPDATE_CLEANUP_FAILED_AFTER_COMMIT) {
         log::warn!("Update committed, but temporary update cleanup failed");
+    }
+    if String::from_utf8_lossy(&output.stdout).contains(UPDATE_DMG_FALLBACK) {
+        log::warn!("diskutil did not open or close the DMG; fell back to hdiutil");
     }
 }
 
@@ -920,7 +946,7 @@ pub fn is_locked() -> bool {
         Ok(output) => {
             let output_str = String::from_utf8_lossy(&output.stdout);
             // Although `"CGSSessionScreenIsLocked"=Yes` was printed on my macOS,
-            // I also check `"CGSSessionScreenIsLocked"=true` for better compability.
+            // I also check `"CGSSessionScreenIsLocked"=true` for better compatibility.
             output_str.contains("\"CGSSessionScreenIsLocked\"=Yes")
                 || output_str.contains("\"CGSSessionScreenIsLocked\"=true")
         }
@@ -1320,6 +1346,41 @@ fn verify_update_app_identity(installed: &Path, candidate: &Path) -> ResultType<
     Ok(())
 }
 
+/// Sense Remote (Sürüm 22): part of the root update script: which sessions must have their agent
+/// (`--server`) running after the update. The idle check counts a session without one as idle
+/// (`update/idle_ipc.rs`), but upstream's script then refused at its first step, so such a Mac
+/// (an agent that keeps failing, a session just opened) could never be updated, and each try ended
+/// as `health_timeout`. The agents get some seconds; after that only the sessions that have one
+/// before the update must have one after it. The daemon is always required.
+/// Uses `agent_pid_for_uid` and `agent_process_matches` of the script.
+fn sense_agent_choice(app_name: &str, uid_list: &str) -> String {
+    format!(
+        r#"required_uids="{uid_list}"
+agent_required() {{
+    case " $required_uids " in
+        *" $1 "*) return 0 ;;
+    esac
+    return 1
+}}
+running_agent_uids() {{
+    for checked_uid in {uid_list}; do
+        checked_pid=$(agent_pid_for_uid "$checked_uid" || true)
+        if [ -n "$checked_pid" ] && [ -S "/tmp/{app_name}-$checked_uid/ipc" ] && \
+           agent_process_matches "$checked_uid" "$checked_pid"; then
+            printf '%s ' "$checked_uid"
+        fi
+    done
+}}
+choose_required_agents() {{
+    for _ in $(/usr/bin/seq 1 "$1"); do
+        capture_agent_snapshot && return 0
+        sleep 1
+    done
+    required_uids=$(running_agent_uids)
+}}"#
+    )
+}
+
 /// Performs a silent update from a DMG file without any osascript dialog.
 /// Must be called from a process running as root (e.g. the service binary).
 pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> ResultType<()> {
@@ -1495,7 +1556,7 @@ bootstrap_agent() {{
 }}
 bootstrap_agents() {{
     for agent_uid in {uid_list}; do
-        bootstrap_agent "$agent_uid" || return 1
+        bootstrap_agent "$agent_uid" || ! agent_required "$agent_uid" || return 1
     done
 }}
 loginwindow_asid() {{
@@ -1669,9 +1730,10 @@ stop_agents() {{
     done
     return 1
 }}
+{agent_choice}
 capture_agent_snapshot() {{
     agent_pids=""
-    for agent_uid in {uid_list}; do
+    for agent_uid in $required_uids; do
         agent_pid=$(agent_pid_for_uid "$agent_uid" || true)
         [ -n "$agent_pid" ] || return 1
         [ -S "/tmp/{app_name}-$agent_uid/ipc" ] || return 1
@@ -1836,6 +1898,7 @@ for agent_uid in {uid_list}; do
         fi
     done
 done
+choose_required_agents 30
 if ! capture_agent_snapshot; then
     echo "[root-update] old LaunchAgent readiness check failed before shutdown" >> {tmp_dir}/rustdesk_root_update.log
     exit 1
@@ -1967,6 +2030,7 @@ rm -rf {tmp_dir}
         app_bundle = app_bundle,
         src_app = src_app,
         uid_list = uid_list,
+        agent_choice = sense_agent_choice(&app_name, &uid_list),
         daemon_plist = daemon_plist,
         agent_plist = agent_plist,
         tmp_dir = tmp_dir,
@@ -2265,8 +2329,85 @@ pub(crate) fn get_bundle_id() -> Option<String> {
 }
 
 #[cfg(test)]
+mod network_error_tests {
+    use super::is_host_unreachable_error;
+    use hbb_common::{anyhow, libc, thiserror};
+    use std::io;
+
+    #[derive(Debug, thiserror::Error)]
+    #[error("transport error: {0}")]
+    struct TransportError(#[source] io::Error);
+
+    #[test]
+    fn host_unreachable_matches_direct_and_context_errors() {
+        for (code, expected) in [(libc::EHOSTUNREACH, true), (libc::ECONNREFUSED, false)] {
+            let err = anyhow::Error::new(io::Error::from_raw_os_error(code));
+            assert_eq!(is_host_unreachable_error(&err), expected);
+            assert_eq!(is_host_unreachable_error(&err.context("connect")), expected);
+        }
+    }
+
+    #[test]
+    fn host_unreachable_matches_nested_sources() {
+        for (code, expected) in [(libc::EHOSTUNREACH, true), (libc::ECONNREFUSED, false)] {
+            let err = anyhow::Error::new(TransportError(io::Error::from_raw_os_error(code)))
+                .context("connect");
+            assert_eq!(is_host_unreachable_error(&err), expected);
+        }
+    }
+}
+
+#[cfg(test)]
 mod update_tests {
     use super::*;
+
+    /// Runs `sense_agent_choice` with stand-ins for the script's own functions: agents run for
+    /// `running`; `late` = the agent of 502 appears after the first look.
+    fn required_after_choice(name: &str, running: &str, late: bool) -> String {
+        let app = format!("SenseChoice{name}{}", std::process::id());
+        let mut sockets = Vec::new();
+        for uid in ["501", "502"] {
+            let dir = format!("/tmp/{app}-{uid}");
+            std::fs::create_dir_all(&dir).unwrap();
+            let socket = format!("{dir}/ipc");
+            let _ = std::fs::remove_file(&socket);
+            sockets.push(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+        }
+        let script = format!(
+            r#"looks=0
+running="{running}"
+agent_process_matches() {{ return 0; }}
+agent_pid_for_uid() {{ case " $running " in *" $1 "*) echo 1 ;; *) return 1 ;; esac; }}
+capture_agent_snapshot() {{
+    looks=$((looks + 1))
+    [ "$looks" -gt 1 ] && [ {late} = true ] && running="501 502"
+    for uid in $required_uids; do agent_pid_for_uid "$uid" >/dev/null || return 1; done
+}}
+{}
+choose_required_agents 2
+for uid in 501 502; do agent_required "$uid" && printf '%s ' "$uid"; done
+capture_agent_snapshot && echo ready
+"#,
+            sense_agent_choice(&app, "501 502")
+        );
+        let output = Command::new("/bin/bash").args(["-c", &script]).output().unwrap();
+        for uid in ["501", "502"] {
+            let _ = std::fs::remove_dir_all(format!("/tmp/{app}-{uid}"));
+        }
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
+    #[test]
+    fn a_session_without_an_agent_does_not_stop_the_update() {
+        // Both run: both must run afterwards.
+        assert_eq!(required_after_choice("a", "501 502", false), "501 502 ready");
+        // A session just opened: waited for.
+        assert_eq!(required_after_choice("b", "501", true), "501 502 ready");
+        // One never has an agent: only the other one is required.
+        assert_eq!(required_after_choice("c", "501", false), "501 ready");
+        // None: the daemon alone decides.
+        assert_eq!(required_after_choice("d", "", false), "ready");
+    }
 
     #[test]
     fn update_tree_rejects_framework_root_symlink() {

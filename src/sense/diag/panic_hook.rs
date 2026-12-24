@@ -16,7 +16,11 @@ pub fn install() {
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 record(info.payload(), info.location());
             }));
-            previous(info);
+            // The daemon's error output is a file every user can read; its message is kept in
+            // root's own profile (`record`).
+            if !super::writer::readable_by_all() {
+                previous(info);
+            }
         }));
     });
 }
@@ -41,16 +45,29 @@ pub fn panic_fields(payload: &(dyn Any + Send), location: Option<&Location<'_>>,
     })
 }
 
+/// Sense Remote (Sürüm 22): the macOS root daemon's events are readable by every user of the
+/// computer; the message of its panic (it can hold paths or values) stays out, the place stays.
+fn without_message(mut fields: Value) -> Value {
+    fields["panik"] = Value::Null;
+    fields
+}
+
 fn record(payload: &(dyn Any + Send), location: Option<&Location<'_>>) {
     let thread = std::thread::current();
-    let fields = panic_fields(payload, location, thread.name());
+    let mut fields = panic_fields(payload, location, thread.name());
     let t = super::now_ms();
     let process = super::process_name();
     let session = super::session_nonblocking();
+    if super::writer::readable_by_all() {
+        if let Some(line) = super::line::build_line(t, "error", "rust_panic", process, session.as_deref(), &fields) {
+            super::writer::append_now(&super::writer::events_dir(), process, &line);
+        }
+        fields = without_message(fields);
+    }
     if let Some(line) = super::line::build_line(t, "error", "rust_panic", process, session.as_deref(), &fields) {
         super::writer::write_now(process, &line);
     }
-    super::crash::write_panic_flag(&super::writer::events_dir(), t, process, session.as_deref());
+    super::crash::write_panic_flag(&super::writer::own_dir(), t, process, session.as_deref());
 }
 
 #[cfg(test)]
@@ -79,6 +96,15 @@ mod tests {
         assert_eq!(v["is_parcacigi"], "sense-log-upload");
         assert!(v["yer"].as_str().unwrap().contains("panic_hook.rs:"));
         assert!(!line.contains("hunter2") && !line.contains("ayse@example.com"), "{line}");
+    }
+
+    #[test]
+    fn the_root_daemons_line_has_the_place_but_not_the_message() {
+        let payload: Box<dyn Any + Send> = Box::new(String::from("gizli metin"));
+        let fields = without_message(panic_fields(&*payload, Some(Location::caller()), Some("t")));
+        let line = crate::sense::diag::line::build_line(10, "error", "rust_panic", "service", None, &fields).unwrap();
+        assert!(!line.contains("gizli"), "{line}");
+        assert!(line.contains("panic_hook.rs:"), "{line}");
     }
 
     #[test]

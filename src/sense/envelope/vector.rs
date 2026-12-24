@@ -138,6 +138,10 @@ fn vector_cases_match_result_client() {
                 serde_json::from_value(options.clone()).unwrap();
             assert_eq!(verified.body.config_options, options, "{name}");
         }
+        let floor: Option<Vec<crate::sense::person_floor::Entry>> = case
+            .get("sense_person_floor")
+            .map(|list| serde_json::from_value(list.clone()).unwrap());
+        assert_eq!(verified.body.sense_person_floor, floor, "{name}");
         let role = verified.body.sense_role.map(|role| match role {
             PanelRole::Host => "host",
             PanelRole::Controller => "controller",

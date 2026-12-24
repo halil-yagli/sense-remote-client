@@ -21,12 +21,13 @@
 //! Limits (for the security review): the envelope is public signed data kept in the Controller
 //! user's config folder; whoever copies it from that computer could present it for up to its
 //! `exp` while claiming that computer's id. It still needs the Host's password. The envelope
-//! does not list which Hosts the person may reach (the panel's project visibility does that on
-//! the Controller's list), so the Host checks the person and the permissions, not the project.
+//! does not list which Hosts the person may reach; the Host's own envelope names the people who
+//! may not reach it (`person_floor`, Sürüm 22), which the Host has from its last heartbeat.
 
 use super::{
     envelope_keys::TrustedKey,
     grants::{self, Reason},
+    person_floor::{self, Person},
 };
 use hbb_common::{
     base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _},
@@ -45,11 +46,21 @@ pub struct Actor {
     /// Catalogue order, as signed (`grants::APP_PERMISSIONS`).
     pub perms: Vec<String>,
     pub exp: i64,
+    /// Sürüm 22: the panel's id of the person, and when this proof was issued.
+    pub uid: String,
+    pub iat: i64,
 }
 
 impl Actor {
     pub fn has(&self, perm: &str) -> bool {
         self.perms.iter().any(|p| p == perm)
+    }
+
+    pub fn person(&self) -> Person {
+        Person {
+            uid: self.uid.clone(),
+            iat: self.iat,
+        }
     }
 }
 
@@ -58,14 +69,25 @@ impl Actor {
 pub enum Refusal {
     Missing,
     Invalid(Reason),
+    /// Sürüm 22: valid, but issued before the panel changed what this person may do.
+    Outdated,
     NoConnect,
+}
+
+impl From<person_floor::Ended> for Refusal {
+    fn from(ended: person_floor::Ended) -> Self {
+        match ended {
+            person_floor::Ended::Outdated => Refusal::Outdated,
+            person_floor::Ended::Blocked => Refusal::NoConnect,
+        }
+    }
 }
 
 impl Refusal {
     pub fn code(self) -> &'static str {
         match self {
             Refusal::Missing => "actor_missing",
-            Refusal::Invalid(_) => "actor_invalid",
+            Refusal::Invalid(_) | Refusal::Outdated => "actor_invalid",
             Refusal::NoConnect => "actor_no_connect",
         }
     }
@@ -122,6 +144,8 @@ pub fn verify_proof(
         email: checked.email,
         perms: checked.perms,
         exp: checked.exp,
+        uid: checked.uid,
+        iat: checked.iat,
     };
     if !actor.has("connect") {
         return Err(Refusal::NoConnect);
@@ -147,7 +171,15 @@ pub fn verify_proof_now(proof: &str, peer_id: &str) -> Result<Actor, Refusal> {
             clock::is_known()
         );
     }
-    checked
+    let actor = checked?;
+    // Sense Remote (Sürüm 22): not when the panel changed this person's access since.
+    match person_floor::ended_now(&actor.person()) {
+        None => Ok(actor),
+        Some(ended) => {
+            log::warn!("Sense Remote: controller proof does not count here: {ended:?}");
+            Err(ended.into())
+        }
+    }
 }
 
 /// Sense Remote (Sürüm 21): the time a proof is checked against. A Host whose own clock is wrong
@@ -408,6 +440,12 @@ mod tests {
             ["connect", "control", "file_transfer", "restart_remote"]
         );
         assert!(host_check("ok_all_app_permissions").is_ok());
+        // The person and the issue time are the signed ones.
+        let v = vector();
+        let p = case(&v, "ok_technical")["envelope"]["p"].as_str().unwrap();
+        let signed: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(p).unwrap()).unwrap();
+        assert_eq!(actor.uid, signed["uid"].as_str().unwrap());
+        assert_eq!(actor.iat, signed["iat"].as_i64().unwrap());
     }
 
     #[test]
@@ -587,6 +625,7 @@ mod tests {
     fn refusal_codes() {
         assert_eq!(Refusal::Missing.code(), "actor_missing");
         assert_eq!(Refusal::Invalid(Reason::Expired).code(), "actor_invalid");
+        assert_eq!(Refusal::Outdated.code(), "actor_invalid");
         assert_eq!(Refusal::NoConnect.code(), "actor_no_connect");
     }
 
@@ -621,6 +660,8 @@ mod tests {
             email: "calisan@example.test".to_owned(),
             perms: perms.iter().map(|p| (*p).to_owned()).collect(),
             exp: 0,
+            uid: "usr_01".to_owned(),
+            iat: 0,
         }
     }
 

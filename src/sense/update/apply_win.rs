@@ -252,6 +252,8 @@ pub struct Observed {
     pub id: String,
     pub key_hash: String,
     pub api_server_is_builtin: bool,
+    /// Sense Remote (Sürüm 22, KG-1): `copy_check` found this installation's copy complete.
+    pub copied_for: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -260,6 +262,47 @@ pub enum SelfCheck {
     NotMine,
     Healthy,
     Unhealthy,
+    /// Sense Remote (Sürüm 22): this version started but its copy was never finished (a power cut
+    /// in the middle of it). Nothing is written: the guard rolls back when its time is over.
+    HalfCopied,
+}
+
+/// Pure: the running update of `my_version` (its `started_at`), 0 = none (a first installation).
+pub fn attempt_of(state: Option<&Persisted>, my_version: u32) -> i64 {
+    state
+        .filter(|s| {
+            my_version > 0 && s.state == StoredState::Installing && s.target == Some(my_version)
+        })
+        .and_then(|s| s.started_at)
+        .unwrap_or(0)
+}
+
+/// Pure: what `copy_check` leaves in the store: `Ok(started_at)` = write `CopiedFor`,
+/// `Err(state)` = write that state. `None` = the `attempt` the script was written for is not
+/// the running one (or there is none).
+pub fn copy_outcome(
+    state: Option<&Persisted>,
+    my_version: u32,
+    attempt: i64,
+    complete: bool,
+) -> Option<Result<i64, Persisted>> {
+    if attempt == 0 || attempt_of(state, my_version) != attempt {
+        return None;
+    }
+    if complete {
+        return Some(Ok(attempt));
+    }
+    state.map(|state| Err(broken_copy_state(state)))
+}
+
+/// `unhealthy` + `install_failed`: every guard since version 3 rolls back at its next run.
+pub fn broken_copy_state(before: &Persisted) -> Persisted {
+    Persisted {
+        state: StoredState::Unhealthy,
+        last_error: Some(UpdateError::InstallFailed),
+        healthy_at: None,
+        ..before.clone()
+    }
 }
 
 /// Pure §5.3 decision. `FromId` / `FromKeyHash` are compared when stored (the manual move from
@@ -272,6 +315,9 @@ pub fn check_self(state: Option<&Persisted>, my_version: u32, observed: &Observe
     if my_version == 0 || state.state != StoredState::Installing || state.target != Some(my_version)
     {
         return SelfCheck::NotMine;
+    }
+    if state.started_at.is_none() || observed.copied_for != state.started_at {
+        return SelfCheck::HalfCopied;
     }
     let same = |stored: &Option<String>, now: &str| stored.as_deref().map_or(true, |s| s == now);
     if observed.role_installed
@@ -374,9 +420,22 @@ fn now_s() -> i64 {
 
 #[cfg(windows)]
 pub use win::{
-    download_dir_path, install, prepare_download_dir, prepare_update_dir, remove_guard, roll_back,
-    self_check, upgrade_local,
+    copy_attempt, copy_finished, download_dir_path, guard_watch_file, install, prepare_download_dir, prepare_update_dir,
+    remove_guard, roll_back, self_check, upgrade_local,
 };
+
+/// Sense Remote (Sürüm 22, KG-1): the result of `copy_check` goes into the store.
+#[cfg(not(windows))]
+pub fn copy_finished(attempt: i64, complete: bool) -> Result<(), String> {
+    let _ = (attempt, complete);
+    Ok(())
+}
+
+/// Sense Remote (Sürüm 22): `guard_watch`'s file.
+#[cfg(not(windows))]
+pub fn guard_watch_file() -> Option<PathBuf> {
+    None
+}
 
 /// Where downloads go (the privileged folder), path only: no file system work, no ACL, no
 /// process. `None` on a platform without updates.
@@ -652,6 +711,10 @@ mod win {
         program_data().map(|pd| dl_dir(&pd))
     }
 
+    pub fn guard_watch_file() -> Option<PathBuf> {
+        program_data().map(|pd| update_dir(&pd).join(crate::sense::update::guard_watch::FILE))
+    }
+
     pub fn prepare_update_dir() -> Option<PathBuf> {
         let result = (|| {
             let pd = program_data().ok_or("no ProgramData")?;
@@ -701,12 +764,38 @@ mod win {
 
     /// The installation folder as the registry knows it; checked like every command path.
     fn install_dir() -> Result<PathBuf, String> {
-        let (_, path, _, exe) = crate::platform::get_install_info();
-        let path = PathBuf::from(path);
-        if !is_safe_path(&path) || !Path::new(&exe).is_file() || !plain_dir(&path)? {
+        let path = restore_dir()?;
+        let (_, _, _, exe) = crate::platform::get_install_info();
+        if !Path::new(&exe).is_file() || !plain_dir(&path)? {
             return Err("not installed".to_owned());
         }
         Ok(path)
+    }
+
+    /// Sense Remote (Sürüm 22): the same folder for a rollback. An interrupted copy can leave it
+    /// without the program, or gone: exactly then the old version has to come back.
+    fn restore_dir() -> Result<PathBuf, String> {
+        let (_, path, _, _) = crate::platform::get_install_info();
+        let path = PathBuf::from(path);
+        if !is_safe_path(&path) {
+            return Err("no installation folder".to_owned());
+        }
+        plain_dir(&path)?;
+        Ok(path)
+    }
+
+    /// The update the script being written belongs to; 0 = none.
+    pub fn copy_attempt() -> i64 {
+        attempt_of(store::read().ok().flatten().as_ref(), current_version())
+    }
+
+    pub fn copy_finished(attempt: i64, complete: bool) -> Result<(), String> {
+        let state = store::read()?;
+        match copy_outcome(state.as_ref(), current_version(), attempt, complete) {
+            None => Ok(()),
+            Some(Ok(started_at)) => crate::sense::update::store_win::store_copied_for(started_at),
+            Some(Err(broken)) => store::write(&broken),
+        }
     }
 
     fn register_guard(update: &Path, exe: &Path) -> Result<(), String> {
@@ -900,8 +989,17 @@ mod win {
             verified.cleanup();
             return Err(UpdateError::InstallFailed);
         }
+        // Sense Remote (S22, IG-6): an older version's window makes a key of its own when it
+        // opens before the service answers, so a rollback does not bring the window back. Looked
+        // up before the start (slow), closed right after it: a failed start closes nothing, and
+        // `--update` finds none to open again.
+        let windows = (job.kind == JobKind::Rollback)
+            .then(crate::platform::windows::sense_main_windows);
         match crate::platform::launch_privileged_process(session, &command) {
             Ok(handle) if !handle.is_null() => {
+                if let Some(windows) = windows {
+                    windows.close();
+                }
                 unsafe { winapi::um::handleapi::CloseHandle(handle) };
                 log::info!("Sense Remote: update {} started", job.version);
                 // The started `--update` schedules the removal of its own verified copy.
@@ -939,7 +1037,7 @@ mod win {
             Some(pd) => prev_dir(&pd),
             None => return Err(UpdateError::RollbackFailed),
         };
-        let install = match install_dir() {
+        let install = match restore_dir() {
             Ok(install) if prev.join(INSTALLED_EXE).is_file() => install,
             _ => {
                 log::error!("Sense Remote: rollback has no old version to restore");
@@ -996,6 +1094,7 @@ mod win {
             id,
             key_hash,
             api_server_is_builtin: crate::sense::api_server() == crate::sense::API_SERVER,
+            copied_for: crate::sense::update::store_win::copied_for(),
         };
         let mut state = state;
         match check_self(Some(&state), mine, &observed) {
@@ -1013,6 +1112,10 @@ mod win {
                     }
                 }
                 Ok(())
+            }
+            SelfCheck::HalfCopied => {
+                log::error!("Sense Remote: update to {mine} was not copied completely; the guard rolls back");
+                Err(UpdateError::InstallFailed)
             }
             SelfCheck::Healthy => {
                 if let Err(err) = crate::sense::update::store_win::store_installed_version(mine) {
@@ -1088,6 +1191,12 @@ mod win {
             }
             Err(err) => {
                 log::error!("Sense Remote: manual update failed: {err}");
+                // Sense Remote (Sürüm 22): files may have changed already. The guard stays and
+                // puts the whole old version back.
+                if let Ok(Some(state)) = store::read() {
+                    write_state(&broken_copy_state(&state));
+                    armed.disarm();
+                }
                 UPGRADE_FAILED
             }
         }
@@ -1118,6 +1227,43 @@ mod tests {
             id: "123456789".to_owned(),
             key_hash: key_hash(b"pk"),
             api_server_is_builtin: true,
+            copied_for: Some(1_795_000_000),
+        }
+    }
+
+    // Sense Remote (Sürüm 22, KG-1): what an interrupted or failed copy ends in, step by step.
+    #[test]
+    fn an_unfinished_copy_never_becomes_the_installed_version() {
+        use crate::sense::update::guard::{decide, GuardAction, HEALTH_TIMEOUT_S};
+        let state = installing(4);
+        let started = state.started_at.unwrap();
+        // Power cut in the middle: the new program may start, but nobody checked its copy.
+        for copied_for in [None, Some(started - 9_000)] {
+            let half = Observed { copied_for, ..observed() };
+            assert_eq!(check_self(Some(&state), 4, &half), SelfCheck::HalfCopied);
+        }
+        // The state stays `installing`, so the guard rolls back when its time is over.
+        assert_eq!(decide(&Ok(Some(state.clone())), started + HEALTH_TIMEOUT_S + 1), GuardAction::RollBack);
+        // The script saw the failure: the guard rolls back at once, the reason stays.
+        let Some(Err(broken)) = copy_outcome(Some(&state), 4, started, false) else {
+            panic!("no state for a failed copy");
+        };
+        assert_eq!(decide(&Ok(Some(broken.clone())), started), GuardAction::RollBack);
+        assert_eq!(check_self(Some(&broken), 4, &observed()), SelfCheck::NotMine);
+        assert_eq!(rolled_back_state(&broken).last_error, Some(UpdateError::InstallFailed));
+        // Complete: this installation's start time, and the self-check goes on.
+        assert_eq!(copy_outcome(Some(&state), 4, started, true), Some(Ok(started)));
+        // A first installation, or an update of another version: nothing is written.
+        assert_eq!(copy_outcome(None, 4, 0, true), None);
+        assert_eq!(copy_outcome(Some(&state), 5, started, false), None);
+        assert_eq!(copy_outcome(Some(&rolled_back_state(&state)), 4, started, false), None);
+        // A late script of an earlier try of the same version says nothing about this one.
+        assert_eq!(attempt_of(Some(&state), 4), started);
+        assert_eq!(attempt_of(None, 4), 0);
+        for late in [0, started - 9_000] {
+            for complete in [true, false] {
+                assert_eq!(copy_outcome(Some(&state), 4, late, complete), None);
+            }
         }
     }
 

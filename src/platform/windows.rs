@@ -71,7 +71,9 @@ use winapi::{
     },
 };
 use windows::Win32::{
-    Foundation::{CloseHandle as WinCloseHandle, HANDLE as WinHANDLE},
+    Foundation::{
+        CloseHandle as WinCloseHandle, ERROR_SERVICE_DOES_NOT_EXIST, HANDLE as WinHANDLE,
+    },
     Security::{
         GetTokenInformation as WinGetTokenInformation, IsWellKnownSid, TokenUser,
         WinLocalSystemSid, TOKEN_QUERY as WIN_TOKEN_QUERY, TOKEN_USER,
@@ -83,16 +85,19 @@ use windows::Win32::{
     System::Threading::{
         OpenProcess as WinOpenProcess, OpenProcessToken as WinOpenProcessToken,
         QueryFullProcessImageNameW as WinQueryFullProcessImageNameW,
+        TerminateProcess as WinTerminateProcess,
         PROCESS_QUERY_LIMITED_INFORMATION as WIN_PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_TERMINATE as WIN_PROCESS_TERMINATE,
     },
 };
 use windows_service::{
     define_windows_service,
     service::{
-        ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus,
-        ServiceType,
+        ServiceAccess, ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState,
+        ServiceStatus, ServiceType,
     },
     service_control_handler::{self, ServiceControlHandlerResult},
+    service_manager::{ServiceManager, ServiceManagerAccess},
 };
 use winreg::{enums::*, RegKey};
 
@@ -100,6 +105,7 @@ mod acl;
 pub(crate) mod installer_files;
 mod installer_handoff;
 mod installer_shell;
+pub(crate) mod keyboard;
 mod verified_update;
 mod msi_registry;
 pub(crate) use acl::current_process_user_sid_string;
@@ -1588,6 +1594,31 @@ pub fn remove_meta_toml_cmd(is_msi: bool, path: &str) -> String {
     }
 }
 
+fn resolve_firewall_rules(
+    args: impl Iterator<Item = OsString>,
+    read_saved: impl FnOnce() -> io::Result<String>,
+) -> &'static str {
+    let value = args
+        .filter_map(|arg| {
+            let arg = arg.to_string_lossy();
+            let (key, value) = arg.split_once('=')?;
+            key.eq_ignore_ascii_case("FIREWALLRULES")
+                .then(|| value.to_owned())
+        })
+        .last()
+        .map(Ok)
+        .unwrap_or_else(read_saved);
+    let error = match value.as_deref() {
+        Ok("0" | "N" | "n") => return "0",
+        Ok("1" | "Y" | "y") => return "1",
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return "1",
+        Err(error) => error.to_string(),
+        _ => "FIREWALLRULES must be 0, 1, Y, or N".to_owned(),
+    };
+    log::warn!("Failed to resolve FIREWALLRULES: {error}; using the default value 1 and continuing installation");
+    "1"
+}
+
 fn get_after_install(
     exe: &str,
     reg_value_start_menu_shortcuts: Option<String>,
@@ -1596,6 +1627,12 @@ fn get_after_install(
 ) -> String {
     let app_name = crate::get_app_name();
     let ext = app_name.to_lowercase();
+    // Resolve the saved choice before the reinstall script deletes its registry key.
+    let firewall_rules = resolve_firewall_rules(std::env::args_os().skip(1), || {
+        RegKey::predef(HKEY_CLASSES_ROOT)
+            .open_subkey(format!(".{ext}"))?
+            .get_value("FIREWALLRULES")
+    });
     let nested_exe = escape_nested_cmd_ampersands(exe);
 
     // reg delete HKEY_CURRENT_USER\Software\Classes for
@@ -1643,8 +1680,12 @@ fn get_after_install(
     reg add HKEY_CLASSES_ROOT\\{ext}\\shell\\open /f
     reg add HKEY_CLASSES_ROOT\\{ext}\\shell\\open\\command /f
     reg add HKEY_CLASSES_ROOT\\{ext}\\shell\\open\\command /f /ve /t REG_SZ /d \"\\\"{nested_exe}\\\" \\\"%%1\\\"\"
+    reg add HKEY_CLASSES_ROOT\\.{ext} /f /v FIREWALLRULES /t REG_SZ /d \"{firewall_rules}\"
+    if not \"%errorlevel%\"==\"0\" echo WARNING: Failed to save FIREWALLRULES. Continuing installation; future upgrades may use the default. 1>&2
+    if \"{firewall_rules}\"==\"1\" (
     netsh advfirewall firewall add rule name=\"{app_name} Service\" dir=out action=allow program=\"{exe}\" enable=yes
     netsh advfirewall firewall add rule name=\"{app_name} Service\" dir=in action=allow program=\"{exe}\" enable=yes
+    )
     {create_service}
     reg add HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System /f /v SoftwareSASGeneration /t REG_DWORD /d 1
     ", create_service=get_create_service(&exe))
@@ -1806,6 +1847,7 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
 chcp 65001
 md \"{path}\"
 {copy_exe}
+{finish_copy}
 reg add {subkey} /f
 reg add {subkey} /f /v DisplayIcon /t REG_SZ /d \"{display_icon}\"
 reg add {subkey} /f /v DisplayName /t REG_SZ /d \"{display_name}\"
@@ -1845,6 +1887,14 @@ copy /Y \"{tmp_path}\\{uninstall_shortcut_name}.lnk\" \"{path}\\\"
         sleep = if debug { "timeout 300" } else { "" },
         dels = if debug { "" } else { &dels },
         copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
+        // Sense Remote (Sürüm 22, KG-1): an incomplete copy ends here, before the role, the
+        // version and the service.
+        finish_copy = crate::sense::update::copy_check::script_line(
+            &src_exe,
+            &path,
+            crate::sense::update::apply_win::copy_attempt(),
+            "",
+        ),
         import_config = get_import_config(&exe),
     );
     run_cmds(
@@ -2057,6 +2107,47 @@ pub fn sense_ui_sessions() -> (Vec<u32>, Vec<u32>) {
         &["--tray"],
     ));
     (tray, main_window)
+}
+
+/// Sense Remote (S22, IG-6): the open main windows of this very program (not the tray, not the
+/// service, not another program of the same name). Every session: the file they run is replaced
+/// for all of them, and `update_me` closes them all anyway.
+pub struct SenseMainWindows(Vec<WinHANDLE>);
+
+pub fn sense_main_windows() -> SenseMainWindows {
+    let name = format!("{}.exe", crate::get_app_name());
+    let Ok(own) = std::env::current_exe() else {
+        return SenseMainWindows(Vec::new());
+    };
+    let pids = crate::platform::get_pids_of_process_with_args::<_, &str>(&name, &[]);
+    SenseMainWindows(
+        pids.into_iter()
+            .map(|pid| pid.as_u32())
+            .filter(|pid| {
+                get_process_executable_path(*pid)
+                    .is_ok_and(|exe| crate::sense::winos::same_program(&exe, &own))
+            })
+            .filter_map(|pid| unsafe { WinOpenProcess(WIN_PROCESS_TERMINATE, false, pid) }.ok())
+            .collect(),
+    )
+}
+
+impl SenseMainWindows {
+    pub fn close(self) {
+        for process in &self.0 {
+            if let Err(err) = unsafe { WinTerminateProcess(*process, 0) } {
+                log::warn!("Sense Remote: a main window was not closed: {err}");
+            }
+        }
+    }
+}
+
+impl Drop for SenseMainWindows {
+    fn drop(&mut self) {
+        for process in &self.0 {
+            let _ = unsafe { WinCloseHandle(*process) };
+        }
+    }
 }
 
 /// Sense Remote (YŞ, #193): starts the tray again in the sessions it ran in and the main window
@@ -3602,21 +3693,25 @@ copy /Y \"%RUSTDESK_OUTPUT_DIR%\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsof
 }
 
 pub fn install_service() -> bool {
+    let Some(_installing) = crate::platform::InstallingService::try_new() else {
+        log::trace!("Service installation is already in progress");
+        return true;
+    };
     log::info!("Installing service...");
-    let _installing = crate::platform::InstallingService::new();
     let (_, path, _, exe) = get_install_info();
+    let previous_stop_service = Config::get_option("stop-service");
     Config::set_option("stop-service".into(), "".into());
     let cmds = match get_install_service_commands(&path, &exe) {
         Ok(cmds) => cmds,
         Err(err) => {
-            Config::set_option("stop-service".into(), "Y".into());
+            Config::set_option("stop-service".into(), previous_stop_service);
             log::error!("Failed to prepare service installation: {err}");
             return true;
         }
     };
     crate::ipc::EXIT_RECV_CLOSE.store(false, Ordering::Relaxed);
     if let Err(err) = run_cmds(cmds, false, "install") {
-        Config::set_option("stop-service".into(), "Y".into());
+        Config::set_option("stop-service".into(), previous_stop_service);
         crate::ipc::EXIT_RECV_CLOSE.store(true, Ordering::Relaxed);
         log::debug!("{err}");
         return true;
@@ -3823,6 +3918,7 @@ taskkill /F /IM {app_name}.exe{filter}
 {reg_cmd}
 {copy_exe}
 {rename_exe}
+{finish_copy}
 {remove_meta_toml}
 {restore_service_cmd}
 {uninstall_printer_cmd}
@@ -3832,6 +3928,14 @@ taskkill /F /IM {app_name}.exe{filter}
         app_name = app_name,
         copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
         rename_exe = rename_exe_cmd(&src_exe, &path)?,
+        // Sense Remote (Sürüm 22, KG-1): after an incomplete copy the service still starts (the
+        // computer stays reachable) and the guard puts the old version back.
+        finish_copy = crate::sense::update::copy_check::script_line(
+            &src_exe,
+            &path,
+            crate::sense::update::apply_win::copy_attempt(),
+            &restore_service_cmd,
+        ),
         remove_meta_toml = remove_meta_toml_cmd(is_msi.unwrap_or(true), &path),
         sleep = if debug { "timeout 300" } else { "" },
     );
@@ -4509,6 +4613,29 @@ pub fn is_service_running(service_name: &str) -> bool {
     unsafe {
         let service_name = wide_string(service_name);
         is_service_running_w(service_name.as_ptr() as _)
+    }
+}
+
+pub fn is_installed_daemon() -> bool {
+    const SERVICE_QUERY_LOG_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+    let service_name = crate::get_app_name();
+    let service = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+        .and_then(|manager| manager.open_service(&service_name, ServiceAccess::QUERY_STATUS));
+    match service {
+        Ok(_) => true,
+        Err(windows_service::Error::Winapi(error))
+            if error.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST.0 as i32) =>
+        {
+            false
+        }
+        Err(error) => {
+            hbb_common::throttled_log!(
+                SERVICE_QUERY_LOG_INTERVAL,
+                error,
+                "Failed to query service registration for {service_name}; suppressing installation tip: {error:?}"
+            );
+            true
+        }
     }
 }
 

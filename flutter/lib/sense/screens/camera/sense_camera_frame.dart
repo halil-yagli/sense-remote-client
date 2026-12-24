@@ -27,6 +27,7 @@ import '../../../models/model.dart' show FFI;
 import '../../../models/platform_model.dart' show bind;
 import '../../../models/state_model.dart' show stateGlobal;
 import '../../tokens/sense_tokens.dart';
+import '../session/layers/connect_cards.dart' show SenseConnectCard, SenseConnectCards, SenseConnectController;
 import 'sense_camera_bar.dart';
 import 'sense_camera_controls.dart';
 
@@ -51,6 +52,10 @@ class _SenseCameraTabFrameState extends State<SenseCameraTabFrame> {
   SenseCameraView? _view;
   Timer? _viewTimer;
 
+  /// S22: the connecting card of the shown camera ([_cardFirst]).
+  SenseConnectController? _cards;
+  bool _cardUp = false;
+
   @override
   void initState() {
     super.initState();
@@ -66,6 +71,7 @@ class _SenseCameraTabFrameState extends State<SenseCameraTabFrame> {
     _viewTimer?.cancel();
     stateGlobal.senseBottomBarHeight.value = 0;
     _ffi?.ffiModel.removeListener(_changed);
+    _cards?.removeListener(_cardChanged);
     super.dispose();
   }
 
@@ -73,8 +79,37 @@ class _SenseCameraTabFrameState extends State<SenseCameraTabFrame> {
     if (mounted) setState(() {});
   }
 
+  /// S22: the card is seen instead of the notice: an error or a question, or "Bağlanılıyor" of a
+  /// new try. The first connection's "Bağlanılıyor" waits for a picture that never comes while
+  /// the camera is refused: there the notice stays on top.
+  bool _cardFirst() {
+    final c = _cards;
+    final card = c?.card;
+    if (card == null || c!.hidden) return false;
+    final waiting = card == SenseConnectCard.connecting || card == SenseConnectCard.waitingAccept;
+    return !waiting || (_ffi?.ffiModel.senseReconnecting ?? false);
+  }
+
+  /// The card's notifications come every second; only a change matters here. It may come while
+  /// the page builds, so the rebuild waits.
+  void _cardChanged() {
+    if (_cardFirst() == _cardUp) return;
+    scheduleMicrotask(_changed);
+  }
+
+  void _watchCard(FFI? ffi) {
+    final c = ffi == null ? null : SenseConnectCards.find(ffi.id);
+    if (!identical(c, _cards)) {
+      _cards?.removeListener(_cardChanged);
+      c?.addListener(_cardChanged);
+      _cards = c;
+    }
+    _cardUp = _cardFirst();
+  }
+
   void _readView() {
     final ffi = _ffi;
+    if (ffi != null && !identical(SenseConnectCards.find(ffi.id), _cards)) _changed();
     final next = ffi == null
         ? null
         : SenseCameraView.parse(_try(() => bind.sessionSenseCamState(sessionId: ffi.sessionId), ''));
@@ -164,6 +199,7 @@ class _SenseCameraTabFrameState extends State<SenseCameraTabFrame> {
       // Rebuild on tab changes and selection.
       widget.controller.state.value.selected;
       final ffi = _current();
+      _watchCard(ffi);
       final state = _state(ffi);
       // "Ekrana dön": the camera connection ends and its window closes; the session window it
       // was opened from stays as it was.
@@ -182,11 +218,15 @@ class _SenseCameraTabFrameState extends State<SenseCameraTabFrame> {
             Positioned.fill(child: widget.child),
             if (hasPicture)
               Positioned(left: 0, right: 0, top: 0, child: IgnorePointer(child: SenseCameraChips(state: state))),
-            if (problem != SenseCameraProblem.none)
+            // S22: under the notice a connecting or error card was never seen.
+            if (problem != SenseCameraProblem.none && !_cardUp)
               Positioned.fill(
                 child: SenseCameraNotice(
                   problem: problem,
-                  onRetry: ffi == null ? null : () => ffi.ffiModel.senseReconnect(),
+                  // With the "Bağlanılıyor" card, as every other retry.
+                  onRetry: ffi == null
+                      ? null
+                      : () => ffi.ffiModel.reconnect(ffi.dialogManager, ffi.sessionId, false),
                   onBack: back,
                 ),
               ),

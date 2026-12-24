@@ -1,11 +1,13 @@
 // Sense Remote: Controller settings (YH C3). Every switch, choice and button
 // writes the real option the core reads (key + store + value, TK9 §4; #2, #66);
 // panel-managed rows cannot be changed (#68 decision 5); no theme category.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/sense/data/option_keys.dart';
+import 'package:flutter_hbb/sense/components/toggle.dart' show SenseToggle;
 import 'package:flutter_hbb/sense/screens/controller/sense_home_strings.dart';
 import 'package:flutter_hbb/sense/screens/session/data/account_view_prefs.dart';
 import 'package:flutter_hbb/sense/screens/controller/settings/data/incoming.dart';
@@ -73,6 +75,7 @@ class _FakeBackend extends SenseSettingsBackend {
   String read(String key, SenseOptionStore store) => stores[store]?[key] ?? '';
 
   bool failWrites = false;
+  Future<void>? writeGate;
 
   // U169: the account's "Hayalet modla başla".
   bool accountSupported = false;
@@ -113,6 +116,7 @@ class _FakeBackend extends SenseSettingsBackend {
   @override
   Future<void> write(String key, SenseOptionStore store, String value) async {
     if (failWrites) throw StateError('write failed');
+    await writeGate;
     writes.add(_Write(key, store, value));
     stores[store]?[key] = value;
   }
@@ -202,6 +206,19 @@ Future<void> _tapRow(WidgetTester tester, String rowKey) async {
 }
 
 void main() {
+  testWidgets('S22: the page is left while a setting is being written: no error', (tester) async {
+    final gate = Completer<void>();
+    final b = _FakeBackend()..writeGate = gate.future;
+    await _pump(tester, b, open: SenseSettingsCategory.connections);
+    await tester.tap(find.descendant(
+        of: find.byKey(Key('sense-set-${SenseOptionKeys.keepAwakeOutgoing.key}')), matching: find.byType(SenseToggle)));
+    await tester.pumpWidget(const SizedBox());
+    gate.complete();
+    await tester.pump();
+    expect(b.writes, hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
   group('Bağlantılar: each switch writes its own option (local store)', () {
     const keys = [
       'enable-open-new-connections-in-tabs',

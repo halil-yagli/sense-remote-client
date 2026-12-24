@@ -18,14 +18,19 @@ name: Sense Remote PR
 on:
   pull_request:
     branches: [master]
-  # sense-upstream.yml'nin GITHUB_TOKEN ile actigi PR pull_request is akisini tetiklemez; o is
-  # bu is akisini PR dalinda elle baslatir (pr girdisi = PR numarasi).
+  # Elle: ya bir PR'in degisen alanlari (pr) ya da secilen dalda / etikette BUTUN alanlar (tam).
+  # tam: sense-upstream.yml actigi dalda bunu baslatir; PR denetimi eksik kalan bir etiket icin de
+  # kullanilir (sense-release-gate.mjs): gh workflow run sense-pr.yml --ref v<n> -f tam=true
   workflow_dispatch:
     inputs:
       pr:
         description: "Kontrol edilecek PR numarasi (degisen dosyalar buradan okunur)"
-        required: true
         type: string
+        default: ""
+      tam:
+        description: "Butun alanlari kostur (PR numarasi gerekmez)"
+        type: boolean
+        default: false
       # macOS koşucu etiketini bu çalıştırma için değiştirir (ör. macos-15-intel). Boşsa repo
       # değişkeni SENSE_MACOS_RUNNER, o da yoksa macos-26.
       mac_runner:
@@ -38,7 +43,7 @@ permissions:
 
 # Aynı PR'a yeni commit gelince eski koşu iptal edilir.
 concurrency:
-  group: sense-pr-${{ github.event.pull_request.number || inputs.pr }}
+  group: sense-pr-${{ github.event.pull_request.number || inputs.pr || github.sha }}
   cancel-in-progress: true
 
 env:
@@ -75,9 +80,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number || inputs.pr }}
+          TAM: ${{ inputs.tam }}
         run: |
-          gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
-            --jq '.[] | .filename, (.previous_filename // empty)' > files.txt
+          if [ "$TAM" = true ]; then
+            : > files.txt
+          elif [[ "$PR" =~ ^[0-9]+$ ]]; then
+            gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+              --jq '.[] | .filename, (.previous_filename // empty)' > files.txt
+          else
+            echo "::error::PR numarası verin ya da tam seçeneğini açın."
+            exit 1
+          fi
           count=$(wc -l < files.txt)
           echo "Değişen dosya: $count"
           has() { if grep -Eq "$1" files.txt; then echo true; else echo false; fi; }
@@ -87,8 +100,10 @@ jobs:
           dart=$(has '^flutter/|^src/flutter_ffi\.rs$')
           rust=$(has '^(src|libs)/|^Cargo\.(toml|lock)$|^build\.rs$|^vcpkg\.json$')
           workflows=$(has '^\.github/workflows/sense-[^/]*\.yml$')
-          scripts=$(has '^\.github/scripts/sense-|^tools/(sense-keys|smoke|olcum)/|^flutter/test/golden_locked/')
+          # server.rs: yayın denetimi (sense-release-gate.mjs) varsayılan sunucu adresini oradan okur.
+          scripts=$(has '^\.github/scripts/sense-|^src/sense/server\.rs$|^src/sense/update/apply_win\.rs$|^tools/(sense-keys|smoke|olcum)/|^flutter/test/golden_locked/')
           text=$(has '^flutter/lib/sense/|^flutter/assets/fonts/|^design/|^tools/sense-tokens/|^\.github/scripts/sense-text-gates')
+          if [ "$TAM" = true ]; then all=true; workflows=true; fi
           if [ "$all" = true ]; then dart=true; rust=true; scripts=true; text=true; fi
           {
             echo "dart=$dart"
@@ -162,6 +177,7 @@ jobs:
       # bilgi amaçlı (continue-on-error): mevcut kodda çözümleyici hatası olup olmadığı
       # ölçülmeden zorunlu yapılmadı.
       - name: Analyze changed Dart files
+        if: ${{ !inputs.tam }}
         continue-on-error: true
         shell: bash
         env:
@@ -214,7 +230,7 @@ jobs:
           name: bridge-artifact
           path: ./
 
-      # ci.yml'deki Linux ön koşullarının aynısı.
+      # RustDesk'in Linux derlemesinin ön koşulları.
       - name: Install prerequisites
         shell: bash
         run: |
@@ -266,10 +282,10 @@ jobs:
           # master'daki Windows derlemesinde koşmaya devam eder.
           cargo test --locked --lib --features "$FEATURES" --             --skip keyboard::shortcuts::tests::alt_only_shortcut_neutralizes_windows_menu
 
-      # Sense Remote: libs/hbb_common yamasının (store_path yeniden deneme) testleri.
+      # Sense Remote: libs/hbb_common yamalarının testleri (store_path yeniden deneme, cihaz anahtarı).
       - name: Run the hbb_common patch tests
         shell: bash
-        run: cargo test --locked -p hbb_common --lib sense_store_retry_tests
+        run: cargo test --locked -p hbb_common --lib sense_
 
   # Mac koduna (cfg(target_os = "macos")) PR'da derleme denetimi: Linux işi bunu derlemez, Mac
   # derlemesi ise yalnız master'da koşardı (Mac'e özgü kırık sürüm gününe kalıyordu). Yalnız
@@ -481,6 +497,11 @@ jobs:
           shellcheck .github/scripts/sense-rust-tests.sh .github/scripts/sense-rust-tests.test.sh
           bash .github/scripts/sense-rust-tests.test.sh
 
+      # Sürüm 22: etiket derlemesinin PR, sunucu ve herkese açık sürüm denetimi (ağ gerekmez).
+      - name: Test the release gate
+        shell: bash
+        run: node --test .github/scripts/sense-release-gate.test.mjs
+
       # Q4 / R2: cihaz duman ve kaynak ölçüm betiklerinin saf mantığı (ağ, uygulama, cihaz gerekmez).
       - name: Self-test the device smoke and measurement scripts
         shell: bash
@@ -491,6 +512,7 @@ jobs:
           shellcheck -S error tools/smoke/ilk-kurulum-dumani.sh
           bash tools/smoke/ilk-kurulum-dumani.sh --oz-deneme
           pwsh -NoProfile -File tools/smoke/ilk-kurulum-dumani.ps1 -OzDeneme
+          pwsh -NoProfile -File tools/smoke/kurulum-yolu-dumani.ps1 -OzDeneme
           pwsh -NoProfile -File tools/olcum/olcum.ps1 -OzDeneme
 
   # Tek zorunlu kontrol: koşan her iş başarılı (ya da alanı değişmediği için atlanmış) olmalı.
