@@ -338,6 +338,19 @@ jobs:
         with:
           submodules: recursive
 
+      # Surum 22: kurulum yolu dumaninin eski kurulum dosyasi derlemeden ONCE alinir; site bir
+      # kosucuya yanit vermezse is en sonda degil basta duser. Onbellek o indirmeyi de gerektirmez;
+      # ozeti betik iki kez denetler (burada ve denemede).
+      - name: Cache the previous setup file
+        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3
+        with:
+          path: ${{ runner.temp }}/eski
+          key: smoke-old-${{ env.SMOKE_OLD_VERSION }}-${{ env.SMOKE_OLD_SHA256 }}
+
+      - name: Get the previous setup file
+        shell: powershell
+        run: ./tools/smoke/kurulum-yolu-dumani.ps1 -YalnizIndir -EskiSurum $env:SMOKE_OLD_VERSION -EskiSha256 $env:SMOKE_OLD_SHA256
+
       - name: Apply hbb_common patches
         shell: bash
         run: bash .github/scripts/sense-apply-hbb-patches.sh
