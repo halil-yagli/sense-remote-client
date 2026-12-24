@@ -148,7 +148,9 @@ pub fn event(c: &str, k: &str, fields: Value) {
 /// Sense Remote (O12): [`event`] for a named session (`None` = no session).
 pub fn event_in(session: Option<&str>, c: &str, k: &str, fields: Value) {
     let t = now_ms();
-    if !allowed(t / 1000) {
+    // The limit is one per process. Tests run in parallel in one process, so a busy test would
+    // drop the events another test waits for; the limit has its own test (`allowed_in`).
+    if !cfg!(test) && !allowed(t / 1000) {
         return;
     }
     let Some(line) = line::build_line(t, c, k, process_name(), session, &fields) else {
