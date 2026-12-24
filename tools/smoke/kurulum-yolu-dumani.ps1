@@ -151,6 +151,7 @@ function Bekle([string]$ne, [int]$sn, [scriptblock]$kosul) {
   throw "$ne ($sn sn icinde olmadi)"
 }
 
+# Cagiran @() ile sarar: Windows PowerShell 5.1'de tek CimInstance'in .Count degeri bostur.
 function Surecler([string]$arg) {
   return @(Get-CimInstance Win32_Process -Filter "Name='SenseRemote.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($arg) })
 }
@@ -163,7 +164,7 @@ function Deger([string]$yol, [string]$ad) {
 
 function Servis-Calisiyor {
   $s = Get-Service -Name 'SenseRemote' -ErrorAction SilentlyContinue
-  return ($s -and $s.Status -eq 'Running' -and (Surecler '--server').Count -gt 0)
+  return ($s -and $s.Status -eq 'Running' -and @(Surecler '--server').Count -gt 0)
 }
 
 function Gorev-Var { return ((Sessiz "schtasks /Query /TN $gorevAdi") -eq 0) }
@@ -200,7 +201,7 @@ function Rol-Yaz {
 function Calistir([string]$exe, [string]$arg, [int]$sn = 240) {
   Yaz "  > $(Split-Path -Leaf $exe) $arg"
   $p = Start-Process -FilePath $exe -ArgumentList $arg -WorkingDirectory (Split-Path $exe) -PassThru
-  Bekle "$arg bitti" $sn { $p.HasExited -and (Surecler $arg).Count -eq 0 }
+  Bekle "$arg bitti" $sn { $p.HasExited -and @(Surecler $arg).Count -eq 0 }
 }
 
 # Kurulum dosyasini yalniz acar (surum yazip cikar), sonra paketten bir dosya alir.
