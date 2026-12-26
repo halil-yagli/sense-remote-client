@@ -52,6 +52,13 @@ function Oku-Liste([string]$metin) {
   return $liste
 }
 
+# Listedeki bir dosyanin ozetini baska bir ozet yapar; oteki satirlar aynen kalir.
+function Ozet-Degistir([string]$metin, [string]$yol) {
+  $desen = '(?m)^[0-9a-fA-F]{32}(?= ' + [regex]::Escape($yol) + '\r?$)'
+  if ([regex]::Matches($metin, $desen).Count -ne 1) { throw "$yol listede bir kez gecmeli" }
+  return [regex]::Replace($metin, $desen, ('0' * 32))
+}
+
 # Servisin ayar dosyasindaki acik anahtar (32 bayt). Ayar: key_pair = [[gizli 64], [acik 32]].
 function Acik-Anahtar([string]$toml) {
   $m = [regex]::Match($toml, '(?ms)^key_pair\s*=\s*(\[.*?)(?=^[A-Za-z_]+\s*=|^\[[A-Za-z_]|\z)')
@@ -94,6 +101,8 @@ if ($OzDeneme) {
   }
   $l = Oku-Liste "$('a' * 32) SenseRemote.exe`n$('B' * 32) data/x y.bin`n"
   Bak 'liste' ($l.Count -eq 2 -and $l['data/x y.bin'] -ceq ('b' * 32))
+  $d = Oku-Liste (Ozet-Degistir "$('a' * 32) SenseRemote.exe`n$('b' * 32) data/app.so`n$('c' * 32) data/app.so.x`n" 'data/app.so')
+  Bak 'ozet degistirme' ($d['data/app.so'] -ceq ('0' * 32) -and $d['SenseRemote.exe'] -ceq ('a' * 32) -and $d['data/app.so.x'] -ceq ('c' * 32))
   foreach ($bozuk in @('', "kisa x`n")) {
     $atti = $false; try { Oku-Liste $bozuk | Out-Null } catch { $atti = $true }
     Bak 'bozuk liste reddedilir' $atti
@@ -237,7 +246,14 @@ function Eksik-Paket {
   $liste = Oku-Liste (Get-Content -Raw -Encoding UTF8 (Join-Path $paket 'sense-package.lst'))
   if (-not $liste.ContainsKey($denenen)) { throw "$denenen pakette yok; denenen dosya guncellenmeli" }
   $kurulu = Join-Path $program $denenen
-  if ((Test-Path $kurulu) -and (Get-FileHash -Algorithm MD5 $kurulu).Hash -eq $liste[$denenen]) { throw "$denenen iki surumde ayni; denenen dosya guncellenmeli" }
+  if ((Test-Path $kurulu) -and (Get-FileHash -Algorithm MD5 $kurulu).Hash -eq $liste[$denenen]) {
+    # Arayuz kodu degismediyse dosya iki surumde aynidir. Listede ozeti degistirilir: program,
+    # paketin bu dosyanin YENI halini tasimasi gerektigini ve dosyanin gelmedigini gorur.
+    $listeYolu = Join-Path $paket 'sense-package.lst'
+    $metin = Get-Content -Raw -Encoding UTF8 $listeYolu
+    [IO.File]::WriteAllText($listeYolu, (Ozet-Degistir $metin $denenen))
+    Yaz "  $denenen iki surumde ayni; listedeki ozeti degistirildi"
+  }
   Remove-Item -LiteralPath (Join-Path $paket $denenen) -Force
 }
 
