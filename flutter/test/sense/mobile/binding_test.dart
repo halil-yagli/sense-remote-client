@@ -1,7 +1,7 @@
 // Sense Remote: the iPhone pages that bind the views to the app (#198), with a fake bridge and
 // no device: the session page, the picture's place, the list page and the sign-out.
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodChannel, StandardMessageCodec;
+import 'package:flutter/services.dart' show MethodChannel, StandardMessageCodec, SystemChannels;
 import 'package:flutter_hbb/common.dart' as common;
 import 'package:flutter_hbb/common.dart' show SessionID, gFFI;
 import 'package:flutter_hbb/common/hbbs/hbbs.dart' show DeviceGroupPayload;
@@ -87,6 +87,8 @@ void main() {
     for (final name in ['flutter_keyboard_visibility', 'texture_rgba_renderer']) {
       messenger.setMockMethodCallHandler(MethodChannel(name), (_) async => null);
     }
+    // Answered at once: an unanswered call never ends in the fake clock.
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
     messenger.setMockMessageHandler('dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle',
         (_) async => const StandardMessageCodec().encodeMessage(<Object?>[null]));
   });
@@ -269,10 +271,10 @@ void main() {
           RawTouchGestureDetectorRegion(ffi: gFFI, child: const ColoredBox(color: SenseColors.bg, child: SizedBox.expand())));
       final c = canvas();
       c.updateScale(2, upright.center);
-      c.update(-900, -500, c.scale); // the cursor at 0,0 is out of sight
+      c.update(-250, -120, c.scale); // the cursor at 0,0 is out of sight
       expect(gFFI.cursorModel.getVisibleRect().contains(gFFI.cursorModel.offset), isFalse);
       final g = await tester.startGesture(const Offset(150, 500));
-      await tester.pump(const Duration(milliseconds: 20));
+      await tester.pump(const Duration(milliseconds: 150)); // the tap-down says that it is a finger
       for (var i = 0; i < 6; i++) {
         await g.moveBy(const Offset(4, 0));
         await tester.pump(const Duration(milliseconds: 20));
