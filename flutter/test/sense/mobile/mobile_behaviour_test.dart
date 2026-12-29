@@ -115,6 +115,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('731 · 054'), findsOneWidget);
+    expect(find.text('Tarayıcıda onayla'), findsOneWidget);
     expect(backend.calls, contains('open:https://panel.example/oidc'));
     await tester.tap(find.byKey(const Key('sense-m-login-cancel')));
     await tester.pump();
@@ -282,6 +283,12 @@ void main() {
     test('nothing is sent while a word is composed', () {
       expect(change('111', '111n', const TextRange(start: 0, end: 4)), isNull);
     });
+  });
+
+  test('no one else approves the phone (#48)', () {
+    final strings = File('lib/sense/strings/mobile.dart').readAsStringSync();
+    expect(strings.toLowerCase(), isNot(contains('yönetici')));
+    expect(strings, isNot(contains('Onay bekleniyor')));
   });
 
   test('the phone never names the upstream product', () {

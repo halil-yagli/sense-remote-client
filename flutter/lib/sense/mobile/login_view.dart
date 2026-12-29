@@ -132,7 +132,7 @@ class _SenseMobileLoginState extends State<SenseMobileLogin> {
             SenseMobileButton(label: SenseMobileStrings.openAgain, onTap: () => widget.backend.openUrl(_c.url)),
             const SizedBox(height: 10),
           ],
-          SenseMobileButton(key: const Key('sense-m-login-cancel'), label: SenseMobileStrings.giveUp, onTap: _c.cancel),
+          SenseMobileButton(key: const Key('sense-m-login-cancel'), label: SenseMobileStrings.cancelLogin, onTap: _c.cancel),
         ],
       );
 

@@ -10,10 +10,12 @@ abstract final class SenseMobileStrings {
   static const String login = 'Şirket hesabıyla giriş yap';
   static const String loginNote = 'Yalnız Sense Department çalışanları giriş yapabilir.';
   static const String loginOpening = 'Giriş sayfası açılıyor…';
-  static const String codeTitle = 'Onay bekleniyor';
-  static const String codeHint = 'Bu kod panelde görünenle aynı olmalı.';
-  static const String codeAfter = 'Onay gelince liste kendiliğinden açılır.';
+  // The person confirms their own sign-in in the browser; no one else approves the phone (#48).
+  static const String codeTitle = 'Tarayıcıda onayla';
+  static const String codeHint = 'Bu kod tarayıcıda görünenle aynı olmalı.';
+  static const String codeAfter = 'Onaylayınca liste kendiliğinden açılır.';
   static const String openAgain = 'Giriş sayfasını aç';
+  static const String cancelLogin = 'Girişi iptal et';
   static const String giveUp = 'Vazgeç';
 
   // ---- Tabs ----
@@ -40,7 +42,7 @@ abstract final class SenseMobileStrings {
   static const String noMatchTitle = 'Eşleşen bilgisayar yok';
   static const String noMatchText = 'Aramayı ya da süzgeci değiştir.';
   static const String emptyTitle = 'Listende bilgisayar yok';
-  static const String emptyText = 'Yönetici bu iPhone’u onaylayıp sana proje atayınca liste kendiliğinden dolar.';
+  static const String emptyText = 'Sana proje atanınca liste kendiliğinden dolar.';
   static const String grantsMissing = 'Yetkilerin panelden alınamadı. Bağlanma şimdilik kapalı.';
 
   // ---- Computer sheet ----
