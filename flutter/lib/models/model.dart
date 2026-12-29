@@ -2749,6 +2749,11 @@ class CanvasModel with ChangeNotifier {
   // screen with the touch pad and the key row. Null = the stock full-screen sizes.
   Rect? senseViewRect;
 
+  // Sense Remote: middle of the picture on a screen of size [screen] (a lost cursor comes back
+  // there, see onOneFingerPanStart in remote_input.dart).
+  Offset senseMiddle(Size screen) =>
+      (senseViewRect?.size ?? screen).center(Offset.zero);
+
   Size getSize() {
     if (senseViewRect != null) return senseViewRect!.size; // Sense Remote: iPhone
     final mediaData = MediaQueryData.fromView(ui.window);

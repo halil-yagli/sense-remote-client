@@ -5,7 +5,6 @@ import 'package:flutter/services.dart' show MethodChannel, StandardMessageCodec,
 import 'package:flutter_hbb/common.dart' as common;
 import 'package:flutter_hbb/common.dart' show SessionID, gFFI;
 import 'package:flutter_hbb/common/hbbs/hbbs.dart' show DeviceGroupPayload;
-import 'package:flutter_hbb/common/widgets/remote_input.dart' show RawTouchGestureDetectorRegion;
 import 'package:flutter_hbb/consts.dart' show kRemoteViewStyleAdaptive;
 import 'package:flutter_hbb/generated_bridge.dart';
 import 'package:flutter_hbb/models/model.dart';
@@ -171,7 +170,8 @@ void main() {
       await pumpApp(tester, const SizedBox());
       senseOpenMobileSession(nav.currentContext!, id: 'peerC', name: 'Örnek PC');
       await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1)); // the page has slid in
       expect(bridge.log, ['start:peerC']);
       nav.currentState!.pop();
       await tester.pump();
@@ -265,24 +265,20 @@ void main() {
       expect(c.scale, closeTo(c.viewStyle.scale, .0001));
     });
 
+    // The finger's own path (onOneFingerPanStart) is always "touch mode" on a desktop test machine.
     testWidgets('a cursor out of sight comes back into the zoomed picture', (tester) async {
       await withImage(tester);
-      await pumpApp(tester,
-          RawTouchGestureDetectorRegion(ffi: gFFI, child: const ColoredBox(color: SenseColors.bg, child: SizedBox.expand())));
       final c = canvas();
+      final cursor = gFFI.cursorModel;
       c.updateScale(2, upright.center);
       c.update(-250, -120, c.scale); // the cursor at 0,0 is out of sight
-      expect(gFFI.cursorModel.getVisibleRect().contains(gFFI.cursorModel.offset), isFalse);
-      final g = await tester.startGesture(const Offset(150, 500));
-      await tester.pump(const Duration(milliseconds: 150)); // the tap-down says that it is a finger
-      for (var i = 0; i < 6; i++) {
-        await g.moveBy(const Offset(4, 0));
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-      expect(gFFI.cursorModel.getVisibleRect().inflate(1).contains(gFFI.cursorModel.offset), isTrue);
-      await g.up();
-      await tester.pump(const Duration(seconds: 1));
-      await settle(tester);
+      expect(cursor.getVisibleRect().contains(cursor.offset), isFalse);
+      const screen = Size(393, 852);
+      final middle = c.senseMiddle(screen);
+      expect(await cursor.move(middle.dx, middle.dy), isTrue);
+      expect(cursor.getVisibleRect().contains(cursor.offset), isTrue);
+      c.senseViewRect = null;
+      expect(c.senseMiddle(screen), const Offset(196.5, 426), reason: 'stock: the middle of the screen');
     });
   });
 
