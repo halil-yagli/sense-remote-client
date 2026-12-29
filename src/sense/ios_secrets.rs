@@ -10,7 +10,8 @@
 //! - The settings directory is `Application Support/sense` (`native_model.dart`), marked as not
 //!   to be backed up.
 //! - Earlier builds kept their settings in Documents, which backups and other apps can see. At the
-//!   first start the files of those that hold a secret are deleted ([`OLD_FILES`]), nothing else.
+//!   first start the files of those that hold a secret are deleted ([`OLD_FILES`] and
+//!   [`OLD_PEERS`]`/*.toml`), nothing else.
 
 use std::{
     io::ErrorKind,
@@ -45,6 +46,10 @@ const OLD_FILES: [&str; 5] = [
     "grants.json",
 ];
 
+/// The directory of earlier builds in Documents with a `.toml` per computer, which may hold that
+/// computer's password.
+const OLD_PEERS: &str = "peers";
+
 /// `<app>/Documents` of `<app>/Library/Application Support/sense/config`; `None` for any other
 /// place.
 fn documents_of(app_dir: &Path) -> Option<PathBuf> {
@@ -54,6 +59,34 @@ fn documents_of(app_dir: &Path) -> Option<PathBuf> {
     }
     let app = app_dir.ancestors().nth(inside.components().count())?;
     Some(app.join("Documents"))
+}
+
+/// Deletes the `.toml` files directly in `peers`, and the directory when nothing else is in it.
+/// Symbolic links are neither followed nor deleted.
+fn delete_old_peers(peers: &Path) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(peers) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return Ok(()),
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err),
+    }
+    let mut others = false;
+    for entry in std::fs::read_dir(peers)? {
+        let entry = entry?;
+        // The entry's own type, not that of a link's target.
+        let ours = entry.file_type()?.is_file()
+            && entry.path().extension().is_some_and(|ext| ext == "toml");
+        if ours {
+            std::fs::remove_file(entry.path())?;
+        } else {
+            others = true;
+        }
+    }
+    if others {
+        return Ok(());
+    }
+    // Not recursive: fails when something is in it after all.
+    std::fs::remove_dir(peers)
 }
 
 /// Once per installation; tried again at the next start when a file could not be deleted.
@@ -71,6 +104,9 @@ fn delete_old_files(app_dir: &Path) -> Result<(), String> {
             _ => {}
         }
     }
+    // No file name in the text: it is the id of a computer.
+    delete_old_peers(&documents.join(OLD_PEERS))
+        .map_err(|err| format!("{OLD_PEERS}: {}", err.kind()))?;
     std::fs::write(&marker, b"1").map_err(|err| format!("mark: {}", err.kind()))
 }
 
@@ -336,6 +372,63 @@ mod tests {
         assert!(!app_dir.join(OLD_FILES_MARKER).exists());
         std::fs::remove_dir(documents.join("grants.json")).unwrap();
         delete_old_files(&app_dir).unwrap();
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn the_old_computers_go_with_their_directory() {
+        let (root, app_dir, documents) = container("peers");
+        let peers = documents.join(OLD_PEERS);
+        std::fs::create_dir(&peers).unwrap();
+        std::fs::write(peers.join("123456789.toml"), b"old").unwrap();
+        std::fs::write(peers.join("base64_eA==.toml"), b"old").unwrap();
+        // The new place has a directory of the same name.
+        let new = app_dir.join(OLD_PEERS);
+        std::fs::create_dir(&new).unwrap();
+        std::fs::write(new.join("123456789.toml"), b"new").unwrap();
+        delete_old_files(&app_dir).unwrap();
+        assert!(!peers.exists());
+        assert!(new.join("123456789.toml").exists());
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn other_files_among_the_old_computers_stay() {
+        let (root, app_dir, documents) = container("peers-others");
+        let peers = documents.join(OLD_PEERS);
+        std::fs::create_dir_all(peers.join("folder.toml")).unwrap();
+        std::fs::write(peers.join("folder.toml/1.toml"), b"mine").unwrap();
+        std::fs::write(peers.join("notes.txt"), b"mine").unwrap();
+        std::fs::write(peers.join("123456789.toml"), b"old").unwrap();
+        delete_old_files(&app_dir).unwrap();
+        assert!(!peers.join("123456789.toml").exists());
+        assert!(peers.join("notes.txt").exists());
+        assert!(peers.join("folder.toml/1.toml").exists());
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_among_the_old_computers_are_not_followed() {
+        use std::os::unix::fs::symlink;
+        let (root, app_dir, documents) = container("peers-links");
+        let outside = root.join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("1.toml"), b"mine").unwrap();
+        let peers = documents.join(OLD_PEERS);
+        // The directory itself is a link.
+        symlink(&outside, &peers).unwrap();
+        delete_old_peers(&peers).unwrap();
+        assert!(outside.join("1.toml").exists());
+        std::fs::remove_file(&peers).unwrap();
+        // A link in it, to a file.
+        std::fs::create_dir(&peers).unwrap();
+        symlink(outside.join("1.toml"), peers.join("2.toml")).unwrap();
+        std::fs::write(peers.join("3.toml"), b"old").unwrap();
+        delete_old_files(&app_dir).unwrap();
+        assert!(outside.join("1.toml").exists());
+        assert!(std::fs::symlink_metadata(peers.join("2.toml")).is_ok());
+        assert!(!peers.join("3.toml").exists());
         std::fs::remove_dir_all(root).ok();
     }
 
