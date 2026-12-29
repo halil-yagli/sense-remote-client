@@ -1,4 +1,5 @@
 // Sense Remote: behaviour of the iPhone screens (#198): list, sheets, session and keyboard.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_hbb/sense/mobile/session/session_sheets.dart';
 import 'package:flutter_hbb/sense/mobile/session/session_view.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/connect_cards.dart';
 import 'package:flutter_hbb/sense/sense.dart';
+import 'package:flutter_hbb/sense/strings/controller.dart';
 import 'package:flutter_hbb/sense/strings/mobile.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -122,6 +124,37 @@ void main() {
     expect(find.byKey(const Key('sense-m-login')), findsOneWidget);
     expect(backend.calls, contains('cancel'));
     await tester.pumpWidget(const SizedBox());
+  });
+
+  group('sign-in refused', () {
+    for (final (sent, shown) in const [
+      // The panel's sentences.
+      ('En fazla 3 iPhone kullanabilirsiniz. Yenisini eklemek için eski telefonunuz panelden kaldırılmalı.', null),
+      ('Bu telefonun kimliği değişti. Uygulamayı silip yeniden kurun.', null),
+      ('iPhone doğrulanamadı. Uygulamayı güncelleyip yeniden giriş yapın.', null),
+      ('iPhone cihaz kimliği doğrulanamadı.', null),
+      // The core's.
+      ('Giriş süresi doldu. Yeniden deneyin.', null),
+      ('Panel bu telefondan girişi kabul etmedi. Ekibinize haber verin.', null),
+      ('Telefonun güvenli deposu açılamadı. Telefonun kilidini açıp yeniden deneyin.', null),
+      ('Giriş bu telefonda saklanamadı', null),
+      // Not for a person.
+      ('panel_unreachable', SenseCommonStrings.panelUnreachable),
+      ('expected value at line 1 column 1', SenseCommonStrings.panelUnreachable),
+      ('timeout', SenseControllerStrings.loginFailed),
+      ('invalid_request', SenseControllerStrings.loginFailed),
+    ]) {
+      testWidgets(sent, (tester) async {
+        final backend = FakeLogin()..results = [jsonEncode({'failed_msg': sent, 'url': ''})];
+        await pumpPhone(tester, SenseMobileLogin(backend: backend), phone: Phone.se);
+        await tester.tap(find.byKey(const Key('sense-m-login')));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text(shown ?? sent), findsOneWidget);
+        expect(find.byKey(const Key('sense-m-login')), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
   });
 
   testWidgets('sign-out asks once more in place', (tester) async {

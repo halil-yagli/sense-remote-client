@@ -15,6 +15,7 @@ class SenseMobileComputerSheet extends StatelessWidget {
     required this.project,
     required this.health,
     required this.canConnect,
+    this.gone = false,
     required this.ghostStart,
     required this.onGhostStart,
     required this.onConnect,
@@ -25,6 +26,9 @@ class SenseMobileComputerSheet extends StatelessWidget {
   final String project;
   final SenseHealthCache health;
   final bool canConnect;
+
+  /// It left the list while the sheet was open.
+  final bool gone;
   final bool ghostStart;
   final ValueChanged<bool> onGhostStart;
   final VoidCallback onConnect;
@@ -60,7 +64,7 @@ class SenseMobileComputerSheet extends StatelessWidget {
           ]),
           const SizedBox(height: 12),
         ],
-        if (c.online && !c.busy && canConnect) ...[
+        if (c.online && !c.busy && canConnect && !gone) ...[
           SenseMobileCard(children: [
             SenseMobileSwitchRow(
               key: const Key('sense-m-ghost-start'),
@@ -72,8 +76,8 @@ class SenseMobileComputerSheet extends StatelessWidget {
           ]),
           const SizedBox(height: 12),
         ],
-        if (!canConnect) ...[
-          Text(SenseMobileStrings.noRight,
+        if (gone || !canConnect) ...[
+          Text(gone ? SenseMobileStrings.gone : SenseMobileStrings.noRight,
               textAlign: TextAlign.center,
               style: senseMobileText(SenseMobileSize.small, color: SenseColors.warn)),
           const SizedBox(height: 10),
@@ -86,7 +90,7 @@ class SenseMobileComputerSheet extends StatelessWidget {
                   ? SenseMobileStrings.connect
                   : SenseMobileStrings.tryAnyway,
           kind: c.online ? SenseMobileButtonKind.primary : SenseMobileButtonKind.normal,
-          onTap: c.busy || !canConnect ? null : onConnect,
+          onTap: c.busy || gone || !canConnect ? null : onConnect,
         ),
       ]),
     );

@@ -400,7 +400,54 @@ class SenseLayerController extends ChangeNotifier {
     _timer ??= Timer.periodic(SenseLinkTiming.tick, (_) => tick());
   }
 
+  // #198: the iPhone app is in the background (iOS stops it and its connection there). Never set
+  // on the desktop.
+  bool _away = false;
+  bool _afterAway = false;
+  DateTime? _backWall;
+
+  /// #198: the app came back and the computer has not answered since: a lost link is iOS's doing.
+  bool get afterAway => _afterAway;
+
+  /// #198: the app went to the background. Nothing is judged until [appResumed]: a timer may
+  /// fire before iOS says that the app is back.
+  void appPaused() {
+    if (_disposed) return;
+    _away = true;
+    _afterAway = true;
+  }
+
+  /// #198: the app is back. A link that went silent meanwhile is lost from now on, so the real
+  /// reconnect attempts get their whole window instead of the session ending at the first tick.
+  void appResumed() {
+    if (_disposed || !_away) return;
+    _away = false;
+    _backWall = _wall();
+    if (_ended != null) {
+      _afterAway = false;
+    } else if (!_loginHold) {
+      final now = _clock();
+      final probe = host.readLink().probeAt;
+      final up = _everUp || (probe != null && probe.isAfter(_watchingSince));
+      if (_link.transportDown) {
+        _link.transportLostSince(now);
+        _lostWall = _backWall;
+        _retry.stop();
+      } else if (!up) {
+        _watchingSince = _backWall!; // still connecting: its time starts over
+      } else if (probe == null || _backWall!.difference(probe) >= SenseLinkTiming.lostAfter) {
+        _everUp = true;
+        _markLost(now);
+      }
+    }
+    _step();
+  }
+
   void tick() {
+    if (!_away) _step();
+  }
+
+  void _step() {
     if (_disposed) return;
     final now = _clock();
     if (_ended != null) {
@@ -477,6 +524,10 @@ class SenseLayerController extends ChangeNotifier {
     );
     _trackDismissal(now, view.phase);
     _runRetries(now, view);
+    final back = _backWall;
+    if (_afterAway && !_away && view.phase != SenseLinkPhase.lost && back != null && probe != null && probe.isAfter(back)) {
+      _afterAway = false;
+    }
     _publishReconnect();
     // The bar keeps the warning colour while the card is up or minimized.
     wavy.value = view.wavy || view.phase != SenseLinkPhase.normal;
@@ -615,16 +666,16 @@ class SenseLayerController extends ChangeNotifier {
     // A link that was up dropped (reset, timeout): connect again for real instead of ending.
     if (kind == SenseMessageKind.peerGone && _everUp) {
       _markLost(_clock());
-      tick();
+      _step();
       return true;
     }
     // Karar #94: the transport is gone: the "kesildi" card shows; the session closes
     // only when no frame and no delay measurement came for 30 s.
     // With data still coming (a restart on a working link) RustDesk keeps its way.
     if (type == 'restarting-show' &&
-        (_link.view.phase == SenseLinkPhase.lost || _link.view.stall >= SenseLinkTiming.tick)) {
+        (_afterAway || _link.view.phase == SenseLinkPhase.lost || _link.view.stall >= SenseLinkTiming.tick)) {
       _markLost(_clock());
-      tick();
+      _step();
       return true;
     }
     if (kind == null) return false;
@@ -664,6 +715,7 @@ class SenseLayerController extends ChangeNotifier {
     _endedAt = null;
     _reconnect = SenseReconnectState.idle;
     _reconnectFailed = false;
+    _afterAway = _away;
     _link.reset();
     _retry.stop();
     _lostWall = null;

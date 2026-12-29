@@ -61,6 +61,7 @@ abstract final class SenseMobileStrings {
   static const String ghostSub = 'Sahadaki ekranlarda bakım perdesi';
   static const String connect = 'Bağlan';
   static const String tryAnyway = 'Yine de dene';
+  static const String gone = 'Bu bilgisayar artık listende yok.';
   static const String noRight = 'Bağlanma yetkin panelde kapalı.';
 
   // ---- Remote session ----
@@ -139,7 +140,6 @@ abstract final class SenseMobileStrings {
   static const String reconnectText = 'Bağlantı kesildi. Kaldığın ekrandan devam edeceksin.';
   static const String backToList = 'Listeye dön';
   static String backHome(int s) => '$s sn sonra listeye dönülüyor';
-  static const String trustPhone = 'Bu iPhone’a güven';
 
   // ---- Settings ----
   static const String account = 'Hesap';

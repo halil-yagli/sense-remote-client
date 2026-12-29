@@ -15,6 +15,7 @@ import '../screens/controller/data/peers.dart';
 import '../screens/session/sense_remote_window.dart' show kSenseGhostStartKey, senseGhostStartWanted;
 import '../sense.dart';
 import '../strings/controller.dart';
+import '../strings/mobile.dart';
 import 'computer_sheet.dart';
 import 'computers_view.dart';
 import 'mobile_sheet.dart';
@@ -133,6 +134,7 @@ class _SenseMobileComputersPageState extends State<SenseMobileComputersPage> wit
         widget.onSheet(_Sheet(
           computer: c,
           project: p.name,
+          current: () => _find(id),
           health: _health,
           grants: _grants,
           canConnect: () => _canConnect,
@@ -144,10 +146,21 @@ class _SenseMobileComputersPageState extends State<SenseMobileComputersPage> wit
     }
   }
 
+  SenseComputer? _find(String id) {
+    for (final c in senseUnique(_projects())) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
   void _connect(SenseComputer c) {
     // Asked again here: the list may have changed while the sheet was open.
-    final now = senseUnique(_projects()).where((x) => x.id == c.id);
-    if (now.isNotEmpty && now.first.busy) {
+    final now = _find(c.id);
+    if (now == null) {
+      SenseToast.show(context, SenseMobileStrings.gone);
+      return;
+    }
+    if (now.busy) {
       SenseToast.show(context, SenseControllerStrings.busyNow);
       return;
     }
@@ -219,6 +232,7 @@ class _Sheet extends StatefulWidget {
   const _Sheet({
     required this.computer,
     required this.project,
+    required this.current,
     required this.health,
     required this.grants,
     required this.canConnect,
@@ -228,6 +242,9 @@ class _Sheet extends StatefulWidget {
 
   final SenseComputer computer;
   final String project;
+
+  /// The computer as the list has it now; null when it left the list.
+  final SenseComputer? Function() current;
   final SenseHealthCache health;
   final SenseGrantsWatch grants;
   final bool Function() canConnect;
@@ -242,20 +259,29 @@ class _SheetState extends State<_Sheet> {
   late bool _ghost = senseGhostStartWanted();
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: Listenable.merge([widget.health, widget.grants]),
-        builder: (context, _) => SenseMobileComputerSheet(
-          computer: widget.computer,
-          project: widget.project,
-          health: widget.health,
-          canConnect: widget.canConnect(),
-          ghostStart: _ghost,
-          onGhostStart: (v) {
-            senseMobileSetGhostStart(v);
-            setState(() => _ghost = v);
+  Widget build(BuildContext context) => Obx(() {
+        // Read here, so the sheet follows the list.
+        gFFI.groupModel.peers.length;
+        gFFI.groupModel.deviceGroups.length;
+        return AnimatedBuilder(
+          animation: Listenable.merge([widget.health, widget.grants, gFFI.groupModel.peersModel]),
+          builder: (context, _) {
+            final now = widget.current();
+            return SenseMobileComputerSheet(
+              computer: now ?? widget.computer,
+              project: widget.project,
+              health: widget.health,
+              canConnect: widget.canConnect(),
+              gone: now == null,
+              ghostStart: _ghost,
+              onGhostStart: (v) {
+                senseMobileSetGhostStart(v);
+                setState(() => _ghost = v);
+              },
+              onConnect: widget.onConnect,
+              onClose: widget.onClose,
+            );
           },
-          onConnect: widget.onConnect,
-          onClose: widget.onClose,
-        ),
-      );
+        );
+      });
 }

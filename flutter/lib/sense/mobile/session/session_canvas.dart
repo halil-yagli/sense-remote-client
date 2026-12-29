@@ -7,7 +7,22 @@ import 'package:provider/provider.dart';
 import '../../../common.dart' show gFFI;
 import '../../../common/widgets/remote_input.dart' show RawKeyFocusScope, RawTouchGestureDetectorRegion;
 import '../../../mobile/pages/remote_page.dart' show CursorPaint, ImagePaint;
-import '../../../models/model.dart' show FfiModel;
+import '../../../models/model.dart' show CanvasModel, FfiModel;
+
+/// The picture's place on the screen changed. The whole remote screen fits it again; when only the
+/// height changed (keyboard, key row) a picture the person zoomed into keeps its zoom and middle.
+Future<void> senseMobileFitCanvas(CanvasModel canvas, Rect next) async {
+  final old = canvas.senseViewRect;
+  canvas.senseViewRect = next;
+  if (old?.size == next.size) return;
+  final zoomed = old != null && old.width == next.width && canvas.scale > canvas.viewStyle.scale * 1.01;
+  final x = canvas.x;
+  final y = canvas.y;
+  final scale = canvas.scale;
+  await canvas.updateViewStyle(notify: !zoomed);
+  // Null: the session closed meanwhile.
+  if (zoomed && canvas.senseViewRect != null) canvas.update(x, y + (next.height - old.height) / 2, scale);
+}
 
 class SenseMobileCanvas extends StatefulWidget {
   const SenseMobileCanvas({super.key, required this.id, required this.keys});
@@ -22,16 +37,27 @@ class SenseMobileCanvas extends StatefulWidget {
 }
 
 class _SenseMobileCanvasState extends State<SenseMobileCanvas> {
-  void _measure(_) {
-    if (!mounted) return;
+  bool _fitting = false;
+
+  Rect? _place() {
+    if (!mounted) return null;
     final box = context.findRenderObject();
-    if (box is! RenderBox || !box.hasSize || box.size.isEmpty) return;
-    final rect = box.localToGlobal(Offset.zero) & box.size;
-    final canvas = gFFI.canvasModel;
-    if (canvas.senseViewRect == rect) return;
-    final resized = canvas.senseViewRect?.size != rect.size;
-    canvas.senseViewRect = rect;
-    if (resized) canvas.updateViewStyle();
+    if (box is! RenderBox || !box.hasSize || box.size.isEmpty) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  /// One size after the other: the keyboard's animation changes it on every frame.
+  Future<void> _measure() async {
+    if (_fitting) return;
+    _fitting = true;
+    try {
+      final canvas = gFFI.canvasModel;
+      for (var r = _place(); r != null && r != canvas.senseViewRect; r = _place()) {
+        await senseMobileFitCanvas(canvas, r);
+      }
+    } finally {
+      _fitting = false;
+    }
   }
 
   @override
@@ -39,7 +65,7 @@ class _SenseMobileCanvasState extends State<SenseMobileCanvas> {
     final model = Provider.of<FfiModel>(context);
     final painted = ClipRect(
       child: LayoutBuilder(builder: (context, _) {
-        WidgetsBinding.instance.addPostFrameCallback(_measure);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
         return Stack(fit: StackFit.expand, children: [
           ImagePaint(ffiModel: model),
           CursorPaint(widget.id),

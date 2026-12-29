@@ -3,11 +3,24 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../data/panel_error.dart';
 import '../screens/controller/login/login_controller.dart';
 import '../sense.dart';
 import '../strings/controller.dart';
 import '../strings/mobile.dart';
 import 'mobile_ui.dart';
+
+/// A bare code ("timeout", "invalid_request") is no sentence for a person.
+final RegExp _codeWord = RegExp(r'^[a-z0-9_]+$');
+
+/// Why the sign-in stopped: the sentence that came with it, otherwise the usual one.
+String? senseMobileLoginError(SenseLoginError? error, String detail) => switch (error) {
+      null => null,
+      SenseLoginError.noProvider => SenseControllerStrings.loginNoProvider,
+      SenseLoginError.panelUnreachable => SenseCommonStrings.panelUnreachable,
+      SenseLoginError.failed => senseFriendlyFailure(
+          detail: _codeWord.hasMatch(detail.trim()) ? '' : detail, fallback: SenseControllerStrings.loginFailed),
+    };
 
 /// The sign-in page opens over the app (Safari view): the app stays in front, so iOS does not
 /// stop it while it waits for the panel's answer.
@@ -74,12 +87,7 @@ class _SenseMobileLoginState extends State<SenseMobileLogin> {
       );
 
   Widget _start() {
-    final error = switch (_c.error) {
-      null => null,
-      SenseLoginError.noProvider => SenseControllerStrings.loginNoProvider,
-      SenseLoginError.failed => SenseControllerStrings.loginFailed,
-      SenseLoginError.panelUnreachable => SenseCommonStrings.panelUnreachable,
-    };
+    final error = senseMobileLoginError(_c.error, _c.detail);
     return _page(
       middle: [
         const SenseMark(width: 84, height: 77),

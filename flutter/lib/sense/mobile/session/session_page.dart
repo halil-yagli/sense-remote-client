@@ -46,6 +46,7 @@ import 'session_sheets.dart';
 import 'session_view.dart';
 
 /// The page before this one is still letting go of the shared session: a new connection waits.
+/// Set the moment a page starts to leave, not when its slide-out is over.
 Future<void>? _closing;
 bool _opening = false;
 
@@ -57,31 +58,50 @@ Future<void> senseOpenMobileSession(BuildContext context, {required String id, r
     await _closing;
     final peer = await bind.mainHandleRelayId(id: id);
     if (!navigator.mounted) return;
-    unawaited(navigator.push(MaterialPageRoute<void>(
-      builder: (_) => SenseMobileSessionPage(id: peer, name: name, forceRelay: peer != id),
-    )));
+    final closed = Completer<void>();
+    unawaited(navigator
+        .push(MaterialPageRoute<void>(
+      builder: (_) => SenseMobileSessionPage(
+          id: peer, name: name, forceRelay: peer != id, onClosed: closed.complete),
+    ))
+        .whenComplete(() {
+      final done = _closing = closed.future;
+      unawaited(done.whenComplete(() {
+        if (identical(_closing, done)) _closing = null;
+      }));
+    }));
   } finally {
     _opening = false;
   }
 }
 
-/// The phone never keeps a computer's password.
-class _PhoneConnectHost extends SenseFfiConnectHost {
-  _PhoneConnectHost(super.id, super.ffi);
+/// The phone never keeps a computer's password and is no trusted device of it.
+@visibleForTesting
+class SensePhoneConnectHost extends SenseFfiConnectHost {
+  SensePhoneConnectHost(super.id, super.ffi);
+
+  @override
+  bool get trustAvailable => false;
 
   @override
   Future<bool> remembered() async => false;
 
   @override
   void login(String password, bool remember) => super.login(password, false);
+
+  @override
+  void send2fa(String code, bool trust) => super.send2fa(code, false);
 }
 
 class SenseMobileSessionPage extends StatefulWidget {
-  const SenseMobileSessionPage({super.key, required this.id, required this.name, this.forceRelay = false});
+  const SenseMobileSessionPage({super.key, required this.id, required this.name, this.forceRelay = false, this.onClosed});
 
   final String id;
   final String name;
   final bool forceRelay;
+
+  /// The session is let go of: the next one may start.
+  final VoidCallback? onClosed;
 
   @override
   State<SenseMobileSessionPage> createState() => _SenseMobileSessionPageState();
@@ -110,7 +130,6 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
   bool _keysOpen = false;
   bool _barOpen = true;
   bool? _wide;
-  bool _background = false;
   SenseMobileSheetKind? _sheet;
 
   FfiModel get _m => gFFI.ffiModel;
@@ -126,7 +145,7 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
 
     // The cards first: a refusal may come at once.
     _connect = SenseConnectCards.controllerFor(widget.id,
-        kind: SenseConnectKind.screen, host: _PhoneConnectHost(widget.id, gFFI), session: gFFI)
+        kind: SenseConnectKind.screen, host: SensePhoneConnectHost(widget.id, gFFI), session: gFFI)
       ..addListener(_changed)
       ..start();
     SenseSessionHub.registerConnect(widget.id, _connect.onMessage, onConnecting: _connect.showConnecting);
@@ -198,24 +217,28 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
     _remoteKeys.dispose();
     _softKeys.dispose();
     _soft.dispose();
-    _closing = _close(id);
+    unawaited(_close(id));
     super.dispose();
   }
 
   Future<void> _close(String id) async {
+    final closed = widget.onClosed;
     try {
       await gFFI.close();
     } catch (e) {
       debugPrint('Sense Remote: closing the session: $e');
     } finally {
-      gFFI.canvasModel.senseViewRect = null;
-      gFFI.dialogManager.dismissAll();
-      WakelockManager.disable(_awake);
-      removeSharedStates(id);
-      SenseRemoteSession.remove(id);
-      gFFI.chatModel.onVoiceCallClosed('End connection');
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: SystemUiOverlay.values);
-      _closing = null;
+      try {
+        gFFI.canvasModel.senseViewRect = null;
+        gFFI.dialogManager.dismissAll();
+        WakelockManager.disable(_awake);
+        removeSharedStates(id);
+        SenseRemoteSession.remove(id);
+        gFFI.chatModel.onVoiceCallClosed('End connection');
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: SystemUiOverlay.values);
+      } finally {
+        closed?.call(); // whatever happened, the next session may start
+      }
     }
   }
 
@@ -252,7 +275,12 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) _background = true;
+    if (state == AppLifecycleState.paused) {
+      _input.resetModifiers(); // a held Ctrl does not wait for the return
+      _layer.appPaused();
+    } else if (state == AppLifecycleState.resumed) {
+      _layer.appResumed();
+    }
   }
 
   void _onPointer(PointerEvent e) {
@@ -435,7 +463,6 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
           overlays: wide ? const [] : SystemUiOverlay.values));
     }
     final cover = _cover();
-    if (cover == null && _layer.link.phase == SenseLinkPhase.normal) _background = false;
     return PopScope(
       canPop: false, // no swipe back out of a live session: "Bitir"
       child: AnnotatedRegion<SystemUiOverlayStyle>(
@@ -487,7 +514,7 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
       );
     }
     if (_layer.link.phase == SenseLinkPhase.lost) {
-      return SenseMobileLostCover(afterBackground: _background, onGiveUp: _layer.endByUser);
+      return SenseMobileLostCover(afterBackground: _layer.afterAway, onGiveUp: _layer.endByUser);
     }
     if (_layer.waitingImage) {
       return SenseMobileCover(

@@ -20,8 +20,35 @@ import 'mobile_sheet.dart';
 import 'mobile_ui.dart';
 import 'settings_view.dart';
 
-class SenseMobileHome extends StatelessWidget {
+class SenseMobileHome extends StatefulWidget {
   const SenseMobileHome({super.key});
+
+  @override
+  State<SenseMobileHome> createState() => _SenseMobileHomeState();
+}
+
+class _SenseMobileHomeState extends State<SenseMobileHome> {
+  late final List<Worker> _lists;
+
+  @override
+  void initState() {
+    super.initState();
+    final group = gFFI.groupModel;
+    _lists = [ever(group.peers, _dropLate), ever(group.deviceGroups, _dropLate)];
+  }
+
+  /// A list the panel sent before the sign-out may arrive after it: nothing of it stays.
+  void _dropLate(List<Object?> list) {
+    if (list.isNotEmpty && !gFFI.userModel.isLogin) gFFI.groupModel.reset();
+  }
+
+  @override
+  void dispose() {
+    for (final w in _lists) {
+      w.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(

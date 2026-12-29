@@ -241,12 +241,6 @@ class _SenseMobileConnectCoverState extends State<SenseMobileConnectCover> {
               keyboardType: TextInputType.number,
               onSubmitted: (_) => _code(),
             ),
-            if (_c.host.trustAvailable) ...[
-              const SizedBox(height: 10),
-              SenseMobileCard(children: [
-                SenseMobileSwitchRow(title: SenseMobileStrings.trustPhone, value: _c.trust, onChanged: _c.setTrust),
-              ]),
-            ],
           ],
         );
       case SenseConnectCard.denied:
