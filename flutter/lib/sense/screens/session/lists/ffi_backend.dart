@@ -332,8 +332,8 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
     if (!_frameCapRead && ready) _readFrameCap();
     final decoded = senseParseFps(ffi.qualityMonitorModel.data.fps);
     if (decoded == null) return;
-    final raster = SenseRasterRate.instance.perSecond();
-    final drawn = senseDrawnFps(decoded: decoded, rasterized: raster);
+    final screenHz = senseScreenHz();
+    final drawn = senseDrawnFps(decoded: decoded, screenHz: screenHz);
     _drawnFps = drawn;
     final base = _linkSample(withMemory: false);
     final state = senseFrameState(base);
@@ -341,12 +341,12 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
     _meter.add(at: now, fps: drawn, still: state == SenseFrameState.still);
     final trouble = senseLinkHealth(base) == SenseLinkHealth.wavy;
     _troubleSince = trouble ? (_troubleSince ?? DateTime.now()) : null;
-    // Decoded and drawn differ (the window shows fewer frames than come): write it down,
+    // Decoded and drawn differ (more frames come than this screen refreshes): write it down,
     // at most every ten seconds.
     final logged = _drawnLoggedAt;
     if (state != SenseFrameState.still && drawn != decoded && (logged == null || now - logged >= const Duration(seconds: 10))) {
       _drawnLoggedAt = now;
-      senseUiEvent('frame_rate', {'decoded': decoded, 'drawn': drawn, 'rasterized': raster});
+      senseUiEvent('frame_rate', {'decoded': decoded, 'drawn': drawn, 'ekran_hz': screenHz?.round()});
     }
     _publishFrame();
   }
@@ -414,7 +414,7 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
     final since = _troubleSince;
     return SenseLinkSample(
       path: path,
-      // Karar #152: the rate drawn on this screen (decoded, capped by rasterized frames).
+      // Karar #152: the rate drawn on this screen (decoded, capped by its refresh rate).
       fps: _drawnFps ?? senseParseFps(d.fps),
       recentFps: info?.recentFps,
       reachableFps: info?.reachableFps,
