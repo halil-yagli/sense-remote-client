@@ -11,6 +11,7 @@
 //!   A panel that does not know the platform drops that part or answers with an error; it is
 //!   tried again much later and nothing else depends on it.
 
+use hbb_common::base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -64,6 +65,25 @@ fn body(id: &str, uuid: &str, sense: Option<Value>) -> Value {
     body
 }
 
+/// This phone's public key as the panel gets it: `uuid` (sign-in, heartbeat, sysinfo; the same
+/// text as `ui_interface::get_uuid`) and `sense.device_pk` (sign-in). Contract: the same 32 bytes
+/// in both, else the panel refuses the sign-in.
+/// - `uuid`: base64, standard alphabet, padded: 44 characters.
+/// - `device_pk`: base64url without padding: 43 characters.
+#[derive(Debug, PartialEq)]
+pub struct KeyNames {
+    pub uuid: String,
+    pub device_pk: String,
+}
+
+/// `None` without the secret half (Keychain not usable): nothing could be signed.
+fn key_names(secret: &[u8], public: &[u8]) -> Option<KeyNames> {
+    (!secret.is_empty() && public.len() == 32).then(|| KeyNames {
+        uuid: crate::encode64(public),
+        device_pk: URL_SAFE_NO_PAD.encode(public),
+    })
+}
+
 /// What this app reads from an answer; everything else in it is left alone.
 #[derive(Debug, Default, PartialEq)]
 struct Answer {
@@ -91,14 +111,13 @@ fn parse(text: &str) -> Option<Answer> {
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::{device_pk, in_front, start};
+pub use ios::{in_front, sign_in_key, start};
 
 #[cfg(target_os = "ios")]
 mod ios {
     use super::*;
     use crate::sense::{actor::clock, log_upload, report, report_sig, server_list};
     use hbb_common::{
-        base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _},
         config::{Config, LocalConfig},
         log, tokio,
     };
@@ -119,7 +138,8 @@ mod ios {
     static CHANGED: Condvar = Condvar::new();
 
     /// `SceneDelegate.swift`: the app came to the front / went to the background.
-    #[no_mangle]
+    // The name in quotes: `wiring_guard_test.dart` compares it with the generated bridge.
+    #[export_name = "sense_ios_front"]
     pub extern "C" fn sense_ios_front(active: bool) {
         let mut front = FRONT.lock().unwrap_or_else(|e| e.into_inner());
         front.kick = active && !front.active;
@@ -151,11 +171,11 @@ mod ios {
         }
     }
 
-    /// The device's public key for the sign-in (`OidcAuthBody.sense.device_pk`): the panel checks
-    /// the connection records with it. `None` without a usable Keychain.
-    pub fn device_pk() -> Option<String> {
+    /// The device's public key for the sign-in: the panel checks the connection records with it.
+    /// `None` without a usable Keychain (no sign-in then).
+    pub fn sign_in_key() -> Option<KeyNames> {
         let (secret, public) = Config::get_key_pair();
-        (!secret.is_empty()).then(|| URL_SAFE_NO_PAD.encode(public))
+        key_names(&secret, &public)
     }
 
     /// Once, when the app's settings are loaded (`flutter_ffi::initialize`).
@@ -322,6 +342,22 @@ mod tests {
         assert_eq!(sense["platform"], "ios-arm64");
         // No "apply", "update", "password", "wol": the panel sends no order to it.
         assert_eq!(sense["caps"], json!(["logs"]));
+    }
+
+    /// The contract with the panel's check of a sign-in from an iPhone.
+    #[test]
+    fn uuid_and_device_pk_are_the_same_key_in_two_spellings() {
+        let mut key = [0xfb, 0xef, 0xff].repeat(10);
+        key.extend([1, 2]);
+        let names = key_names(&[1; 64], &key).unwrap();
+        assert_eq!(names.uuid, "++//++//++//++//++//++//++//++//++//++//AQI=");
+        assert_eq!(names.device_pk, "--__--__--__--__--__--__--__--__--__--__AQI");
+        assert_eq!((names.uuid.len(), names.device_pk.len()), (44, 43));
+        assert_eq!(crate::decode64(&names.uuid).unwrap(), key);
+        assert_eq!(URL_SAFE_NO_PAD.decode(&names.device_pk).unwrap(), key);
+        // No usable key, no names: the sign-in stops.
+        assert_eq!(key_names(&[], &key), None);
+        assert_eq!(key_names(&[1; 64], &key[..31]), None);
     }
 
     #[test]

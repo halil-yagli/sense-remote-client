@@ -21,7 +21,8 @@ const REQUESTING_ACCOUNT_AUTH: &str = "Requesting account auth";
 const WAITING_ACCOUNT_AUTH: &str = "Waiting account auth";
 const LOGIN_ACCOUNT_AUTH: &str = "Login account auth";
 
-#[derive(Deserialize, Clone, Debug)]
+// Sense Remote: no `Debug`, `code` is a one-time sign-in code and must not reach a log.
+#[derive(Deserialize, Clone)]
 pub struct OidcAuthUrl {
     code: String,
     url: Url,
@@ -80,8 +81,8 @@ impl LoginPurpose {
         // key of its signed records here (contract `OidcAuthBody.sense.device_pk`).
         #[cfg(target_os = "ios")]
         if self == Self::App {
-            if let Some(key) = crate::sense::ios_beat::device_pk() {
-                sense["device_pk"] = serde_json::json!(key);
+            if let Some(key) = crate::sense::ios_beat::sign_in_key() {
+                sense["device_pk"] = serde_json::json!(key.device_pk);
             }
         }
         sense
@@ -106,6 +107,21 @@ fn auth_request_body(
         "sense": purpose.sense_body(),
     })
 }
+
+/// Sense Remote: what the log says about the panel's answer: only whether it worked, nothing of
+/// the answer (it has the one-time sign-in code).
+fn auth_log(result: &ResultType<HbbHttpResponse<OidcAuthUrl>>) -> &'static str {
+    match result {
+        Ok(HbbHttpResponse::Data(_)) => "ok",
+        Ok(_) => "refused",
+        Err(_) => "failed",
+    }
+}
+
+/// Sense Remote (#198): the Keychain did not give this phone's key.
+#[cfg(target_os = "ios")]
+const NO_DEVICE_KEY: &str =
+    "Telefonun güvenli deposu açılamadı. Telefonun kilidini açıp yeniden deneyin.";
 
 /// Sense Remote: only six ASCII digits are shown; anything else is dropped (contract
 /// `PairingCode`), so a malformed answer can never look like a code to compare.
@@ -353,8 +369,22 @@ impl OidcSession {
         auth_attempt: u64,
         purpose: LoginPurpose,
     ) {
+        // Sense Remote (#198): no sign-in without this phone's key; `uuid` is that key too, read
+        // here so that it can not be another one than `sense.device_pk`.
+        #[cfg(target_os = "ios")]
+        let uuid = match crate::sense::ios_beat::sign_in_key() {
+            Some(key) => key.uuid,
+            None => {
+                Self::set_state_if_current(
+                    auth_attempt,
+                    REQUESTING_ACCOUNT_AUTH,
+                    NO_DEVICE_KEY.to_owned(),
+                );
+                return;
+            }
+        };
         let auth_request_res = Self::auth(&api_server, &op, &id, &uuid, purpose);
-        log::info!("Request oidc auth result: {:?}", &auth_request_res);
+        log::info!("Request oidc auth result: {}", auth_log(&auth_request_res));
         if !Self::auth_attempt_is_current(auth_attempt) {
             return;
         }
@@ -478,8 +508,9 @@ impl OidcSession {
                         return;
                     }
                 }
-                Err(err) => {
-                    log::trace!("Failed query oidc {}", err);
+                Err(_) => {
+                    // Sense Remote: not `err`, its text has the address with the one-time code.
+                    log::trace!("Failed query oidc");
                     if failures.note(true) {
                         Self::set_state_if_current(
                             auth_attempt,
@@ -651,6 +682,15 @@ mod sense_tests {
             assert_eq!(purpose.target_role(), None);
             assert!(purpose.sense_body().get("target_role").is_none());
         }
+    }
+
+    #[test]
+    fn the_log_has_nothing_of_the_panels_answer() {
+        let parse = |body: &str| HbbHttpResponse::<OidcAuthUrl>::parse(body);
+        let answer = r#"{"code":"one-time","url":"https://example.com/x","pairing_code":"482913"}"#;
+        assert_eq!(auth_log(&parse(answer)), "ok");
+        assert_eq!(auth_log(&parse(r#"{"error":"one-time"}"#)), "refused");
+        assert_eq!(auth_log(&Err(hbb_common::anyhow::anyhow!("one-time"))), "failed");
     }
 
     #[test]

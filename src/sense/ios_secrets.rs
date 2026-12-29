@@ -9,8 +9,13 @@
 //!   deleted before anything is read.
 //! - The settings directory is `Application Support/sense` (`native_model.dart`), marked as not
 //!   to be backed up.
+//! - Earlier builds kept their settings in Documents, which backups and other apps can see. At the
+//!   first start the files of those that hold a secret are deleted ([`OLD_FILES`]), nothing else.
 
-use std::path::Path;
+use std::{
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
 /// In the settings directory: this installation has cleared the Keychain of earlier ones.
 const MARKER: &str = "sense-installed";
@@ -24,6 +29,49 @@ fn prepare(dir: &Path, clear: impl FnOnce() -> Result<(), String>) -> Result<(),
     }
     clear()?;
     std::fs::write(&marker, b"1").map_err(|err| format!("installation mark: {}", err.kind()))
+}
+
+/// In the settings directory: the files of earlier builds in Documents are gone. From then on a
+/// file with such a name there is the person's own.
+const OLD_FILES_MARKER: &str = "sense-old-files-deleted";
+
+/// What earlier builds kept in Documents and has a secret in it: the device key (and id), the
+/// sign-in token (settings, address book and group cache), the signed envelope.
+const OLD_FILES: [&str; 5] = [
+    "SenseRemote.toml",
+    "SenseRemote_local.toml",
+    "SenseRemote_ab",
+    "SenseRemote_group",
+    "grants.json",
+];
+
+/// `<app>/Documents` of `<app>/Library/Application Support/sense/config`; `None` for any other
+/// place.
+fn documents_of(app_dir: &Path) -> Option<PathBuf> {
+    let inside = Path::new("Library/Application Support/sense/config");
+    if !app_dir.is_absolute() || !app_dir.ends_with(inside) {
+        return None;
+    }
+    let app = app_dir.ancestors().nth(inside.components().count())?;
+    Some(app.join("Documents"))
+}
+
+/// Once per installation; tried again at the next start when a file could not be deleted.
+fn delete_old_files(app_dir: &Path) -> Result<(), String> {
+    let marker = app_dir.join(OLD_FILES_MARKER);
+    if marker.exists() {
+        return Ok(());
+    }
+    let documents = documents_of(app_dir).ok_or("unknown settings directory")?;
+    for name in OLD_FILES {
+        match std::fs::remove_file(documents.join(name)) {
+            Err(err) if err.kind() != ErrorKind::NotFound => {
+                return Err(format!("{name}: {}", err.kind()));
+            }
+            _ => {}
+        }
+    }
+    std::fs::write(&marker, b"1").map_err(|err| format!("mark: {}", err.kind()))
 }
 
 #[cfg(target_os = "ios")]
@@ -183,6 +231,9 @@ mod ios {
         if let Err(err) = std::fs::create_dir_all(app_dir) {
             log::error!("Sense Remote: the settings directory could not be made: {err}");
         }
+        if let Err(err) = super::delete_old_files(app_dir) {
+            log::error!("Sense Remote: old settings in Documents not deleted: {err}");
+        }
         // The logs lie next to the settings directory (`Config::log_path`).
         if let Some(root) = app_dir.parent() {
             if !exclude_from_backup(root) {
@@ -237,6 +288,71 @@ mod tests {
         }
         assert_eq!(cleared.get(), 1);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// An app container with the settings directory and a file of every old name in Documents.
+    fn container(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let root = dir(name);
+        let app_dir = root.join("Library/Application Support/sense/config");
+        let documents = root.join("Documents");
+        std::fs::create_dir_all(&app_dir).unwrap();
+        std::fs::create_dir_all(&documents).unwrap();
+        for file in OLD_FILES {
+            std::fs::write(documents.join(file), b"old").unwrap();
+        }
+        (root, app_dir, documents)
+    }
+
+    #[test]
+    fn only_the_known_old_files_are_deleted_and_only_once() {
+        let (root, app_dir, documents) = container("old");
+        let others = ["report.pdf", "SenseRemote.toml.txt", "SenseRemote2.toml", "my grants.json"];
+        for file in others {
+            std::fs::write(documents.join(file), b"mine").unwrap();
+        }
+        std::fs::write(app_dir.join("SenseRemote.toml"), b"new").unwrap();
+        delete_old_files(&app_dir).unwrap();
+        for file in OLD_FILES {
+            assert!(!documents.join(file).exists(), "{file}");
+        }
+        for file in others {
+            assert!(documents.join(file).exists(), "{file}");
+        }
+        assert!(app_dir.join("SenseRemote.toml").exists());
+        // A file of the person that comes later under such a name stays.
+        std::fs::write(documents.join("grants.json"), b"mine").unwrap();
+        delete_old_files(&app_dir).unwrap();
+        assert!(documents.join("grants.json").exists());
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn an_old_file_that_stays_is_tried_again() {
+        let (root, app_dir, documents) = container("stays");
+        // A directory can not be deleted as a file.
+        std::fs::remove_file(documents.join("grants.json")).unwrap();
+        std::fs::create_dir(documents.join("grants.json")).unwrap();
+        assert!(delete_old_files(&app_dir).is_err());
+        assert!(!app_dir.join(OLD_FILES_MARKER).exists());
+        std::fs::remove_dir(documents.join("grants.json")).unwrap();
+        delete_old_files(&app_dir).unwrap();
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn nothing_is_deleted_from_an_unknown_place() {
+        let root = dir("elsewhere");
+        std::fs::write(root.join("grants.json"), b"x").unwrap();
+        assert!(delete_old_files(&root).is_err());
+        assert_eq!(documents_of(Path::new("Library/Application Support/sense/config")), None);
+        assert!(root.join("grants.json").exists());
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn the_old_names_are_the_ones_the_app_used() {
+        assert_eq!(OLD_FILES[0], format!("{}.toml", crate::common::SENSE_APP_NAME));
+        assert_eq!(OLD_FILES[1], format!("{}_local.toml", crate::common::SENSE_APP_NAME));
     }
 
     #[test]
