@@ -131,31 +131,40 @@ mod ios {
     const OK: i32 = 0;
     const NOT_FOUND: i32 = -25300;
 
-    #[link(name = "Security", kind = "framework")]
-    extern "C" {
-        static kSecClass: CFStringRef;
-        static kSecClassGenericPassword: CFStringRef;
-        static kSecAttrService: CFStringRef;
-        static kSecAttrAccount: CFStringRef;
-        static kSecAttrAccessible: CFStringRef;
-        static kSecAttrAccessibleWhenUnlockedThisDeviceOnly: CFStringRef;
-        static kSecValueData: CFStringRef;
-        static kSecReturnData: CFStringRef;
-        fn SecItemCopyMatching(query: CFDictionaryRef, result: *mut CFTypeRef) -> i32;
-        fn SecItemAdd(attributes: CFDictionaryRef, result: *mut CFTypeRef) -> i32;
-        fn SecItemUpdate(query: CFDictionaryRef, attributes: CFDictionaryRef) -> i32;
-        fn SecItemDelete(query: CFDictionaryRef) -> i32;
+    /// Only passes its items on. The bridge generator (cbindgen) does not look into macros: it
+    /// would copy these declarations into `bridge_generated.h` of the iPhone and the Mac app,
+    /// where their types are unknown and the header does not compile.
+    macro_rules! not_in_the_bridge_header {
+        ($($item:item)*) => { $($item)* };
     }
 
-    #[link(name = "CoreFoundation", kind = "framework")]
-    extern "C" {
-        static kCFURLIsExcludedFromBackupKey: CFStringRef;
-        fn CFURLSetResourcePropertyForKey(
-            url: CFURLRef,
-            key: CFStringRef,
-            value: CFTypeRef,
-            error: *mut CFTypeRef,
-        ) -> u8;
+    not_in_the_bridge_header! {
+        #[link(name = "Security", kind = "framework")]
+        extern "C" {
+            static kSecClass: CFStringRef;
+            static kSecClassGenericPassword: CFStringRef;
+            static kSecAttrService: CFStringRef;
+            static kSecAttrAccount: CFStringRef;
+            static kSecAttrAccessible: CFStringRef;
+            static kSecAttrAccessibleWhenUnlockedThisDeviceOnly: CFStringRef;
+            static kSecValueData: CFStringRef;
+            static kSecReturnData: CFStringRef;
+            fn SecItemCopyMatching(query: CFDictionaryRef, result: *mut CFTypeRef) -> i32;
+            fn SecItemAdd(attributes: CFDictionaryRef, result: *mut CFTypeRef) -> i32;
+            fn SecItemUpdate(query: CFDictionaryRef, attributes: CFDictionaryRef) -> i32;
+            fn SecItemDelete(query: CFDictionaryRef) -> i32;
+        }
+
+        #[link(name = "CoreFoundation", kind = "framework")]
+        extern "C" {
+            static kCFURLIsExcludedFromBackupKey: CFStringRef;
+            fn CFURLSetResourcePropertyForKey(
+                url: CFURLRef,
+                key: CFStringRef,
+                value: CFTypeRef,
+                error: *mut CFTypeRef,
+            ) -> u8;
+        }
     }
 
     type Pair = (CFString, CFType);
