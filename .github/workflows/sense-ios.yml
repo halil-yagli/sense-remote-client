@@ -2,12 +2,19 @@
 # İki iş: (1) Rust kütüphanesi aarch64-apple-ios için derlenir; (2) onunla imzasız uygulama.
 # İmza, sertifika, gizli değer, App Store / TestFlight yüklemesi YOK. Yayın işlerinden ayrıdır.
 # PR'da yalnız iPhone'a özgü dosyalar değişince koşar; başka değişiklikten sonra elle:
-#   gh workflow run sense-ios.yml --ref <dal>
+#   gh workflow run sense-ios.yml --ref <dal> [-f mac_runner=macos-15-intel]
 # RustDesk'in flutter-build.yml içindeki build-rustdesk-ios işi örnek alındı.
 name: Sense Remote iOS
 
 on:
   workflow_dispatch:
+    inputs:
+      # Apple Silicon makine bulunamazsa Intel yedeği. Hedef her ikisinde de aarch64-apple-ios.
+      mac_runner:
+        description: "macOS kosucu etiketi"
+        type: choice
+        options: [macos-26, macos-15-intel]
+        default: macos-26
   pull_request:
     # Ana dalın yanında iPhone dallarının üst üste kurulan PR'ları (#198).
     branches: [master, "istemci/iphone-*"]
@@ -43,8 +50,9 @@ jobs:
   lib:
     name: rust lib (aarch64-apple-ios)
     needs: [generate-bridge]
-    runs-on: macos-26
-    timeout-minutes: 90
+    runs-on: ${{ inputs.mac_runner || 'macos-26' }}
+    # Intel (çapraz, önbelleksiz) Apple Silicon'un yaklaşık iki katı sürer.
+    timeout-minutes: 180
     env:
       VCPKG_BINARY_SOURCES: "clear"
     steps:
@@ -58,6 +66,30 @@ jobs:
         shell: bash
         run: bash .github/scripts/sense-apply-hbb-patches.sh
 
+      # macos-15 koşucusunun varsayılanı Xcode 16.4; uygulama Xcode 26 ile derlenir (macos-26'nın
+      # varsayılanı zaten odur, orada bir şey değişmez).
+      - name: Select Xcode 26
+        shell: bash
+        run: |
+          echo "uname -m: $(uname -m)"
+          if [ "$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p')" -lt 26 ]; then
+            XCODE="$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' ! -iname '*beta*' | sort -V | tail -1)"
+            [ -n "$XCODE" ] || { echo "::error::Bu koşucuda Xcode 26 yok."; exit 1; }
+            sudo xcode-select -s "$XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      # vcpkg'nin derleme araçları koşucunun kendi mimarisinde olmalı (hedef hep arm64-ios).
+      - name: Select the vcpkg host triplet
+        shell: bash
+        run: |
+          case "$(uname -m)" in
+            x86_64) echo "VCPKG_DEFAULT_HOST_TRIPLET=x64-osx" >> "$GITHUB_ENV" ;;
+            arm64) echo "VCPKG_DEFAULT_HOST_TRIPLET=arm64-osx" >> "$GITHUB_ENV" ;;
+            *) echo "::error::Bilinmeyen mimari: $(uname -m)"; exit 1 ;;
+          esac
+
       # bindgen'in istediği libclang Xcode'dan (sense-build.yml ile aynı yol).
       - name: Install build runtime
         timeout-minutes: 10
@@ -66,7 +98,6 @@ jobs:
           LIBCLANG_DIR="$(dirname "$(xcrun -f clang)")/../lib"
           test -f "$LIBCLANG_DIR/libclang.dylib" || { echo "::error::Xcode libclang bulunamadı: $LIBCLANG_DIR"; exit 1; }
           echo "LIBCLANG_PATH=$(cd "$LIBCLANG_DIR" && pwd)" >> "$GITHUB_ENV"
-          xcodebuild -version
           command -v pkg-config &>/dev/null || brew install pkg-config
 
       - name: Install NASM
@@ -85,7 +116,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
-          prefix-key: sense-ios
+          prefix-key: sense-ios-${{ runner.arch }}
           cache-on-failure: true
           # Önbelleği yalnız ana dal yazar (depo önbellek kotası; PR'lar oradan okur).
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -107,10 +138,10 @@ jobs:
         uses: actions/cache/restore@6f8efc29b200d32929f49075959781ed54ec270c # v3
         with:
           path: ${{ env.VCPKG_ROOT }}/installed
-          key: sense-vcpkg-ios-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**') }}
+          key: sense-vcpkg-ios-${{ runner.arch }}-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**') }}
 
       - name: Install vcpkg dependencies
-        timeout-minutes: 50
+        timeout-minutes: 80
         shell: bash
         run: |
           if ! "$VCPKG_ROOT/vcpkg" install --triplet arm64-ios --x-install-root="$VCPKG_ROOT/installed"; then
@@ -127,7 +158,7 @@ jobs:
           key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
 
       - name: Build the Rust library
-        timeout-minutes: 60
+        timeout-minutes: 90
         shell: bash
         run: |
           cargo build --locked --release --features flutter,hwcodec --target aarch64-apple-ios --lib
@@ -144,13 +175,27 @@ jobs:
   app:
     name: flutter app (unsigned)
     needs: [lib]
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: ${{ inputs.mac_runner || 'macos-26' }}
+    timeout-minutes: 90
     steps:
       - name: Checkout source code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
+
+      # macos-15 koşucusunun varsayılanı Xcode 16.4; uygulama Xcode 26 ile derlenir (macos-26'nın
+      # varsayılanı zaten odur, orada bir şey değişmez).
+      - name: Select Xcode 26
+        shell: bash
+        run: |
+          echo "uname -m: $(uname -m)"
+          if [ "$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p')" -lt 26 ]; then
+            XCODE="$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' ! -iname '*beta*' | sort -V | tail -1)"
+            [ -n "$XCODE" ] || { echo "::error::Bu koşucuda Xcode 26 yok."; exit 1; }
+            sudo xcode-select -s "$XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
 
       - name: Install flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
