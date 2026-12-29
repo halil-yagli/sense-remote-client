@@ -70,6 +70,13 @@ pub mod password;
 mod ios_off;
 #[cfg(target_os = "ios")]
 pub use ios_off::*;
+// Sense Remote (#198): the iPhone app's Keychain and its foreground heartbeat (elsewhere only
+// their tests are compiled).
+#[cfg(any(target_os = "ios", test))]
+pub mod ios_secrets;
+#[cfg(any(target_os = "ios", test))]
+pub mod ios_beat;
+pub mod call_policy;
 
 /// Registry key (under HKLM) that holds the installed role and setup info.
 pub const REG_SUBKEY: &str = "SOFTWARE\\SenseRemote";

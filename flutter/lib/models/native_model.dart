@@ -155,7 +155,11 @@ class PlatformFFI {
       _session_get_rgba = dylib.lookupFunction<F3Dart, F3>("session_get_rgba");
       try {
         // SYSTEM user failed
-        _dir = (await getApplicationDocumentsDirectory()).path;
+        // Sense Remote (#198): on iPhone not in Documents (files the user and backups can see);
+        // Rust keeps the `sense` directory out of backups.
+        _dir = isIOS
+            ? '${(await getApplicationSupportDirectory()).path}/sense/config'
+            : (await getApplicationDocumentsDirectory()).path;
       } catch (e) {
         debugPrint('Failed to get documents directory: $e');
       }

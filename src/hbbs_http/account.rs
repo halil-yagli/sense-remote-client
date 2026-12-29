@@ -76,6 +76,14 @@ impl LoginPurpose {
         if let Some(target) = self.target_role() {
             sense["target_role"] = serde_json::json!(target);
         }
+        // Sense Remote (#198): the iPhone app is not registered by a setup, so the panel gets the
+        // key of its signed records here (contract `OidcAuthBody.sense.device_pk`).
+        #[cfg(target_os = "ios")]
+        if self == Self::App {
+            if let Some(key) = crate::sense::ios_beat::device_pk() {
+                sense["device_pk"] = serde_json::json!(key);
+            }
+        }
         sense
     }
 }
@@ -410,6 +418,16 @@ impl OidcSession {
                                 "access_token".to_owned(),
                                 auth_body.access_token.clone(),
                             );
+                            // Sense Remote (#198): the Keychain refused it. No sign-in then, instead
+                            // of one that is gone a moment later.
+                            #[cfg(target_os = "ios")]
+                            if LocalConfig::get_option("access_token") != auth_body.access_token {
+                                session.set_state(
+                                    LOGIN_ACCOUNT_AUTH,
+                                    "Giriş bu telefonda saklanamadı".to_owned(),
+                                );
+                                return;
+                            }
                             LocalConfig::set_option(
                                 "user_info".to_owned(),
                                 serde_json::json!({

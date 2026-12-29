@@ -167,8 +167,8 @@ pub mod wol {
     pub const CAP_WOL: &str = "wol";
 }
 
-/// The camera of the two-way call. The Controller never says `hello` here, so a Host sends no
-/// picture and the call stays a voice call (`video_call::link`, "Compatibility").
+/// The camera of the two-way call. There are no calls on the iPhone at all, neither with a
+/// picture nor voice only (`call_policy`); these answers keep the shared call sites unchanged.
 pub mod video_call {
     pub mod wire {
         pub const ID_CAM: &str = "sense.cam";
