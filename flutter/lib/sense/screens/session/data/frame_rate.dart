@@ -1,17 +1,19 @@
 // Sense Remote: the frame rate the session shows (karar #152).
 //
 // Shown rate = frames really drawn on the Controller: the frames the decoder handed to the
-// renderer (RustDesk's per-display count) capped by the frames this window rasterized in
-// the same second (a 144 Hz Host on a 120 Hz Controller shows 120). RustDesk sends a frame
+// renderer (RustDesk's per-display count) capped by this screen's refresh rate (a 144 Hz
+// Host on a 120 Hz Controller shows 120). Flutter's frame timings are not used: a frame that
+// only updates the remote picture's texture is redrawn with `DrawLastLayerTrees`, which does
+// not report timings, so they count the window's own UI frames only (Sürüm 22 showed ~4 fps
+// for a picture that moved at 13-30). RustDesk sends a frame
 // only when the picture changed, so a still screen measures 0 on a healthy link; then the
 // last rate measured while the picture moved is shown (last [kSenseRecentFpsWindow]), and
 // before any movement the reachable rate (Host refresh rate capped by the session's frame
 // limit) with the hint "henüz ölçülmedi".
 import 'dart:math' as math;
-import 'dart:ui' show FramePhase, FrameTiming;
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/scheduler.dart';
 
 import '../../../../consts.dart' show kRemoteImageQualityCustom;
 
@@ -42,10 +44,26 @@ int senseReachableFps({double? refreshHz, required int cap}) {
   return hz == null || hz <= 0 ? cap : math.min(hz, cap);
 }
 
-/// Frames drawn this second: the decoded count, capped by the window's rasterized frames
-/// when that is known (the window can show no more frames than it rasterizes).
-int senseDrawnFps({required int decoded, int? rasterized}) =>
-    rasterized == null || rasterized <= 0 ? decoded : math.min(decoded, rasterized);
+/// Frames drawn this second: the decoded count, capped by this screen's refresh rate when
+/// that is known (the screen can show no more frames than it refreshes).
+int senseDrawnFps({required int decoded, double? screenHz}) {
+  final hz = screenHz == null || !screenHz.isFinite ? 0 : screenHz.round();
+  return hz <= 0 ? decoded : math.min(decoded, hz);
+}
+
+/// The fastest refresh rate of the screens showing this engine's windows (null = unknown).
+double? senseScreenHz() {
+  try {
+    double? best;
+    for (final view in PlatformDispatcher.instance.views) {
+      final hz = view.display.refreshRate;
+      if (hz.isFinite && hz > 0 && (best == null || hz > best)) best = hz;
+    }
+    return best;
+  } catch (_) {
+    return null; // the embedder has not reported a display yet
+  }
+}
 
 /// Remembers the rates measured while the picture moved. Pure Dart; time is passed in.
 class SenseFrameMeter {
@@ -66,42 +84,6 @@ class SenseFrameMeter {
       if (best == null || e.fps > best) best = e.fps;
     }
     return best;
-  }
-}
-
-/// Frames this window rasterized in the last second (Flutter frame timings). The remote
-/// picture is a texture: every new frame on screen is one rasterized window frame.
-class SenseRasterRate {
-  SenseRasterRate._();
-
-  static final SenseRasterRate instance = SenseRasterRate._();
-
-  final List<int> _finishedUs = [];
-  bool _started = false;
-
-  void _start() {
-    if (_started) return;
-    _started = true;
-    try {
-      SchedulerBinding.instance.addTimingsCallback(_onTimings);
-    } catch (_) {
-      _started = false;
-    }
-  }
-
-  void _onTimings(List<FrameTiming> timings) {
-    for (final t in timings) {
-      _finishedUs.add(t.timestampInMicroseconds(FramePhase.rasterFinish));
-    }
-    if (_finishedUs.length > 1000) _finishedUs.removeRange(0, _finishedUs.length - 1000);
-  }
-
-  /// Frames rasterized in the second before the newest timing (null = not known yet).
-  int? perSecond() {
-    _start();
-    if (_finishedUs.isEmpty) return null;
-    final last = _finishedUs.last;
-    return _finishedUs.where((us) => last - us < 1000000).length;
   }
 }
 

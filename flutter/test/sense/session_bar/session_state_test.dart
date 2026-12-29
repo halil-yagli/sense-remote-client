@@ -96,9 +96,12 @@ void main() {
       expect(senseReachableFps(refreshHz: 144, cap: 120), 120);
       expect(senseReachableFps(refreshHz: 59.94, cap: 120), 60);
       expect(senseReachableFps(cap: 30), 30);
-      expect(senseDrawnFps(decoded: 144, rasterized: 120), 120);
-      expect(senseDrawnFps(decoded: 30, rasterized: 60), 30);
+      expect(senseDrawnFps(decoded: 144, screenHz: 119.96), 120);
+      expect(senseDrawnFps(decoded: 30, screenHz: 60), 30);
       expect(senseDrawnFps(decoded: 30), 30);
+      // An unknown refresh rate never lowers the count.
+      expect(senseDrawnFps(decoded: 30, screenHz: 0), 30);
+      expect(senseDrawnFps(decoded: 30, screenHz: double.nan), 30);
       final m = SenseFrameMeter();
       m.add(at: const Duration(seconds: 1), fps: 118, still: false);
       m.add(at: const Duration(seconds: 2), fps: 120, still: false);
