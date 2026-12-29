@@ -41,6 +41,7 @@ fn heartbeat_sense(app_version: u32) -> Value {
         "v": super::report::EXT_VERSION,
         "role": super::report::role_name(super::SenseRole::Controller),
         "app_version": app_version,
+        "platform": super::report::IOS_PLATFORM,
         "applied_seq": 0,
         "caps": [super::log_upload::CAP_LOGS],
     })
@@ -315,9 +316,10 @@ mod tests {
         let body = body("123456789", "dXVpZA==", Some(heartbeat_sense(23)));
         assert_eq!(keys(&body), ["id", "sense", "uuid"]);
         let sense = &body["sense"];
-        assert_eq!(keys(sense), ["app_version", "applied_seq", "caps", "role", "v"]);
+        assert_eq!(keys(sense), ["app_version", "applied_seq", "caps", "platform", "role", "v"]);
         assert_eq!(sense["role"], "controller");
         assert_eq!(sense["app_version"], 23);
+        assert_eq!(sense["platform"], "ios-arm64");
         // No "apply", "update", "password", "wol": the panel sends no order to it.
         assert_eq!(sense["caps"], json!(["logs"]));
     }
