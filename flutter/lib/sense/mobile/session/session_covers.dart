@@ -40,7 +40,7 @@ class SenseMobileCover extends StatelessWidget {
     final media = MediaQuery.of(context);
     const mark = SenseMark(width: 60, height: 55);
     return Material(
-      color: SenseColors.bg.withOpacity(.94),
+      color: SenseColors.bg,
       child: Padding(
         padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
         child: SafeArea(

@@ -161,7 +161,9 @@ class SenseMobileRow extends StatelessWidget {
             ),
             if (value != null) ...[
               const SizedBox(width: 12),
-              Flexible(
+              // Only as wide as its text: the value ends at the right edge.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 190),
                 child: Text(value!,
                     textAlign: TextAlign.right,
                     overflow: TextOverflow.ellipsis,

@@ -96,7 +96,9 @@ class _SenseMobileComputersState extends State<SenseMobileComputers> {
         ? (all.isEmpty ? null : SenseMobileStrings.lastKnown)
         : widget.state == SenseMobileListState.loading
             ? SenseMobileStrings.loading
-            : SenseMobileStrings.onlineOf(counts.online, counts.total);
+            : all.isEmpty
+                ? null
+                : SenseMobileStrings.onlineOf(counts.online, counts.total);
     return RefreshIndicator(
       onRefresh: widget.onRefresh,
       color: SenseColors.text,
@@ -307,8 +309,7 @@ class _SenseMobileComputersState extends State<SenseMobileComputers> {
   for (final level in const [SenseLevel.hot, SenseLevel.warn]) {
     for (final l in h.lines) {
       if (l.level != level || l.value == null) continue;
-      final label = l.label.trim();
-      return ('$label${label.endsWith(':') ? '' : ':'} ${l.value}', level);
+      return ('${l.label.trim()} ${l.value}', level);
     }
   }
   return null;

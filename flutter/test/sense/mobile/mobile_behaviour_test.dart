@@ -169,6 +169,8 @@ void main() {
       await pumpPhone(tester, session(log: log, keysOpen: true, mods: const {SenseMobileMod.ctrl}),
           phone: Phone.se, keyboard: 291);
       expectTouchable(tester);
+      // A small phone keeps its touch pad over the keyboard.
+      expect(tester.getSize(find.byKey(const Key('sense-m-pad'))).height, greaterThanOrEqualTo(44));
       final ctrl = tester.widget<SenseInteractive>(find.byKey(const Key('sense-m-mod-ctrl')));
       expect(ctrl.toggled, isTrue);
       await tester.tap(find.byKey(const Key('sense-m-mod-alt')));

@@ -1,6 +1,8 @@
 // Sense Remote: the iPhone's remote session (prototype `ipSess` upright, `ipLand` on its side).
 // Pure: the picture, the hidden keyboard field and the sheet come in as widgets; session_page.dart
 // binds them.
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../sense.dart';
@@ -113,17 +115,30 @@ class SenseMobileSession extends StatelessWidget {
 
   // ------------------------------------------------------------------ upright
 
+  static const double _headerHeight = 56;
+  static const double _hintHeight = 30;
+
+  /// Pad with its margins, at its smallest.
+  static const double _padMin = 84;
+
   Widget _upright(MediaQueryData media) {
     final keyboard = keysOpen ? media.viewInsets.bottom : 0.0;
     final bottom = keyboard > 0 ? keyboard : media.padding.bottom;
+    // 16:9 across the phone; over the keyboard of a small phone the picture gives way, so the
+    // touch pad never disappears.
+    final free = media.size.height - media.padding.top - _headerHeight - SenseMobileKeyBar.height - bottom;
+    final full = media.size.width * 9 / 16;
+    final hint = keysOpen && free - full >= _padMin + _hintHeight;
+    final picture = keysOpen ? math.max(80.0, math.min(full, free - _padMin - (hint ? _hintHeight : 0))) : full;
     return Padding(
       padding: EdgeInsets.only(top: media.padding.top),
       child: Column(children: [
         _header(),
-        AspectRatio(
-          aspectRatio: 16 / 9,
+        SizedBox(
+          width: double.infinity,
+          height: picture,
           child: Stack(fit: StackFit.expand, children: [
-            ColoredBox(color: SenseColors.surface, child: picture),
+            ColoredBox(color: SenseColors.surface, child: this.picture),
             if (info.screenLabel.isNotEmpty)
               Positioned(
                 left: 10,
@@ -136,8 +151,9 @@ class SenseMobileSession extends StatelessWidget {
               ),
           ]),
         ),
-        if (keysOpen)
-          Padding(
+        if (hint)
+          Container(
+            height: _hintHeight,
             padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
             child: Align(
               alignment: Alignment.centerLeft,

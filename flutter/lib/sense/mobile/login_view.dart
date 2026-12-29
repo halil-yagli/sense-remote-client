@@ -104,7 +104,7 @@ class _SenseMobileLoginState extends State<SenseMobileLogin> {
           onTap: _c.busy ? null : _c.start,
         ),
         const SizedBox(height: 12),
-        _line(SenseMobileStrings.loginNote, SenseColors.textMuted),
+        _line(SenseMobileStrings.loginNote, SenseColors.textMuted, SenseMobileSize.small),
       ],
     );
   }
@@ -136,8 +136,8 @@ class _SenseMobileLoginState extends State<SenseMobileLogin> {
         ],
       );
 
-  static Widget _line(String text, Color color) => Text(text,
-      textAlign: TextAlign.center, style: senseMobileText(SenseMobileSize.action, color: color, height: 1.45));
+  static Widget _line(String text, Color color, [double size = SenseMobileSize.action]) =>
+      Text(text, textAlign: TextAlign.center, style: senseMobileText(size, color: color, height: 1.45));
 
   /// Middle block centred, buttons at the bottom; scrolls on a phone lying on its side.
   static Widget _page({required List<Widget> middle, required List<Widget> bottom}) => LayoutBuilder(
