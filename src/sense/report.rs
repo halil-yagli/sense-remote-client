@@ -628,12 +628,17 @@ pub fn role_name(role: SenseRole) -> &'static str {
     }
 }
 
+/// Sense Remote (#198): the iPhone app (contract `IOS_PLATFORM`; an older panel does not know it).
+pub const IOS_PLATFORM: &str = "ios-arm64";
+
 /// Contract `Platform` value; `None` for builds the panel does not know (Intel Mac, Linux).
 pub fn platform() -> Option<&'static str> {
     if cfg!(all(windows, target_arch = "x86_64")) {
         Some("windows-x64")
     } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         Some("macos-arm64")
+    } else if cfg!(target_os = "ios") {
+        Some(IOS_PLATFORM)
     } else {
         None
     }

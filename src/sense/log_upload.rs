@@ -80,7 +80,14 @@ pub const CAP_LOGS: &str = "logs";
 /// `sense_panel_caps` entry the panel announces (`PANEL_CAPS.logsV1`).
 pub const PANEL_CAP_LOGS: &str = "logs_v1";
 /// Windows and macOS builds send logs (the platforms with a device key and an installer).
-pub const SUPPORTED: bool = cfg!(any(windows, target_os = "macos"));
+/// Sense Remote (#198): and the iPhone app, whose key the panel gets at the sign-in.
+pub const SUPPORTED: bool = cfg!(any(windows, target_os = "macos", target_os = "ios"));
+
+/// Sense Remote (#198): this process keeps and sends the records: the `--server`; on iOS the app
+/// itself, there is no other process.
+fn keeps_records() -> bool {
+    cfg!(target_os = "ios") || crate::is_server()
+}
 
 /// Contract: every file at most 256 KB, together 1 MB, at most 8 files.
 pub const MAX_FILE_BYTES: usize = 1024 * 1024;
@@ -1163,12 +1170,14 @@ fn own_role() -> Option<String> {
     super::installed_role().map(|role| role.as_str().to_owned())
 }
 
-/// `windows-x64` / `macos-arm64` like the release platforms; anything else `linux`.
+/// `windows-x64` / `macos-arm64` like the release platforms, `ios-arm64`; anything else `linux`.
 pub fn platform_name() -> &'static str {
     if cfg!(windows) {
         "windows-x64"
     } else if cfg!(target_os = "macos") {
         "macos-arm64"
+    } else if cfg!(target_os = "ios") {
+        super::report::IOS_PLATFORM
     } else {
         "linux"
     }
@@ -1249,6 +1258,7 @@ fn session_started(key: String, sid: String, peer: Option<String>) {
         map.insert(key, session);
     }
     // The computer as it is now goes into this record (displays may have changed).
+    #[cfg(not(target_os = "ios"))] // Sense Remote (#198): no health or display reading there.
     let _ = std::thread::Builder::new()
         .name("sense-diag-info".to_owned())
         .spawn(super::diag::sys::emit_info);
@@ -1752,9 +1762,22 @@ fn start_ticker() {
     let spawned = std::thread::Builder::new()
         .name("sense-diag-tick".to_owned())
         .spawn(|| {
+            // Sense Remote (#198): the iPhone app only sends chunks, and only while in front.
+            #[cfg(target_os = "ios")]
+            loop {
+                std::thread::sleep(Duration::from_secs(30));
+                if super::ios_beat::in_front() {
+                    periodic_tick();
+                    scan_panics();
+                }
+            }
+            #[cfg(not(target_os = "ios"))]
             super::diag::sys::emit_info();
+            #[cfg(not(target_os = "ios"))]
             let mut load = super::diag::sys::Load::default();
+            #[cfg(not(target_os = "ios"))]
             let mut ticks: u64 = 0;
+            #[cfg(not(target_os = "ios"))]
             loop {
                 std::thread::sleep(Duration::from_secs(30));
                 ticks = ticks.wrapping_add(1);
@@ -2035,7 +2058,7 @@ pub fn on_answer(panel_caps: Option<&[String]>, log_request: bool) {
     if PANEL_LOGS.swap(on, Ordering::Relaxed) != on {
         log::info!("Sense Remote: panel logs_v1 {}", if on { "on" } else { "off" });
     }
-    if crate::is_server() {
+    if keeps_records() {
         super::diag::init();
         start_ticker();
         if on {
@@ -2173,9 +2196,12 @@ pub fn alive_tick(n: u32) -> bool {
         || (n > CONTROLLER_ALIVE_FIRST && (n - CONTROLLER_ALIVE_FIRST) % CONTROLLER_ALIVE_EVERY == 0)
 }
 
-// Sense Remote (#198): no `--server` on iOS to keep the record; the event record stays local.
+// Sense Remote (#198): no `--server` on iOS; the app keeps the record itself and sends it to the
+// panel (`keeps_records`). Handled here and now, so a start always comes before its end.
 #[cfg(target_os = "ios")]
-fn send_in_thread(_message: SenseLogIpc) {}
+fn send_in_thread(message: SenseLogIpc) {
+    on_main_ipc(message);
+}
 
 #[cfg(not(target_os = "ios"))]
 fn send_in_thread(message: SenseLogIpc) {
@@ -2205,7 +2231,7 @@ async fn send_to_server(message: SenseLogIpc) {
 /// Main IPC handler (`ipc::handle`): acts only in the `--server` process, only on clean ids and
 /// the three connection reasons. No answer.
 pub fn on_main_ipc(message: SenseLogIpc) {
-    if !crate::is_server() {
+    if !keeps_records() {
         return;
     }
     match message {

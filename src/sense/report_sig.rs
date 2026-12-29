@@ -217,6 +217,20 @@ pub fn sysinfo_signed_bytes(id: &str, uuid: &str, ts: i64, sense: &Value) -> Opt
     Some(bytes)
 }
 
+/// Sense Remote (#198): the text the iPhone app signs at the sign-in, same as the panel's
+/// `oidcLoginProofMessage` (vector `testdata/oidc-login-v1.json`).
+#[cfg(any(target_os = "ios", test))]
+fn login_proof_message(code: &str, id: &str, uuid: &str) -> String {
+    format!("sense-oidc-login-v1\n{code}\n{id}\n{uuid}")
+}
+
+/// Sense Remote (#198): `device_sig` of `GET /api/oidc/auth-query`: this phone has the secret half
+/// of the key it signs in with. `None` without a usable secret key.
+#[cfg(any(target_os = "ios", test))]
+pub fn login_proof(code: &str, id: &str, uuid: &str, secret_key: &[u8]) -> Option<String> {
+    detached(login_proof_message(code, id, uuid).as_bytes(), secret_key)
+}
+
 /// Detached signature, unpadded base64url; `None` without a usable 64-byte secret key.
 fn detached(bytes: &[u8], secret_key: &[u8]) -> Option<String> {
     let secret_key = sign::SecretKey::from_slice(secret_key)?;
@@ -349,6 +363,28 @@ pub fn panel_signed_ingest() -> bool {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    /// The panel accepts exactly this signature for the same input (Ed25519 is deterministic).
+    #[test]
+    fn the_login_proof_is_the_one_of_the_shared_vector() {
+        let vector: Value =
+            serde_json::from_str(include_str!("testdata/oidc-login-v1.json")).unwrap();
+        let text = |key: &str| vector[key].as_str().unwrap();
+        let seed: Vec<u8> = (0..32)
+            .map(|i| u8::from_str_radix(&text("test_seed_hex")[i * 2..i * 2 + 2], 16).unwrap())
+            .collect();
+        let (pk, sk) = sign::keypair_from_seed(&sign::Seed::from_slice(&seed).unwrap());
+        assert_eq!(URL_SAFE_NO_PAD.encode(pk.0), text("device_pk"));
+        assert_eq!(crate::encode64(pk.0), text("uuid"));
+        let (code, id, uuid) = (text("code"), text("id"), text("uuid"));
+        assert_eq!(login_proof_message(code, id, uuid), text("signed_text"));
+        let proof = login_proof(code, id, uuid, &sk.0).unwrap();
+        assert_eq!(proof, text("device_sig"));
+        // Detached: 64 bytes, not the message with the signature in front.
+        assert_eq!(proof.len(), 86);
+        assert_ne!(login_proof("another-code", id, uuid, &sk.0).unwrap(), proof);
+        assert_eq!(login_proof(code, id, uuid, &[]), None);
+    }
 
     const VECTOR: &str = include_str!("testdata/hb-report-v1.json");
 

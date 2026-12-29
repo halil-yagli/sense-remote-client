@@ -1693,6 +1693,11 @@ impl<T: InvokeUiSession> Remote<T> {
                 self.elevation_requested = true;
             }
             Data::NewVoiceCall => {
+                // Sense Remote (#198): this app takes no part in calls (iPhone, no microphone path).
+                if !crate::sense::call_policy::SUPPORTED {
+                    self.handler.on_voice_call_closed("");
+                    return true;
+                }
                 // Sense Remote (H4, O11): "Ara" while the Host is calling answers that call.
                 if let Some(ts) = self.sense_call_in.take() {
                     allow_err!(
@@ -3049,7 +3054,16 @@ impl<T: InvokeUiSession> Remote<T> {
                         .msgbox(&msgbox.msgtype, &msgbox.title, &msgbox.text, &link);
                 }
                 Some(message::Union::VoiceCallRequest(request)) => {
-                    if request.is_connect {
+                    // Sense Remote (#198): an app without a microphone path (iPhone) refuses at once
+                    // instead of showing a call as started that stays silent.
+                    let refusal = crate::sense::call_policy::refusal(
+                        crate::sense::call_policy::SUPPORTED,
+                        request.req_timestamp,
+                    )
+                    .filter(|_| request.is_connect);
+                    if let Some(msg) = refusal {
+                        allow_err!(peer.send(&msg).await);
+                    } else if request.is_connect {
                         // TODO: maybe we will do a voice call from the peer in the future.
                         // Sense Remote (H4, O11): the Host calls; "Ara" here answers, ending
                         // refuses. Only in a remote session without a call already.

@@ -163,6 +163,10 @@ impersonate_system = { git = "https://github.com/rustdesk-org/impersonate-system
 shared_memory = "0.12"
 tauri-winrt-notification = "0.1"
 
+# Sense Remote (#198): Keychain and backup flag of the iPhone app.
+[target.'cfg(target_os = "ios")'.dependencies]
+core-foundation = "0.9"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc = "0.2"
 cocoa = "0.24"
