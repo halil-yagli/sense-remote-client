@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../screens/controller/data/peers.dart';
 import '../sense.dart';
 import '../strings/mobile.dart';
+import 'computers_view.dart' show senseMobileWorstLine;
 import 'mobile_sheet.dart';
 import 'mobile_ui.dart';
 

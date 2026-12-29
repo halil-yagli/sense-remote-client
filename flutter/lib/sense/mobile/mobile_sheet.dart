@@ -116,7 +116,7 @@ class _SlideIn extends StatelessWidget {
     if (MediaQuery.of(context).disableAnimations) return child;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 1, end: 0),
-      duration: SenseMotion.popupOpen,
+      duration: SenseMotion.popupOpen.duration,
       curve: Curves.easeOut,
       child: child,
       builder: (context, v, c) => FractionalTranslation(translation: Offset(0, v * .15), child: Opacity(opacity: 1 - v, child: c)),

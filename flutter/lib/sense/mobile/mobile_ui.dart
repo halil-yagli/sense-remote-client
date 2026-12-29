@@ -210,7 +210,7 @@ class _Switch extends StatelessWidget {
   Widget build(BuildContext context) => Opacity(
         opacity: enabled ? 1 : 0.45,
         child: AnimatedContainer(
-          duration: SenseMotion.popupOpen,
+          duration: SenseMotion.popupOpen.duration,
           width: 50,
           height: 30,
           padding: const EdgeInsets.all(2),
