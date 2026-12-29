@@ -668,6 +668,8 @@ fn run(vs: VideoService) -> ResultType<()> {
     // (a DXGI duplication set up after the curtain gave plain black). VRAM goes off by itself
     // (`get_encoder_config`); the curtain going off rebuilds this run with DXGI again.
     #[cfg(windows)]
+    let mut sense_ghost_dxgi = false;
+    #[cfg(windows)]
     if crate::sense::ghost_capture::use_gdi(
         sense_ghost_on,
         // Asked only with the curtain up: nothing new runs while ghost mode is off.
@@ -679,6 +681,16 @@ fn run(vs: VideoService) -> ResultType<()> {
     ) {
         if c.set_gdi() {
             log::info!("Sense ghost mode: curtain on, capture with gdi");
+            // Sense Remote (S23): goes on to DXGI by itself once that picture is proven.
+            if !last_portable_service_running {
+                sense_ghost_dxgi = crate::sense::ghost_dxgi::attach(
+                    &mut c.capturer,
+                    display_idx,
+                    c.origin,
+                    c.width,
+                    c.height,
+                );
+            }
         } else {
             log::warn!("Sense ghost mode: curtain on, gdi capturer not available, dxgi kept");
         }
@@ -932,7 +944,9 @@ fn run(vs: VideoService) -> ResultType<()> {
         }
         // Sense Remote (Sürüm 16): the summary names how the run ended, GDI or not.
         #[cfg(windows)]
-        if sense_ghost_on {
+        if sense_ghost_dxgi {
+            sense_ghost_cap.follow_method(sense_gdi); // Sense Remote (S23): one summary per method
+        } else if sense_ghost_on {
             sense_ghost_cap.note_gdi(c.is_gdi());
         }
         if vs.source.is_monitor() && last_check_displays.elapsed().as_millis() > 1000 {

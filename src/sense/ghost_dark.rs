@@ -462,6 +462,18 @@ mod win {
         pub fn note_gdi(&mut self, gdi: bool) {
             self.gdi_now = gdi;
         }
+        /// Sense Remote (S23): the run went between GDI and DXGI (`ghost_dxgi`). The summary so
+        /// far ends (`neden` = `yontem`) and a new one starts, so that `yol` and the frame counts
+        /// of a record always belong to one method.
+        pub fn follow_method(&mut self, gdi: bool) {
+            if gdi == self.gdi_now {
+                return;
+            }
+            if let Some((c, ms)) = self.sum.take(Instant::now(), true) {
+                self.emit(c, ms, "yontem");
+            }
+            *self = Self::new(true, self.display_idx, gdi, self.size);
+        }
         #[inline]
         pub fn on_bytes(&mut self, bytes: Option<u64>) {
             self.sum.on_bytes(bytes);

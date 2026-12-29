@@ -905,6 +905,9 @@ pub mod ghost_dark;
 // Sense Remote (#199, Sürüm 16): ghost mode capture fix (GDI under the curtain, safety net).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod ghost_capture;
+// Sense Remote (S23): ghost mode back on DXGI once its picture is proven against GDI.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod ghost_dxgi;
 // Sense Remote (#199, 2026-12-14): what the Controller draws in ghost mode (`ghost/view_sample`),
 // one decoder rebuild when it is plain black.
 pub mod ghost_view;

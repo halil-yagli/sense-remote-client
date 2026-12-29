@@ -10,6 +10,7 @@
 //!   then leaves VRAM by itself (`get_encoder_config`). When the curtain goes, the privacy mode
 //!   change rebuilds the capturer (`SWITCH`) and DXGI / VRAM come back. With the curtain down
 //!   nothing changes.
+//!   Since S23 this is where the run *starts*; `ghost_dxgi` moves it to DXGI once proven.
 //! - [`BlackFallback`] (safety net): if a ghost mode run still captures with DXGI and its first
 //!   [`FALLBACK_FRAMES`] frames are plain black, it falls back to GDI once and writes
 //!   `ghost/capture_fallback`. Ghost mode is never turned off here.
