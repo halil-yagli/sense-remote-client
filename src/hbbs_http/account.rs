@@ -118,6 +118,31 @@ fn auth_log(result: &ResultType<HbbHttpResponse<OidcAuthUrl>>) -> &'static str {
     }
 }
 
+/// Sense Remote (#198): address of the sign-in poll. `device_sig` only from the iPhone app: a
+/// panel that does not know the field refuses the whole request.
+fn query_url(
+    api_server: &str,
+    code: &str,
+    id: &str,
+    uuid: &str,
+    device_sig: Option<&str>,
+) -> ResultType<Url> {
+    let mut params = vec![("code", code), ("id", id), ("uuid", uuid)];
+    params.extend(device_sig.map(|sig| ("device_sig", sig)));
+    Ok(Url::parse_with_params(
+        &format!("{}/api/oidc/auth-query", api_server),
+        params,
+    )?)
+}
+
+/// Sense Remote: `failed_msg` of a sign-in that ended while waiting for the approval.
+fn wait_failed_msg(text: &str) -> String {
+    #[cfg(target_os = "ios")]
+    return crate::sense::ios_beat::sign_in_refusal(text);
+    #[cfg(not(target_os = "ios"))]
+    crate::sense::panel_error::failed_msg(text)
+}
+
 /// Sense Remote (#198): the Keychain did not give this phone's key.
 #[cfg(target_os = "ios")]
 const NO_DEVICE_KEY: &str =
@@ -295,11 +320,9 @@ impl OidcSession {
         code: &str,
         id: &str,
         uuid: &str,
+        device_sig: Option<&str>,
     ) -> ResultType<HbbHttpResponse<AuthBody>> {
-        let url = Url::parse_with_params(
-            &format!("{}/api/oidc/auth-query", api_server),
-            &[("code", code), ("id", id), ("uuid", uuid)],
-        )?;
+        let url = query_url(api_server, code, id, uuid, device_sig)?;
         Self::ensure_client(api_server);
         #[derive(Deserialize)]
         struct HttpResponseBody {
@@ -418,6 +441,21 @@ impl OidcSession {
             }
         };
 
+        // Sense Remote (#198): the iPhone app proves with every poll that it has the key.
+        #[cfg(not(target_os = "ios"))]
+        let device_sig: Option<String> = None;
+        #[cfg(target_os = "ios")]
+        let device_sig = crate::sense::ios_beat::sign_in_proof(&code_url.code, &id, &uuid);
+        #[cfg(target_os = "ios")]
+        if device_sig.is_none() {
+            Self::set_state_if_current(
+                auth_attempt,
+                REQUESTING_ACCOUNT_AUTH,
+                NO_DEVICE_KEY.to_owned(),
+            );
+            return;
+        }
+
         {
             let mut session = OIDC_SESSION.write().unwrap();
             if !session.is_current_auth_attempt(auth_attempt) {
@@ -432,7 +470,8 @@ impl OidcSession {
         // Sense Remote (PR #182 D-5): the panel going down during the approval wait.
         let mut failures = crate::sense::panel_error::PollFailures::default();
         while Self::auth_attempt_is_current(auth_attempt) && begin.elapsed() < query_timeout {
-            let query_result = Self::query(&api_server, &code_url.code, &id, &uuid);
+            let query_result =
+                Self::query(&api_server, &code_url.code, &id, &uuid, device_sig.as_deref());
             if !Self::auth_attempt_is_current(auth_attempt) {
                 return;
             }
@@ -493,7 +532,7 @@ impl OidcSession {
                         Self::set_state_if_current(
                             auth_attempt,
                             WAITING_ACCOUNT_AUTH,
-                            crate::sense::panel_error::failed_msg(&err),
+                            wait_failed_msg(&err),
                         );
                         return;
                     }
@@ -525,7 +564,11 @@ impl OidcSession {
         }
 
         if begin.elapsed() >= query_timeout && Self::auth_attempt_is_current(auth_attempt) {
-            Self::set_state_if_current(auth_attempt, WAITING_ACCOUNT_AUTH, "timeout".to_owned());
+            Self::set_state_if_current(
+                auth_attempt,
+                WAITING_ACCOUNT_AUTH,
+                wait_failed_msg("timeout"),
+            );
         }
     }
 
@@ -691,6 +734,18 @@ mod sense_tests {
         assert_eq!(auth_log(&parse(answer)), "ok");
         assert_eq!(auth_log(&parse(r#"{"error":"one-time"}"#)), "refused");
         assert_eq!(auth_log(&Err(hbb_common::anyhow::anyhow!("one-time"))), "failed");
+    }
+
+    #[test]
+    fn the_poll_of_a_computer_has_no_new_field() {
+        let url = |sig| query_url("https://example.com", "c", "1", "a+/=", sig).unwrap();
+        let before = "https://example.com/api/oidc/auth-query?code=c&id=1&uuid=a%2B%2F%3D";
+        assert_eq!(url(None).as_str(), before);
+        assert_eq!(url(Some("A-_9")).as_str(), format!("{before}&device_sig=A-_9"));
+        assert_eq!(wait_failed_msg("timeout").is_empty(), false);
+        if !cfg!(target_os = "ios") {
+            assert_eq!(wait_failed_msg("timeout"), "timeout");
+        }
     }
 
     #[test]

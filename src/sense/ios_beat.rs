@@ -84,6 +84,19 @@ fn key_names(secret: &[u8], public: &[u8]) -> Option<KeyNames> {
     })
 }
 
+/// What the person reads when a sign-in that waited for the approval ends without one. The rest,
+/// also the panel's own sentence about a refused signature, as `panel_error::failed_msg`.
+pub fn sign_in_refusal(text: &str) -> String {
+    match text {
+        "timeout" | "Giriş süresi doldu." => "Giriş süresi doldu. Yeniden deneyin.".to_owned(),
+        // A panel from before the signature refuses the unknown field.
+        "invalid_request" => {
+            "Panel bu telefondan girişi kabul etmedi. Ekibinize haber verin.".to_owned()
+        }
+        text => super::panel_error::failed_msg(text),
+    }
+}
+
 /// What this app reads from an answer; everything else in it is left alone.
 #[derive(Debug, Default, PartialEq)]
 struct Answer {
@@ -111,7 +124,7 @@ fn parse(text: &str) -> Option<Answer> {
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::{in_front, sign_in_key, start};
+pub use ios::{in_front, sign_in_key, sign_in_proof, start};
 
 #[cfg(target_os = "ios")]
 mod ios {
@@ -176,6 +189,11 @@ mod ios {
     pub fn sign_in_key() -> Option<KeyNames> {
         let (secret, public) = Config::get_key_pair();
         key_names(&secret, &public)
+    }
+
+    /// The panel's proof that this phone has the secret half of that key (`device_sig`).
+    pub fn sign_in_proof(code: &str, id: &str, uuid: &str) -> Option<String> {
+        report_sig::login_proof(code, id, uuid, &Config::get_key_pair().0)
     }
 
     /// Once, when the app's settings are loaded (`flutter_ffi::initialize`).
@@ -358,6 +376,18 @@ mod tests {
         // No usable key, no names: the sign-in stops.
         assert_eq!(key_names(&[], &key), None);
         assert_eq!(key_names(&[1; 64], &key[..31]), None);
+    }
+
+    #[test]
+    fn a_refused_sign_in_is_told_in_plain_words() {
+        for text in ["timeout", "Giriş süresi doldu."] {
+            assert_eq!(sign_in_refusal(text), "Giriş süresi doldu. Yeniden deneyin.");
+        }
+        assert!(sign_in_refusal("invalid_request").starts_with("Panel bu telefondan"));
+        // The panel's sentence about a refused signature is shown as it is.
+        let refused = "iPhone doğrulanamadı. Uygulamayı güncelleyip yeniden giriş yapın.";
+        assert_eq!(sign_in_refusal(refused), refused);
+        assert_eq!(sign_in_refusal("<html>"), super::super::panel_error::PANEL_UNREACHABLE);
     }
 
     #[test]
