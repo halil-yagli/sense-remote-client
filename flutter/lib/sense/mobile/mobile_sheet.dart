@@ -1,0 +1,125 @@
+// Sense Remote: the iPhone app's only popup pattern — a sheet from the bottom, or a panel on
+// the right while the phone lies on its side (prototype `.ip-sheet`). A page holds one sheet at
+// a time: [child] is what is open now, null = closed.
+import 'package:flutter/material.dart';
+
+import '../sense.dart';
+import '../strings/mobile.dart';
+import 'mobile_ui.dart';
+
+class SenseMobileSheet extends StatelessWidget {
+  const SenseMobileSheet({super.key, required this.title, this.sub, required this.onClose, required this.child, this.footer});
+
+  final String title;
+  final String? sub;
+  final VoidCallback onClose;
+
+  /// Scrolls when it does not fit.
+  final Widget child;
+
+  /// Stays at the bottom (the chat's message field).
+  final Widget? footer;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final side = media.size.width > media.size.height;
+    final radius = side
+        ? const BorderRadius.horizontal(left: Radius.circular(SenseMobileSize.sheetRadius))
+        : const BorderRadius.vertical(top: Radius.circular(SenseMobileSize.sheetRadius));
+    // The system keyboard (chat) pushes the sheet up; the home indicator is under it then.
+    final keyboard = media.viewInsets.bottom;
+    final bottom = keyboard > 0 ? 12.0 : (media.padding.bottom < 18 ? 18.0 : media.padding.bottom);
+    final right = side ? media.padding.right : 0.0;
+    final panel = Container(
+      width: side ? SenseMobileSize.sideSheet + right : double.infinity,
+      constraints: side
+          ? null
+          : BoxConstraints(maxHeight: (media.size.height - keyboard - media.padding.top) * (keyboard > 0 ? 1 : .92)),
+      decoration: BoxDecoration(
+        color: SenseColors.surface,
+        borderRadius: radius,
+        border: Border.all(color: SenseColors.lineStrong),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(mainAxisSize: side ? MainAxisSize.max : MainAxisSize.min, children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(18, 14, 8 + right, 6),
+          child: Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: senseMobileText(SenseMobileSize.sheetTitle, weight: SenseFontWeight.bold)),
+                if (sub != null && sub!.isNotEmpty)
+                  Text(sub!, style: senseMobileText(SenseMobileSize.small, color: SenseColors.textMuted)),
+              ]),
+            ),
+            SenseMobileClose(key: const Key('sense-m-sheet-close'), label: SenseMobileStrings.close, onTap: onClose),
+          ]),
+        ),
+        Flexible(
+          fit: side ? FlexFit.tight : FlexFit.loose,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(18, 4, 18 + right, footer == null ? bottom : 8),
+            child: child,
+          ),
+        ),
+        if (footer != null) Padding(padding: EdgeInsets.fromLTRB(18, 4, 18 + right, bottom), child: footer),
+      ]),
+    );
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: Align(alignment: side ? Alignment.centerRight : Alignment.bottomCenter, child: panel),
+    );
+  }
+}
+
+/// [page] with at most one [sheet] over it.
+class SenseMobileSheetHost extends StatelessWidget {
+  const SenseMobileSheetHost({super.key, required this.page, required this.sheet, required this.onClose});
+
+  final Widget page;
+  final Widget? sheet;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = sheet;
+    return Stack(fit: StackFit.expand, children: [
+      // Behind an open sheet nothing can be reached, also not by VoiceOver.
+      ExcludeSemantics(excluding: open != null, child: page),
+      if (open != null) ...[
+        Positioned.fill(
+          child: Semantics(
+            button: true,
+            label: SenseMobileStrings.close,
+            child: GestureDetector(
+              key: const Key('sense-m-sheet-dim'),
+              behavior: HitTestBehavior.opaque,
+              onTap: onClose,
+              child: ColoredBox(color: SenseColors.bg.withOpacity(.6)),
+            ),
+          ),
+        ),
+        Positioned.fill(child: _SlideIn(child: open)),
+      ],
+    ]);
+  }
+}
+
+class _SlideIn extends StatelessWidget {
+  const _SlideIn({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.of(context).disableAnimations) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 1, end: 0),
+      duration: SenseMotion.popupOpen,
+      curve: Curves.easeOut,
+      child: child,
+      builder: (context, v, c) => FractionalTranslation(translation: Offset(0, v * .15), child: Opacity(opacity: 1 - v, child: c)),
+    );
+  }
+}

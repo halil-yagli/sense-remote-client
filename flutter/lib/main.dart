@@ -32,6 +32,7 @@ import 'mobile/pages/server_page.dart';
 import 'mobile/widgets/deploy_dialog.dart';
 import 'models/platform_model.dart';
 import 'common/sense_theme.dart'; // Sense Remote
+import 'sense/mobile/mobile_home.dart'; // Sense Remote (#198)
 import 'sense/router.dart'; // Sense Remote (A2c)
 import 'sense/screens/controller/sense_home_strings.dart' // Sense Remote (A2c)
     show SenseHomeRole, senseHomeRoleFrom;
@@ -325,14 +326,14 @@ Future<int?> _senseJustUpdatedTo() async {
 
 void runMobileApp() async {
   await initEnv(kAppTypeMain);
-  checkUpdate();
+  if (!isIOS) checkUpdate(); // Sense Remote (#198): the iPhone app is updated by Apple
   if (isAndroid) androidChannelInit();
   if (isAndroid) platformFFI.syncAndroidServiceAppDirConfigPath();
   draggablePositions.load();
   await Future.wait([gFFI.abModel.loadCache(), gFFI.groupModel.loadCache()]);
   gFFI.userModel.refreshCurrentUser();
   runApp(App());
-  await initUniLinks();
+  if (!isIOS) await initUniLinks(); // Sense Remote (#198): no link opens a session on the iPhone
 }
 
 void runMultiWindow(
@@ -670,7 +671,10 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                   child: senseHomeFor(_senseRole(), unconfigured: widget.unconfigured))
               : isWeb
                   ? WebHomePage()
-                  : HomePage(),
+                  // Sense Remote (#198): the iPhone app (Controller only).
+                  : isIOS
+                      ? const SenseMobileHome()
+                      : HomePage(),
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,

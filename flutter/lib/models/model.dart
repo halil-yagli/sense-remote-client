@@ -2745,7 +2745,12 @@ class CanvasModel with ChangeNotifier {
       ? windowBorderWidth + kDragToResizeAreaPadding.bottom + stateGlobal.senseBottomBarHeight.value
       : 0;
 
+  // Sense Remote: the picture's own area (window coordinates) on the iPhone, where it shares the
+  // screen with the touch pad and the key row. Null = the stock full-screen sizes.
+  Rect? senseViewRect;
+
   Size getSize() {
+    if (senseViewRect != null) return senseViewRect!.size; // Sense Remote: iPhone
     final mediaData = MediaQueryData.fromView(ui.window);
     final size = mediaData.size;
     // If minimized, w or h may be negative here.
@@ -3145,6 +3150,13 @@ class CanvasModel with ChangeNotifier {
   // mobile only
   updateScale(double v, Offset focalPoint) {
     if (parent.target?.imageModel.image == null) return;
+    // Sense Remote: a pinch on the touch pad is outside the picture; it zooms around the middle.
+    final view = senseViewRect;
+    if (view != null) {
+      focalPoint = view.contains(focalPoint)
+          ? focalPoint - view.topLeft
+          : view.size.center(Offset.zero);
+    }
     final s = _scale;
     _scale *= v;
     final maxs = parent.target?.imageModel.maxScale ?? 1;
