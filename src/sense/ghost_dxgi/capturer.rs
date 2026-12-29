@@ -10,10 +10,7 @@ use scrap::{Frame, PixelBuffer, Pixfmt, TraitPixelBuffer};
 use serde_json::json;
 use std::{
     io::{self, ErrorKind::WouldBlock},
-    sync::{
-        mpsc::{Receiver, TryRecvError},
-        Mutex,
-    },
+    sync::mpsc::{Receiver, TryRecvError},
 };
 
 /// How long a candidate may wait for an image: a new one, then before and after the GDI copy.
@@ -23,22 +20,35 @@ const WAIT_AFTER: Duration = Duration::from_millis(16);
 /// An audit whose GDI copy takes longer is given up.
 const AUDIT_TIMEOUT: Duration = Duration::from_secs(10);
 /// After a picture that went dark was checked and right (a video cut to black), the next ones go
-/// out at once and are audited instead of held back.
+/// out at once and are audited instead of held back. Doubles each time, so a video cut often
+/// does not stutter.
 const DARK_QUIET: Duration = Duration::from_secs(5);
+const DARK_QUIET_MAX: Duration = Duration::from_secs(60);
 
 /// The steps compared, as the records name them.
 const CANDIDATE: &str = "aday";
 const AUDIT: &str = "denetim";
 const DARK: &str = "kararma";
 
-static LOCKS: Mutex<LockMemory> = Mutex::new(LockMemory::new());
+#[cfg(not(test))]
+fn with_locks<R>(f: impl FnOnce(&mut LockMemory) -> R) -> R {
+    static LOCKS: std::sync::Mutex<LockMemory> = std::sync::Mutex::new(LockMemory::new());
+    f(&mut LOCKS.lock().unwrap_or_else(|e| e.into_inner()))
+}
 
-/// Whether DXGI was found with holes on this screen in this ghost mode.
-pub(super) fn locked_before(ghost_id: i32, screen: &str) -> bool {
-    LOCKS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .holds(ghost_id, screen)
+/// Tests run side by side: each thread has its own.
+#[cfg(test)]
+fn with_locks<R>(f: impl FnOnce(&mut LockMemory) -> R) -> R {
+    thread_local! {
+        static LOCKS: std::cell::RefCell<LockMemory> =
+            const { std::cell::RefCell::new(LockMemory::new()) };
+    }
+    LOCKS.with(|l| f(&mut l.borrow_mut()))
+}
+
+/// Whether DXGI was found with holes on this screen since the curtain came up.
+pub(super) fn locked_before(screen: &Screen) -> bool {
+    with_locks(|l| l.holds(screen.ghost_id, &screen.key()))
 }
 
 /// `ghost/capture_lock`: this run stays on GDI, and why.
@@ -54,8 +64,15 @@ pub(super) struct Screen {
     pub name: String,
     pub width: usize,
     pub height: usize,
-    /// Connection that owns the ghost mode.
-    pub ghost_id: i32,
+    /// Which ghost mode this is (`curtain::shown_count`).
+    pub ghost_id: u32,
+}
+
+impl Screen {
+    /// With the size: a device name can move to another screen when one is unplugged.
+    fn key(&self) -> String {
+        format!("{} {}x{}", self.name, self.width, self.height)
+    }
 }
 
 pub(super) trait Sources {
@@ -83,8 +100,8 @@ struct Audit {
     /// The sample once it came (inner `None` = failed) and how long it took.
     got: Option<(Option<Vec<u8>>, u64)>,
     seen: Vec<u8>,
-    /// The picture went dark meanwhile: one more audit right after.
-    again: bool,
+    /// The picture went dark meanwhile: one more audit after this one.
+    again: Darkened,
 }
 
 pub(super) struct Mover<S: Sources> {
@@ -102,6 +119,11 @@ pub(super) struct Mover<S: Sources> {
     /// A picture that went dark was held back: compare before anything else goes out.
     check: bool,
     quiet_until: Instant,
+    quiet: Duration,
+    /// Where the last comparisons found holes.
+    holes: HoleTrack,
+    /// The last GDI copy failed while DXGI gives the frames: one is let pass.
+    gdi_failed: bool,
     gdi_buffer: Vec<u8>,
     /// The last GDI frame given out (an equal one is not sent again).
     saved: Vec<u8>,
@@ -142,6 +164,9 @@ impl<S: Sources> Mover<S> {
             handover: false,
             check: false,
             quiet_until: now,
+            quiet: DARK_QUIET,
+            holes: HoleTrack::default(),
+            gdi_failed: false,
             gdi_buffer: Vec::new(),
             saved: Vec::new(),
             first: Vec::new(),
@@ -196,10 +221,18 @@ impl<S: Sources> Mover<S> {
         self.give_gdi()
     }
 
+    /// On DXGI (a check, a handover) one failed copy is tried again on the next call: an error
+    /// makes the loop ask for GDI for good. On GDI an error ends the run, as before.
     fn copy_gdi(&mut self) -> io::Result<()> {
-        self.sources
-            .gdi(&mut self.gdi_buffer)
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))
+        let copied = self.sources.gdi(&mut self.gdi_buffer);
+        let failed_before = std::mem::replace(&mut self.gdi_failed, copied.is_err());
+        copied.map_err(|e| {
+            if self.on_dxgi && !failed_before {
+                WouldBlock.into()
+            } else {
+                io::Error::new(io::ErrorKind::Other, e)
+            }
+        })
     }
 
     fn give_gdi<'a>(&'a mut self) -> io::Result<Frame<'a>> {
@@ -240,6 +273,7 @@ impl<S: Sources> Mover<S> {
         let rebuilt = self.sources.take_rebuilt();
         if rebuilt {
             self.last.clear();
+            self.holes.reset();
         }
         Ok(rebuilt)
     }
@@ -261,21 +295,23 @@ impl<S: Sources> Mover<S> {
         if !sample_32bpp(&self.gdi_buffer, w, h, w * 4, &mut gdi) {
             return Compared::Failed("gdi karesi okunamadi".into());
         }
-        Compared::Judged(judge(&gdi, &seen))
+        let judged = judge(&gdi, &seen);
+        let same_place = self.holes.note(judged.outcome, &gdi, &seen);
+        Compared::Judged(judged, same_place)
     }
 
     fn finish_probe(&mut self, now: Instant, before: Result<bool, String>, seen: Vec<u8>, spent: Duration) {
         let begin = Instant::now();
-        let (judged, error) = match self.compare(before, seen) {
+        let (judged, same_place, error) = match self.compare(before, seen) {
             Compared::Rebuilt => {
                 self.machine.reprobe(now);
                 return;
             }
-            Compared::Judged(j) => (j, None),
-            Compared::Failed(e) => (Judged::without_picture(Outcome::Error), Some(e)),
+            Compared::Judged(j, same_place) => (j, same_place, None),
+            Compared::Failed(e) => (Judged::without_picture(Outcome::Error), 0, Some(e)),
         };
         let ms = (spent + begin.elapsed()).as_millis() as u64;
-        let action = self.machine.on_probe(judged.outcome, now);
+        let action = self.machine.on_probe(judged.outcome, same_place, now);
         self.record(CANDIDATE, judged, ms, error, action);
         if judged.outcome == Outcome::Error {
             self.close();
@@ -309,6 +345,7 @@ impl<S: Sources> Mover<S> {
         if self.sources.take_rebuilt() {
             // Its images are not proven: GDI until they are.
             self.last.clear();
+            self.holes.reset();
             self.machine.reprobe(now);
             self.to_gdi("yeniden_kuruldu");
             return;
@@ -340,13 +377,15 @@ impl<S: Sources> Mover<S> {
         };
         let (gdi, ms) = audit.got.unwrap_or_default();
         let judged = match gdi {
-            Some(gdi) => judge(&gdi, &audit.seen),
+            Some(gdi) => {
+                let judged = judge(&gdi, &audit.seen);
+                self.holes.note(judged.outcome, &gdi, &audit.seen);
+                judged
+            }
             None => Judged::without_picture(Outcome::Error),
         };
         self.on_audited(now, AUDIT, judged, ms);
-        if audit.again {
-            self.machine.audit_now(now);
-        }
+        self.machine.audit_for(audit.again, now);
     }
 
     fn start_audit(&mut self, now: Instant) {
@@ -357,11 +396,12 @@ impl<S: Sources> Mover<S> {
                     started: now,
                     got: None,
                     seen: self.last.clone(),
-                    again: false,
+                    again: Darkened::No,
                 })
             }
             None => {
                 self.machine.on_audit(Outcome::Error, now);
+                self.machine.audit_for(Darkened::Some, now);
             }
         }
     }
@@ -369,15 +409,9 @@ impl<S: Sources> Mover<S> {
     fn on_audited(&mut self, now: Instant, stage: &'static str, judged: Judged, ms: u64) {
         let action = self.machine.on_audit(judged.outcome, now);
         self.record(stage, judged, ms, None, action);
-        match action {
-            // The duplication stays: the next GDI frame is compared with it once more.
-            Action::Suspect => self.to_gdi("delik"),
-            Action::Lock => {
-                self.close();
-                self.to_gdi("delik");
-                self.locked(judged.outcome);
-            }
-            _ => {}
+        if action == Action::Suspect {
+            // The duplication stays: it is compared with later GDI frames.
+            self.to_gdi("delik");
         }
     }
 
@@ -388,17 +422,20 @@ impl<S: Sources> Mover<S> {
         match self.sources.dxgi(wait) {
             Ok(frame) => {
                 if sample_frame(&frame, &mut self.next) {
-                    let dark = went_dark(&self.last, &self.next);
+                    let dark = darkened(&self.last, &self.next);
                     std::mem::swap(&mut self.last, &mut self.next);
-                    if dark && now >= self.quiet_until {
+                    if dark == Darkened::Most && now >= self.quiet_until {
+                        // The check compares by itself; an audit under way would miss the images
+                        // used up by it.
                         self.check = true;
+                        self.audit = None;
                         return Err(WouldBlock.into());
                     }
                     if let Some(audit) = self.audit.as_mut() {
                         merge_max(&mut audit.seen, &self.last);
-                        audit.again |= dark;
-                    } else if dark {
-                        self.machine.audit_now(now);
+                        audit.again = audit.again.max(dark);
+                    } else {
+                        self.machine.audit_for(dark, now);
                     }
                 }
                 Ok(frame)
@@ -416,12 +453,12 @@ impl<S: Sources> Mover<S> {
 
     /// The held back dark picture against GDI, whose frame goes out in its place.
     fn checked_frame<'a>(&'a mut self, now: Instant) -> io::Result<Frame<'a>> {
-        self.check = false;
-        // GDI frames start over: the Controller has seen DXGI ones since the last.
-        self.saved.clear();
         let begin = Instant::now();
         let seen = self.last.clone();
         self.copy_gdi()?;
+        self.check = false;
+        // GDI frames start over: the Controller has seen DXGI ones since the last.
+        self.saved.clear();
         match self.compare(Ok(false), seen) {
             Compared::Rebuilt => {
                 self.machine.reprobe(now);
@@ -431,10 +468,12 @@ impl<S: Sources> Mover<S> {
                 self.dxgi_error = Some(e);
                 self.handover = true;
             }
-            Compared::Judged(j) => {
+            Compared::Judged(j, _) => {
                 self.on_audited(now, DARK, j, begin.elapsed().as_millis() as u64);
                 if self.machine.is_dxgi() {
-                    self.quiet_until = now + DARK_QUIET;
+                    self.quiet_until = now + self.quiet;
+                    self.quiet = (self.quiet * 2).min(DARK_QUIET_MAX);
+                    self.machine.audit_for(Darkened::Some, now);
                     self.handover = true;
                 }
             }
@@ -447,9 +486,9 @@ impl<S: Sources> Mover<S> {
         match self.sources.dxgi(Duration::ZERO) {
             Ok(frame) => {
                 if sample_frame(&frame, &mut self.next) {
-                    let dark = went_dark(&self.last, &self.next);
+                    let dark = darkened(&self.last, &self.next);
                     std::mem::swap(&mut self.last, &mut self.next);
-                    if dark && now >= self.quiet_until {
+                    if dark == Darkened::Most && now >= self.quiet_until {
                         self.check = true;
                     } else if let Frame::PixelBuffer(f) = &frame {
                         self.first.clear();
@@ -480,6 +519,7 @@ impl<S: Sources> Mover<S> {
         self.sources.close();
         self.open = false;
         self.last.clear();
+        self.holes.reset();
     }
 
     /// The frames come from GDI from this call on. The next one must go out even if the screen
@@ -495,14 +535,12 @@ impl<S: Sources> Mover<S> {
         }
     }
 
-    /// GDI for the rest of the run; after a hole also for the next runs of this ghost mode.
+    /// GDI for the rest of the run; after a hole (seen in the same place again and again) also for
+    /// the next runs of this ghost mode.
     fn locked(&mut self, outcome: Outcome) {
         self.close();
         if outcome == Outcome::Hole {
-            LOCKS
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remember(self.screen.ghost_id, &self.screen.name);
+            with_locks(|l| l.remember(self.screen.ghost_id, &self.screen.key()));
         }
         record_lock(self.screen.idx, outcome.name());
     }
@@ -560,7 +598,8 @@ impl<S: Sources> Mover<S> {
 }
 
 enum Compared {
-    Judged(Judged),
+    /// The verdict, and how often in a row a hole was in the same place.
+    Judged(Judged, u8),
     /// The duplication was set up again meanwhile: nothing to compare.
     Rebuilt,
     Failed(String),

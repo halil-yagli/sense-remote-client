@@ -16,6 +16,10 @@ struct World {
     later: Option<(u8, Vec<u8>)>,
     /// What an audit gets; `None` = still running.
     audit: Option<Option<u8>>,
+    /// GDI copies that fail next.
+    gdi_fails: u32,
+    /// Fast content over black, one step per GDI copy; DXGI is always at another place.
+    moving: Option<usize>,
     open_fails: bool,
     fell: bool,
     rebuilt: bool,
@@ -41,10 +45,35 @@ fn half(level: u8) -> Vec<u8> {
         .collect()
 }
 
+/// A bright box over black.
+fn boxed(left: usize) -> Vec<u8> {
+    (0..W * H * 4)
+        .map(|i| {
+            let (x, y) = ((i / 4) % W, i / 4 / W);
+            if x >= left && x < left + 12 && y < 20 { 255 } else { 0 }
+        })
+        .collect()
+}
+
+impl World {
+    /// The next moment of the fast content: where GDI catches it, and where DXGI has it after.
+    fn step(&mut self) -> Option<Vec<u8>> {
+        let n = self.moving?;
+        self.moving = Some(n + 1);
+        let at = n * 31 % 84;
+        self.dxgi.push_back(Ok(boxed((at + 14) % 84)));
+        Some(boxed(at))
+    }
+}
+
 impl Sources for Fake {
     fn gdi(&mut self, out: &mut Vec<u8>) -> Result<(), String> {
         let mut w = self.world.borrow_mut();
-        *out = grey(w.gdi);
+        if w.gdi_fails > 0 {
+            w.gdi_fails -= 1;
+            return Err("gecici".into());
+        }
+        *out = w.step().unwrap_or_else(|| grey(w.gdi));
         if let Some((level, image)) = w.later.take() {
             w.gdi = level;
             w.dxgi.push_back(Ok(image));
@@ -60,10 +89,17 @@ impl Sources for Fake {
         Ok(())
     }
     fn close(&mut self) {
-        self.world.borrow_mut().closes += 1;
+        let mut w = self.world.borrow_mut();
+        w.closes += 1;
+        w.dxgi.clear();
     }
     fn dxgi<'a>(&'a mut self, _wait: Duration) -> io::Result<Frame<'a>> {
-        match self.world.borrow_mut().dxgi.pop_front() {
+        // As Windows does it: what changed since the last call comes as one image, the newest.
+        let mut w = self.world.borrow_mut();
+        while w.dxgi.len() > 1 && matches!(w.dxgi[0], Ok(_)) {
+            w.dxgi.pop_front();
+        }
+        match w.dxgi.pop_front() {
             Some(Ok(image)) => self.buffer = image,
             Some(Err(kind)) => return Err(kind.into()),
             None => return Err(WouldBlock.into()),
@@ -80,6 +116,12 @@ impl Sources for Fake {
         let mut w = self.world.borrow_mut();
         w.audits += 1;
         let (tx, rx) = channel();
+        if let Some(image) = w.step() {
+            let mut sample = Vec::new();
+            sample_32bpp(&image, W, H, W * 4, &mut sample);
+            tx.send(Some(sample)).ok();
+            return Some(rx);
+        }
         match w.audit {
             Some(level) => {
                 tx.send(level.map(|l| vec![l; POINTS])).ok();
@@ -100,7 +142,7 @@ struct Run {
 }
 
 impl Run {
-    fn new(ghost_id: i32) -> Self {
+    fn new(ghost_id: u32) -> Self {
         let world = Rc::new(RefCell::new(World {
             gdi: 100,
             audit: Some(Some(100)),
@@ -144,12 +186,16 @@ impl Run {
         }
     }
 
+    fn locked(&self) -> bool {
+        locked_before(&self.mover.screen)
+    }
+
     fn shows(&self, image: Vec<u8>) {
         self.world.borrow_mut().dxgi.push_back(Ok(image));
     }
 
     /// Proven and handed over: the last frame came from DXGI (level 100).
-    fn on_dxgi(ghost_id: i32) -> Self {
+    fn on_dxgi(ghost_id: u32) -> Self {
         let mut r = Self::new(ghost_id);
         assert_eq!(r.turn(SPF), Some((100, 100)));
         r.shows(grey(100));
@@ -174,7 +220,7 @@ fn events() -> Vec<String> {
 
 #[test]
 fn gdi_frames_go_out_until_dxgi_is_proven() {
-    let mut r = Run::new(-101);
+    let mut r = Run::new(101);
     assert_eq!(r.turn(SPF), Some((100, 100)));
     assert_eq!(r.world.borrow().opens, 0); // nothing before the first probe is due
     for level in 1..CLEAN_TO_SWITCH {
@@ -187,7 +233,7 @@ fn gdi_frames_go_out_until_dxgi_is_proven() {
 
 #[test]
 fn a_still_screen_stays_on_gdi_until_dxgi_has_a_frame() {
-    let mut r = Run::new(-102);
+    let mut r = Run::new(102);
     r.turn(SPF);
     r.shows(grey(100));
     for _ in 0..CLEAN_TO_SWITCH - 1 {
@@ -207,7 +253,7 @@ fn a_still_screen_stays_on_gdi_until_dxgi_has_a_frame() {
 
 #[test]
 fn lost_access_gives_a_gdi_frame_on_the_next_call_even_if_it_looks_the_same() {
-    let mut r = Run::on_dxgi(-103);
+    let mut r = Run::on_dxgi(103);
     r.world.borrow_mut().dxgi.push_back(Err(io::ErrorKind::ConnectionReset));
     assert_eq!(r.turn(SPF), None); // the error is not shown to the loop
     assert_eq!(r.turn(SPF), Some((100, 100))); // `saved` still had this picture
@@ -226,14 +272,14 @@ fn lost_access_gives_a_gdi_frame_on_the_next_call_even_if_it_looks_the_same() {
 
 #[test]
 fn a_duplication_set_up_again_is_not_trusted() {
-    let mut r = Run::on_dxgi(-104);
+    let mut r = Run::on_dxgi(104);
     r.world.borrow_mut().rebuilt = true;
     r.shows(half(100));
     assert_eq!(r.turn(SPF), Some((100, 100)));
     assert!(!r.mover.is_dxgi());
     assert_eq!(r.world.borrow().closes, 0);
     // The same during a probe: what was seen before does not count.
-    let mut r = Run::new(-105);
+    let mut r = Run::new(105);
     r.turn(SPF);
     r.shows(grey(100));
     r.turn(S);
@@ -250,7 +296,7 @@ fn a_duplication_set_up_again_is_not_trusted() {
 
 #[test]
 fn a_capturer_that_fell_to_gdi_is_not_dxgi() {
-    let mut r = Run::on_dxgi(-106);
+    let mut r = Run::on_dxgi(106);
     r.world.borrow_mut().fell = true;
     assert_eq!(r.turn(SPF), Some((100, 100)));
     assert!(!r.mover.is_dxgi());
@@ -258,7 +304,7 @@ fn a_capturer_that_fell_to_gdi_is_not_dxgi() {
 
 #[test]
 fn an_audit_is_judged_with_the_frame_after_it() {
-    let mut r = Run::on_dxgi(-107);
+    let mut r = Run::on_dxgi(107);
     // DXGI runs behind: black where the audit sees 100, the image comes one call later.
     r.mover.last = vec![0; POINTS];
     r.turn(S); // starts
@@ -272,7 +318,7 @@ fn an_audit_is_judged_with_the_frame_after_it() {
 
 #[test]
 fn an_audit_that_never_ends_is_given_up() {
-    let mut r = Run::on_dxgi(-108);
+    let mut r = Run::on_dxgi(108);
     r.world.borrow_mut().audit = None;
     r.turn(S);
     r.turn(S * 9);
@@ -284,8 +330,8 @@ fn an_audit_that_never_ends_is_given_up() {
 }
 
 #[test]
-fn a_hole_seen_twice_locks_this_and_the_next_runs() {
-    let mut r = Run::on_dxgi(-109);
+fn a_hole_that_stays_locks_this_and_the_next_runs() {
+    let mut r = Run::on_dxgi(109);
     events();
     r.shows(half(100));
     r.world.borrow_mut().audit = Some(Some(100));
@@ -293,15 +339,20 @@ fn a_hole_seen_twice_locks_this_and_the_next_runs() {
     assert_eq!(r.turn(SPF), None);
     assert_eq!(r.turn(SPF), Some((100, 100)));
     assert!(!r.mover.is_dxgi());
-    assert!(!locked_before(-109, "test"));
-    // Compared once more on the next call: still there.
-    r.turn(SPF);
-    assert!(locked_before(-109, "test"));
-    assert!(!locked_before(-110, "test"));
+    // Compared again, twice: still in the same place.
+    r.turn(RECHECK);
+    assert!(!r.locked());
+    r.turn(RECHECK);
+    assert!(r.locked());
+    // Not for the next ghost mode, nor for another screen that got the name.
+    let screen = |ghost_id, width| Screen { ghost_id, width, ..r.mover.screen.clone() };
+    assert!(locked_before(&screen(109, W)));
+    assert!(!locked_before(&screen(110, W)));
+    assert!(!locked_before(&screen(109, W + 1)));
     let e = events();
     assert_eq!(e.iter().filter(|k| *k == "capture_lock").count(), 1);
     assert_eq!(e.iter().filter(|k| *k == "capture_method").count(), 1);
-    assert_eq!(e.iter().filter(|k| *k == "capture_probe").count(), 2);
+    assert_eq!(e.iter().filter(|k| *k == "capture_probe").count(), 3);
     r.shows(grey(100));
     for _ in 0..10 {
         r.turn(S * 60);
@@ -311,21 +362,22 @@ fn a_hole_seen_twice_locks_this_and_the_next_runs() {
 
 #[test]
 fn a_hole_found_by_an_audit_goes_to_gdi_in_the_same_call() {
-    let mut r = Run::on_dxgi(-111);
+    let mut r = Run::on_dxgi(111);
     // Grew bit by bit, so nothing went dark at once.
     r.mover.last = (0..POINTS).map(|i| if i % COLS < 10 { 0 } else { 100 }).collect();
     r.turn(S); // starts
     r.turn(SPF); // came
     assert!(r.mover.is_dxgi());
-    // Judged, GDI frame given, and compared again with it: locked.
     assert_eq!(r.turn(SPF), Some((100, 100)));
-    assert!(!r.mover.is_dxgi());
-    assert!(locked_before(-111, "test"));
+    assert!(!r.mover.is_dxgi() && !r.locked());
+    r.turn(RECHECK);
+    r.turn(RECHECK);
+    assert!(r.locked());
 }
 
 #[test]
 fn a_real_cut_to_black_goes_on_with_dxgi() {
-    let mut r = Run::on_dxgi(-112);
+    let mut r = Run::on_dxgi(112);
     r.world.borrow_mut().gdi = 0;
     r.shows(grey(0));
     assert_eq!(r.turn(SPF), None); // held back
@@ -338,41 +390,118 @@ fn a_real_cut_to_black_goes_on_with_dxgi() {
     assert_eq!(r.turn(SPF), Some((0, 0)));
     r.turn(SPF);
     assert_eq!(r.world.borrow().audits, 1);
-    assert!(!locked_before(-112, "test"));
+    assert!(!r.locked());
 }
 
 #[test]
 fn holes_are_repainted_then_gdi_stays() {
-    let mut r = Run::new(-113);
+    let mut r = Run::new(113);
     r.turn(SPF);
     r.shows(half(100));
-    for _ in 0..=MAX_KICKS {
+    for _ in 0..MAX_KICKS + 2 {
         assert_eq!(r.turn(S * 2), None);
     }
     assert_eq!(r.world.borrow().repaints, MAX_KICKS as u32);
-    assert!(locked_before(-113, "test"));
+    assert!(r.locked());
     assert!(events().contains(&"capture_lock".to_owned()));
 }
 
 #[test]
 fn a_duplication_that_cannot_be_set_up_leaves_gdi_alone() {
-    let mut r = Run::new(-114);
+    let mut r = Run::new(114);
     r.world.borrow_mut().open_fails = true;
     for level in 101..120 {
         r.world.borrow_mut().gdi = level;
         assert_eq!(r.turn(S * 6), Some((level, level)));
     }
     assert_eq!(r.world.borrow().opens, 3);
-    assert!(!locked_before(-114, "test")); // a failure is not a hole
+    assert!(!r.locked()); // a failure is not a hole
     assert!(events().contains(&"capture_lock".to_owned()));
 }
 
 #[test]
 fn asked_for_gdi_it_stays_there() {
-    let mut r = Run::on_dxgi(-115);
+    let mut r = Run::on_dxgi(115);
     r.mover.set_gdi();
     assert_eq!(r.turn(SPF), Some((100, 100)));
     r.shows(grey(100));
     r.turn(S * 60);
     assert!(!r.mover.is_dxgi());
+}
+
+#[test]
+fn fast_content_over_black_never_locks() {
+    let mut r = Run::on_dxgi(116);
+    events();
+    r.world.borrow_mut().moving = Some(0);
+    r.shows(boxed(40));
+    let mut left_dxgi = false;
+    for _ in 0..300 {
+        r.turn(Duration::from_millis(700));
+        left_dxgi |= !r.mover.is_dxgi();
+        assert!(!r.locked());
+    }
+    assert!(left_dxgi); // it did look like a hole
+    assert!(!events().contains(&"capture_lock".to_owned()));
+    assert_eq!(r.world.borrow().repaints, 0);
+    // The content stops: DXGI again.
+    r.world.borrow_mut().moving = None;
+    r.shows(grey(100));
+    for _ in 0..10 {
+        r.turn(S * 60);
+    }
+    r.shows(grey(120));
+    assert_eq!(r.turn(SPF), Some((120, 120)));
+    assert!(r.mover.is_dxgi());
+}
+
+#[test]
+fn a_dark_theme_turning_black_is_held_back() {
+    let mut r = Run::on_dxgi(117);
+    r.world.borrow_mut().gdi = 30;
+    r.shows(grey(30));
+    assert_eq!(r.turn(SPF), Some((30, 30)));
+    r.shows(grey(0));
+    assert_eq!(r.turn(SPF), None);
+    assert_eq!(r.turn(SPF), Some((30, 30)));
+    assert!(!r.mover.is_dxgi());
+}
+
+#[test]
+fn going_dark_during_an_audit_starts_over() {
+    let mut r = Run::on_dxgi(118);
+    r.world.borrow_mut().audit = None;
+    r.turn(S);
+    assert!(r.mover.audit.is_some());
+    // A real cut to black: the check decides, not the audit that missed its images.
+    r.world.borrow_mut().gdi = 0;
+    r.shows(grey(0));
+    assert_eq!(r.turn(SPF), None);
+    assert!(r.mover.audit.is_none());
+    assert_eq!(r.turn(SPF), Some((0, 0)));
+    r.world.borrow_mut().gdi = 90;
+    r.shows(grey(90));
+    assert_eq!(r.turn(SPF), Some((90, 90)));
+    assert_eq!(r.world.borrow().audits, 1);
+    r.turn(S * 3);
+    assert_eq!(r.world.borrow().audits, 2);
+    assert!(r.mover.is_dxgi());
+}
+
+#[test]
+fn one_failed_gdi_copy_during_a_check_is_let_pass() {
+    let mut r = Run::on_dxgi(119);
+    r.world.borrow_mut().gdi = 0;
+    r.shows(grey(0));
+    assert_eq!(r.turn(SPF), None);
+    r.world.borrow_mut().gdi_fails = 1;
+    assert_eq!(r.turn(SPF), None); // the dark picture is still held back
+    assert_eq!(r.turn(SPF), Some((0, 0)));
+    assert!(r.mover.is_dxgi());
+    // Two in a row are an error for the loop.
+    r.world.borrow_mut().gdi_fails = 2;
+    assert_eq!(r.turn(SPF), None);
+    r.now += SPF;
+    let e = r.mover.frame(r.now, SPF).err().map(|e| e.kind());
+    assert_eq!(e, Some(io::ErrorKind::Other));
 }

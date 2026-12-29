@@ -131,12 +131,11 @@ pub struct GhostCapturer(Mover<WinSources>);
 pub fn attach(
     capturer: &mut Box<dyn TraitCapturer>,
     portable_service: bool,
-    ghost_id: i32,
     idx: usize,
     origin: (i32, i32),
     (width, height): (usize, usize),
 ) -> bool {
-    match sources(portable_service, ghost_id, idx, origin, width, height) {
+    match sources(portable_service, idx, origin, width, height) {
         Ok((screen, sources)) => {
             // The old capturer goes here, and with it its unused duplication of this output.
             *capturer = Box::new(GhostCapturer(Mover::new(screen, sources, Instant::now())));
@@ -151,7 +150,6 @@ pub fn attach(
 
 fn sources(
     portable_service: bool,
-    ghost_id: i32,
     idx: usize,
     origin: (i32, i32),
     width: usize,
@@ -172,9 +170,9 @@ fn sources(
         name: display.name(),
         width,
         height,
-        ghost_id,
+        ghost_id: crate::sense::curtain::shown_count(),
     };
-    if locked_before(ghost_id, &screen.name) {
+    if locked_before(&screen) {
         return Err("onceki_delik");
     }
     let gdi = open_gdi(&screen).map_err(|e| {

@@ -5,7 +5,8 @@
 //! screen: ~15 fps at most, ~140 ms per 4K `BitBlt`). The run still starts on GDI; meanwhile a
 //! DXGI candidate is compared with the GDI picture and takes over after [`CLEAN_TO_SWITCH`] clean
 //! probes in a row. On DXGI, GDI audits go on, and a picture going dark at once is held back until
-//! checked. A hole sends the run back to GDI at once; seen a second time, for good.
+//! checked. A hole sends the run back to GDI at once; when it stays in the same
+//! place, for good. (Fast content over black can look like holes, but never twice alike.)
 //!
 //! What is looked for is a **hole**: a point GDI shows and DXGI has black. The likely cause of
 //! the black picture is a duplication image that only fills where something changed, so "all
@@ -45,8 +46,8 @@ pub const BLACK_MAX: u8 = super::ghost_dark::BLACK_MAX;
 /// GDI: at or above this a point is judged at all (dark themes are 25-45); between this and
 /// [`BRIGHT_MIN`] only DXGI at or below [`ZERO_MAX`] is a hole. The HDR conversion
 /// (`scrap::dxgi::hdr`) cannot do that to a dark grey: it divides by the SDR white level (at most
-/// ~6 times) and encodes as sRGB, linear near black, so 16 stays well above 1.
-pub const SEEN_MIN: u8 = 16;
+/// ~6 times) and encodes as sRGB, linear near black, so 10 gives 2 at the least.
+pub const SEEN_MIN: u8 = 10;
 pub const ZERO_MAX: u8 = 1;
 
 /// Holes: this many touching each other (~200×200 pixels on a 4K screen), wherever they are ...
@@ -57,8 +58,10 @@ const HOLE_PERCENT: usize = 2;
 const BLOCK_SEEN: usize = BLOCK_POINTS / 4;
 const MIN_SEEN_BLOCKS: usize = BLOCKS / 2;
 
-/// A DXGI picture went dark at once: half of the bright points (and this many) black now.
+/// A DXGI picture went dark: this many points black that were not. It is "most" when it is also
+/// half of what was seen, or a tenth of the screen by itself.
 const DARK_POINTS: usize = POINTS / 20;
+const DARK_MOST: usize = POINTS / 10;
 
 /// Fills `out` with the largest colour channel of each grid point of a 32-bit frame (BGRA or
 /// RGBA); false (and `out` empty) when the buffer does not hold such a frame.
@@ -227,18 +230,73 @@ fn largest_cluster(mut marked: Vec<bool>) -> usize {
     largest
 }
 
-/// Whether most of what was bright in one DXGI picture is black in the next one.
-pub fn went_dark(before: &[u8], after: &[u8]) -> bool {
+/// How much of a DXGI picture turned black from one image to the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Darkened {
+    No,
+    /// A part of it (a closed window, or a hole): worth an audit soon.
+    Some,
+    /// Worth holding the picture back until it is compared.
+    Most,
+}
+
+pub fn darkened(before: &[u8], after: &[u8]) -> Darkened {
     if before.len() != POINTS || after.len() != POINTS {
-        return false;
+        return Darkened::No;
     }
-    let bright = before.iter().filter(|v| **v >= BRIGHT_MIN).count();
+    let seen = before.iter().filter(|v| **v >= SEEN_MIN).count();
     let black = before
         .iter()
         .zip(after)
-        .filter(|(b, a)| **b >= BRIGHT_MIN && **a <= ZERO_MAX)
+        .filter(|(b, a)| **b >= SEEN_MIN && **a <= ZERO_MAX)
         .count();
-    black >= DARK_POINTS && black * 2 >= bright
+    if black >= DARK_MOST || (black >= DARK_POINTS && black * 2 >= seen) {
+        Darkened::Most
+    } else if black >= HOLE_CLUSTER {
+        Darkened::Some
+    } else {
+        Darkened::No
+    }
+}
+
+/// Follows holes over comparisons in a row. A real one stays where it is; what fast content over
+/// black leaves (GDI and DXGI caught it at different moments) is elsewhere each time.
+#[derive(Debug, Default)]
+pub struct HoleTrack {
+    /// Points that were holes in every comparison of the row.
+    place: Vec<bool>,
+    times: u8,
+}
+
+impl HoleTrack {
+    /// Notes one comparison; how many times in a row a hole was in the same place (0 = no hole).
+    pub fn note(&mut self, outcome: Outcome, gdi: &[u8], dxgi: &[u8]) -> u8 {
+        match outcome {
+            Outcome::Hole => {}
+            Outcome::Clean => {
+                self.reset();
+                return 0;
+            }
+            _ => return 0,
+        }
+        let now: Vec<bool> = gdi.iter().zip(dxgi).map(|(g, d)| is_hole(*g, *d)).collect();
+        if self.times > 0 {
+            let both: Vec<bool> = self.place.iter().zip(&now).map(|(a, b)| *a && *b).collect();
+            if largest_cluster(both.clone()) >= HOLE_CLUSTER {
+                self.place = both;
+                self.times = self.times.saturating_add(1);
+                return self.times;
+            }
+        }
+        self.place = now;
+        self.times = 1;
+        1
+    }
+
+    pub fn reset(&mut self) {
+        self.place.clear();
+        self.times = 0;
+    }
 }
 
 /// Clean probes in a row before the run goes to DXGI.
@@ -261,9 +319,14 @@ const GOOD_STRETCH: Duration = Duration::from_secs(60);
 const AUDIT_EARLY: Duration = Duration::from_secs(3);
 const AUDIT_EARLY_FOR: Duration = Duration::from_secs(30);
 const AUDIT_LATER: Duration = Duration::from_secs(60);
-/// Holes suspected on DXGI but not confirmed (moving content): one more than this ends the back
-/// and forth. A good stretch starts the count again.
+/// A hole is compared again after this, with newer images. Only one found in the same place this
+/// many times in a row counts as real; others just keep GDI (asked again like a dark screen).
+const RECHECK: Duration = Duration::from_millis(500);
+pub const SAME_PLACE: u8 = 3;
+/// More suspicions on DXGI than this without a good stretch between them: the next comparison
+/// waits [`AFTER_SUSPECTS`], so moving content does not send the run back and forth.
 const MAX_SUSPECTS: u8 = 3;
+const AFTER_SUSPECTS: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -275,7 +338,7 @@ pub enum Action {
     ToDxgi,
     /// GDI now, a new candidate may be tried later.
     ToGdi,
-    /// GDI now, the same duplication is compared again at once: a second hole locks.
+    /// GDI now, the same duplication is compared again: a hole that stays in its place locks.
     Suspect,
     /// GDI for the rest of the run.
     Lock,
@@ -301,6 +364,8 @@ pub struct Machine {
     suspects: u8,
     /// The candidate had a hole while it gave the frames.
     suspect: bool,
+    /// The next comparison is the quick second look at a hole.
+    rechecking: bool,
     unknown_wait: Duration,
 }
 
@@ -315,6 +380,7 @@ impl Machine {
             errors: 0,
             suspects: 0,
             suspect: false,
+            rechecking: false,
             unknown_wait: UNKNOWN_FIRST,
         }
     }
@@ -335,13 +401,15 @@ impl Machine {
         self.phase == Phase::Dxgi && now >= self.next_at
     }
 
-    /// The result of a candidate probe; nothing happens outside the GDI phase.
-    pub fn on_probe(&mut self, outcome: Outcome, now: Instant) -> Action {
+    /// The result of a candidate probe; nothing happens outside the GDI phase. `same_place`: how
+    /// often in a row a hole was there ([`HoleTrack::note`]).
+    pub fn on_probe(&mut self, outcome: Outcome, same_place: u8, now: Instant) -> Action {
         if self.phase != Phase::Gdi {
             return Action::Stay;
         }
         if outcome == Outcome::Clean {
             self.unknown_wait = UNKNOWN_FIRST;
+            self.rechecking = false;
             self.next_at = now + PROBE_EVERY;
             self.clean += 1;
             if self.clean < CLEAN_TO_SWITCH {
@@ -354,15 +422,21 @@ impl Machine {
         }
         self.clean = 0;
         match outcome {
-            Outcome::Hole if self.suspect => self.lock(),
-            Outcome::Hole | Outcome::NoImage if self.kicks < MAX_KICKS => {
-                self.kicks += 1;
-                self.next_at = now + AFTER_KICK;
-                Action::Kick
+            Outcome::Hole if same_place >= SAME_PLACE && (self.suspect || self.kicks >= MAX_KICKS) => {
+                self.lock()
             }
-            Outcome::Hole => self.lock(),
+            Outcome::Hole if same_place >= 2 && !self.suspect && self.kicks < MAX_KICKS => {
+                self.kick(now)
+            }
+            Outcome::NoImage if self.kicks < MAX_KICKS => self.kick(now),
+            Outcome::Hole if same_place >= 2 || !self.rechecking => {
+                self.rechecking = true;
+                self.next_at = now + RECHECK;
+                Action::Stay
+            }
             Outcome::Error => self.count_error(now),
             _ => {
+                self.rechecking = false;
                 self.next_at = now + self.unknown_wait;
                 self.unknown_wait = (self.unknown_wait * 2).min(UNKNOWN_MAX);
                 Action::Stay
@@ -386,10 +460,15 @@ impl Machine {
         }
     }
 
-    /// The next audit is due at once.
-    pub fn audit_now(&mut self, now: Instant) {
+    /// Something went dark on DXGI: the next audit comes at once (`Most`), or as soon as the
+    /// early pace allows.
+    pub fn audit_for(&mut self, darkened: Darkened, now: Instant) {
         if self.phase == Phase::Dxgi {
-            self.next_at = now;
+            self.next_at = match darkened {
+                Darkened::No => self.next_at,
+                Darkened::Some => self.next_at.min(now + AUDIT_EARLY),
+                Darkened::Most => now,
+            };
         }
     }
 
@@ -402,13 +481,12 @@ impl Machine {
         if outcome == Outcome::Hole {
             self.forget_old_trouble(now);
             self.suspects += 1;
-            if self.suspects > MAX_SUSPECTS {
-                return self.lock();
-            }
             self.phase = Phase::Gdi;
             self.suspect = true;
+            self.rechecking = true;
             self.clean = 0;
-            self.next_at = now;
+            self.next_at = now
+                + if self.suspects > MAX_SUSPECTS { AFTER_SUSPECTS } else { RECHECK };
             return Action::Suspect;
         }
         let early = now.saturating_duration_since(self.since) < AUDIT_EARLY_FOR;
@@ -434,6 +512,12 @@ impl Machine {
     pub fn lock(&mut self) -> Action {
         self.phase = Phase::Locked;
         Action::Lock
+    }
+
+    fn kick(&mut self, now: Instant) -> Action {
+        self.kicks += 1;
+        self.next_at = now + AFTER_KICK;
+        Action::Kick
     }
 
     fn forget_old_trouble(&mut self, now: Instant) {
@@ -481,11 +565,11 @@ impl RecordGate {
     }
 }
 
-/// Screens found with holes in the ghost mode of one connection. A capture run is rebuilt often
+/// Screens found with holes while the curtain is up (`curtain::shown_count`). A capture run is rebuilt often
 /// (refresh, codec, a new viewer); the next one must not start the trial over.
 #[derive(Debug, Default)]
 pub struct LockMemory {
-    ghost_id: i32,
+    ghost_id: u32,
     screens: Vec<String>,
 }
 
@@ -497,7 +581,7 @@ impl LockMemory {
         }
     }
 
-    pub fn remember(&mut self, ghost_id: i32, screen: &str) {
+    pub fn remember(&mut self, ghost_id: u32, screen: &str) {
         if self.ghost_id != ghost_id {
             self.ghost_id = ghost_id;
             self.screens.clear();
@@ -507,7 +591,7 @@ impl LockMemory {
         }
     }
 
-    pub fn holds(&self, ghost_id: i32, screen: &str) -> bool {
+    pub fn holds(&self, ghost_id: u32, screen: &str) -> bool {
         self.ghost_id == ghost_id && self.screens.iter().any(|s| s == screen)
     }
 }

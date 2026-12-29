@@ -685,7 +685,6 @@ fn run(vs: VideoService) -> ResultType<()> {
             sense_ghost_dxgi = crate::sense::ghost_dxgi::attach(
                 &mut c.capturer,
                 last_portable_service_running,
-                sense_privacy_id,
                 display_idx,
                 c.origin,
                 (c.width, c.height),

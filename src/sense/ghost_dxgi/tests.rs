@@ -96,7 +96,7 @@ fn a_few_scattered_differences_are_clean() {
 
 #[test]
 fn a_black_screen_proves_nothing() {
-    let dark = picture(|_, _| 10);
+    let dark = picture(|_, _| SEEN_MIN - 1);
     let j = judge(&dark, &picture(|_, _| 0));
     assert_eq!(j.outcome, Outcome::Unknown);
     assert_eq!(j.unseen_percent(), 100.0);
@@ -107,15 +107,38 @@ fn a_black_screen_proves_nothing() {
 }
 
 #[test]
-fn going_dark_at_once_is_noticed() {
+fn a_picture_going_dark_is_noticed() {
     let bright = picture(|_, _| 150);
     let black = picture(|_, _| 0);
-    assert!(went_dark(&bright, &black));
-    assert!(went_dark(&bright, &picture(|x, _| if x < 50 { 0 } else { 150 })));
-    assert!(!went_dark(&bright, &picture(|x, _| if x < 20 { 0 } else { 150 })));
-    assert!(!went_dark(&bright, &picture(|_, _| 5)));
-    assert!(!went_dark(&black, &black));
-    assert!(!went_dark(&[], &black));
+    // Nearly all of the screen a dark theme, too.
+    let theme = picture(|x, _| if x < 92 { 30 } else { 200 });
+    assert_eq!(darkened(&bright, &black), Darkened::Most);
+    assert_eq!(darkened(&theme, &black), Darkened::Most);
+    // A tenth of the screen by itself; a small window only asks for an audit.
+    assert_eq!(darkened(&bright, &with_black(&bright, 30, 10, 24, 24)), Darkened::Most);
+    assert_eq!(darkened(&bright, &with_black(&bright, 30, 10, 10, 10)), Darkened::Some);
+    assert_eq!(darkened(&bright, &with_black(&bright, 30, 10, 4, 4)), Darkened::No);
+    assert_eq!(darkened(&bright, &picture(|_, _| 5)), Darkened::No);
+    assert_eq!(darkened(&black, &black), Darkened::No);
+    assert_eq!(darkened(&[], &black), Darkened::No);
+}
+
+#[test]
+fn a_hole_is_followed_by_its_place() {
+    let g = picture(|_, _| 150);
+    let mut t = HoleTrack::default();
+    // Slides on: never the same place for long enough.
+    for left in (0..80).step_by(12) {
+        assert_eq!(t.note(Outcome::Hole, &g, &with_black(&g, left, 5, 12, 12)), 1);
+    }
+    // Stays, and gets smaller: what is left of it counts.
+    let mut t = HoleTrack::default();
+    assert_eq!(t.note(Outcome::Hole, &g, &with_black(&g, 5, 5, 20, 20)), 1);
+    assert_eq!(t.note(Outcome::Hole, &g, &with_black(&g, 5, 5, 20, 10)), 2);
+    assert_eq!(t.note(Outcome::Unknown, &g, &g), 0);
+    assert_eq!(t.note(Outcome::Hole, &g, &with_black(&g, 5, 5, 10, 10)), 3);
+    assert_eq!(t.note(Outcome::Clean, &g, &g), 0);
+    assert_eq!(t.note(Outcome::Hole, &g, &with_black(&g, 5, 5, 10, 10)), 1);
 }
 
 #[test]
@@ -170,7 +193,7 @@ fn on_dxgi() -> (Machine, Instant) {
     for i in 0..CLEAN_TO_SWITCH {
         t += S;
         assert!(m.probe_due(t));
-        let a = m.on_probe(Outcome::Clean, t);
+        let a = m.on_probe(Outcome::Clean, 0, t);
         assert_eq!(a, if i + 1 == CLEAN_TO_SWITCH { Action::ToDxgi } else { Action::Stay });
     }
     assert!(m.is_dxgi());
@@ -192,28 +215,31 @@ fn a_probe_that_is_not_clean_starts_the_count_again() {
     for other in [Outcome::Unknown, Outcome::Hole, Outcome::Error, Outcome::NoImage] {
         let t = Instant::now();
         let mut m = Machine::new(t);
-        m.on_probe(Outcome::Clean, t);
-        m.on_probe(Outcome::Clean, t);
-        m.on_probe(other, t);
-        assert_eq!(m.on_probe(Outcome::Clean, t), Action::Stay, "{other:?}");
-        assert_eq!(m.on_probe(Outcome::Clean, t), Action::Stay);
-        assert_eq!(m.on_probe(Outcome::Clean, t), Action::ToDxgi);
+        m.on_probe(Outcome::Clean, 0, t);
+        m.on_probe(Outcome::Clean, 0, t);
+        m.on_probe(other, 1, t);
+        assert_eq!(m.on_probe(Outcome::Clean, 0, t), Action::Stay, "{other:?}");
+        assert_eq!(m.on_probe(Outcome::Clean, 0, t), Action::Stay);
+        assert_eq!(m.on_probe(Outcome::Clean, 0, t), Action::ToDxgi);
     }
 }
 
 #[test]
-fn holes_are_repainted_a_few_times_then_gdi_stays_for_good() {
+fn holes_in_one_place_are_repainted_a_few_times_then_gdi_stays_for_good() {
     let mut t = Instant::now();
     let mut m = Machine::new(t);
-    for _ in 0..MAX_KICKS {
-        assert_eq!(m.on_probe(Outcome::Hole, t), Action::Kick);
+    assert_eq!(m.on_probe(Outcome::Hole, 1, t), Action::Stay); // looked at again first
+    t += RECHECK;
+    assert!(m.probe_due(t));
+    for i in 0..MAX_KICKS {
+        assert_eq!(m.on_probe(Outcome::Hole, 2 + i, t), Action::Kick);
         assert!(!m.probe_due(t + S));
         t += AFTER_KICK;
         assert!(m.probe_due(t));
     }
-    assert_eq!(m.on_probe(Outcome::Hole, t), Action::Lock);
+    assert_eq!(m.on_probe(Outcome::Hole, 2 + MAX_KICKS, t), Action::Lock);
     assert!(!m.probe_due(t + S * 3600));
-    assert_eq!(m.on_probe(Outcome::Clean, t), Action::Stay);
+    assert_eq!(m.on_probe(Outcome::Clean, 0, t), Action::Stay);
     assert!(!m.is_dxgi());
 }
 
@@ -221,10 +247,27 @@ fn holes_are_repainted_a_few_times_then_gdi_stays_for_good() {
 fn a_repaint_that_filled_the_picture_leads_to_dxgi() {
     let t = Instant::now();
     let mut m = Machine::new(t);
-    assert_eq!(m.on_probe(Outcome::Hole, t), Action::Kick);
-    m.on_probe(Outcome::Clean, t);
-    m.on_probe(Outcome::Clean, t);
-    assert_eq!(m.on_probe(Outcome::Clean, t), Action::ToDxgi);
+    m.on_probe(Outcome::Hole, 1, t);
+    assert_eq!(m.on_probe(Outcome::Hole, 2, t), Action::Kick);
+    m.on_probe(Outcome::Clean, 0, t);
+    m.on_probe(Outcome::Clean, 0, t);
+    assert_eq!(m.on_probe(Outcome::Clean, 0, t), Action::ToDxgi);
+}
+
+#[test]
+fn holes_that_move_neither_repaint_nor_lock() {
+    let mut t = Instant::now();
+    let mut m = Machine::new(t);
+    for wait in [5, 10, 20, 40, 40] {
+        assert_eq!(m.on_probe(Outcome::Hole, 1, t), Action::Stay);
+        t += RECHECK;
+        assert!(m.probe_due(t)); // the quick second look
+        assert_eq!(m.on_probe(Outcome::Hole, 1, t), Action::Stay);
+        assert!(!m.probe_due(t + S * wait - Duration::from_millis(1)));
+        t += S * wait;
+        assert!(m.probe_due(t));
+    }
+    assert_eq!(m.kicks(), 0);
 }
 
 #[test]
@@ -232,7 +275,7 @@ fn a_dark_screen_keeps_gdi_and_is_asked_again_less_and_less() {
     let mut t = Instant::now();
     let mut m = Machine::new(t);
     for wait in [5, 10, 20, 40, 40, 40] {
-        assert_eq!(m.on_probe(Outcome::Unknown, t), Action::Stay);
+        assert_eq!(m.on_probe(Outcome::Unknown, 0, t), Action::Stay);
         assert!(!m.probe_due(t + S * wait - Duration::from_millis(1)));
         t += S * wait;
         assert!(m.probe_due(t));
@@ -245,10 +288,10 @@ fn no_image_never_locks_the_run() {
     let t = Instant::now();
     let mut m = Machine::new(t);
     for _ in 0..MAX_KICKS {
-        assert_eq!(m.on_probe(Outcome::NoImage, t), Action::Kick);
+        assert_eq!(m.on_probe(Outcome::NoImage, 0, t), Action::Kick);
     }
     for _ in 0..5 {
-        assert_eq!(m.on_probe(Outcome::NoImage, t), Action::Stay);
+        assert_eq!(m.on_probe(Outcome::NoImage, 0, t), Action::Stay);
     }
     assert!(m.probe_due(t + S * 60));
 }
@@ -257,9 +300,9 @@ fn no_image_never_locks_the_run() {
 fn a_candidate_that_cannot_be_set_up_ends_after_three_tries() {
     let t = Instant::now();
     let mut m = Machine::new(t);
-    assert_eq!(m.on_probe(Outcome::Error, t), Action::Stay);
-    assert_eq!(m.on_probe(Outcome::Error, t), Action::Stay);
-    assert_eq!(m.on_probe(Outcome::Error, t), Action::Lock);
+    assert_eq!(m.on_probe(Outcome::Error, 0, t), Action::Stay);
+    assert_eq!(m.on_probe(Outcome::Error, 0, t), Action::Stay);
+    assert_eq!(m.on_probe(Outcome::Error, 0, t), Action::Lock);
     assert!(!m.probe_due(t + S * 3600));
 }
 
@@ -278,16 +321,19 @@ fn audits_are_close_at_first_then_once_a_minute() {
 }
 
 #[test]
-fn a_hole_on_dxgi_goes_to_gdi_at_once_and_a_second_one_locks() {
+fn a_hole_on_dxgi_goes_to_gdi_at_once_and_locks_when_it_stays() {
     let (mut m, t) = on_dxgi();
     assert_eq!(m.on_audit(Outcome::Hole, t + S), Action::Suspect);
     assert!(!m.is_dxgi());
-    assert!(m.probe_due(t + S)); // compared again in the same call
-    assert_eq!(m.on_probe(Outcome::Hole, t + S), Action::Lock); // no repaint this time
+    let t = t + S;
+    assert!(!m.probe_due(t) && m.probe_due(t + RECHECK));
+    assert_eq!(m.on_probe(Outcome::Hole, 2, t), Action::Stay); // no repaint this time
+    assert!(m.probe_due(t + RECHECK));
+    assert_eq!(m.on_probe(Outcome::Hole, SAME_PLACE, t), Action::Lock);
     let later = t + S * 3600;
     assert!(!m.probe_due(later) && !m.audit_due(later));
     for _ in 0..5 {
-        assert_eq!(m.on_probe(Outcome::Clean, later), Action::Stay);
+        assert_eq!(m.on_probe(Outcome::Clean, 0, later), Action::Stay);
     }
     assert_eq!(m.on_dxgi_error(later), Action::Stay);
     assert!(!m.is_dxgi());
@@ -310,7 +356,7 @@ fn lost_access_goes_to_gdi_and_is_tried_again_a_few_times() {
         assert!(!m.is_dxgi());
         t += AFTER_ERROR;
         for _ in 0..CLEAN_TO_SWITCH {
-            m.on_probe(Outcome::Clean, t);
+            m.on_probe(Outcome::Clean, 0, t);
         }
         assert_eq!(m.is_dxgi(), expected == Action::ToGdi);
     }
@@ -324,7 +370,7 @@ fn errors_far_apart_do_not_add_up() {
         assert_eq!(m.on_dxgi_error(t), Action::ToGdi);
         t += AFTER_ERROR;
         for _ in 0..CLEAN_TO_SWITCH {
-            m.on_probe(Outcome::Clean, t);
+            m.on_probe(Outcome::Clean, 0, t);
         }
         assert!(m.is_dxgi());
     }
@@ -357,26 +403,36 @@ fn the_record_names_are_fixed() {
 }
 
 #[test]
-fn a_suspected_hole_that_was_not_one_leads_back_to_dxgi_a_few_times() {
+fn suspicions_that_were_none_never_lock_but_come_less_often() {
     let (mut m, mut t) = on_dxgi();
-    for _ in 0..MAX_SUSPECTS {
+    for i in 1..=10 {
         assert_eq!(m.on_audit(Outcome::Hole, t), Action::Suspect);
+        assert_eq!(m.probe_due(t + S), i <= MAX_SUSPECTS, "{i}");
+        assert!(m.probe_due(t + AFTER_SUSPECTS));
         for _ in 0..CLEAN_TO_SWITCH {
-            t += S;
-            m.on_probe(Outcome::Clean, t);
+            m.on_probe(Outcome::Clean, 0, t);
         }
+        t += S;
         assert!(m.is_dxgi());
     }
-    assert_eq!(m.on_audit(Outcome::Hole, t), Action::Lock);
-    // Far apart they do not add up.
-    let (mut m, mut t) = on_dxgi();
-    for _ in 0..10 {
-        t += GOOD_STRETCH;
-        assert_eq!(m.on_audit(Outcome::Hole, t), Action::Suspect);
-        for _ in 0..CLEAN_TO_SWITCH {
-            m.on_probe(Outcome::Clean, t);
-        }
-    }
+    t += GOOD_STRETCH;
+    m.on_audit(Outcome::Hole, t);
+    assert!(m.probe_due(t + S));
+}
+
+#[test]
+fn something_dark_brings_the_audit_forward() {
+    let (mut m, start) = on_dxgi();
+    let t = start + S * 40;
+    m.on_audit(Outcome::Clean, t);
+    m.audit_for(Darkened::No, t);
+    assert!(!m.audit_due(t + S * 59));
+    m.audit_for(Darkened::Some, t);
+    assert!(!m.audit_due(t + S * 2) && m.audit_due(t + S * 3));
+    m.audit_for(Darkened::Some, t + S); // does not push it back
+    assert!(m.audit_due(t + S * 3));
+    m.audit_for(Darkened::Most, t);
+    assert!(m.audit_due(t));
 }
 
 #[test]
@@ -384,7 +440,7 @@ fn a_new_duplication_is_proven_from_the_start() {
     let (mut m, t) = on_dxgi();
     m.reprobe(t);
     assert!(!m.is_dxgi());
-    assert_eq!(m.on_probe(Outcome::Clean, t), Action::Stay);
+    assert_eq!(m.on_probe(Outcome::Clean, 0, t), Action::Stay);
     m.lock();
     m.reprobe(t);
     assert!(!m.probe_due(t + S * 60));
