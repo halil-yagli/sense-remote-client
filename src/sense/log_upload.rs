@@ -2085,6 +2085,7 @@ pub fn host_closed(conn_id: i32, remote: bool, video_sent: bool, peer_id: &str) 
 /// Every heartbeat (`update::extend_heartbeat`): the send happens when the update turns `failed`,
 /// and (S21) again for every further attempt that failed, also one that began and ended between
 /// two heartbeats.
+#[cfg(not(target_os = "ios"))]
 pub fn on_update_state(failed: bool) {
     let attempt = failed.then(|| {
         super::update::heartbeat_status()
@@ -2172,6 +2173,11 @@ pub fn alive_tick(n: u32) -> bool {
         || (n > CONTROLLER_ALIVE_FIRST && (n - CONTROLLER_ALIVE_FIRST) % CONTROLLER_ALIVE_EVERY == 0)
 }
 
+// Sense Remote (#198): no `--server` on iOS to keep the record; the event record stays local.
+#[cfg(target_os = "ios")]
+fn send_in_thread(_message: SenseLogIpc) {}
+
+#[cfg(not(target_os = "ios"))]
 fn send_in_thread(message: SenseLogIpc) {
     let _ = std::thread::Builder::new()
         .name("sense-log-ipc".to_owned())
@@ -2180,6 +2186,7 @@ fn send_in_thread(message: SenseLogIpc) {
 
 /// UI -> `--server`. Windows: only the SYSTEM-owned main pipe (the service's `--server`), as for
 /// the identity requests; macOS: the user `--server`.
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 async fn send_to_server(message: SenseLogIpc) {
     let data = crate::ipc::Data::SenseLog(message);

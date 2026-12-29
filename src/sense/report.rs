@@ -1318,6 +1318,7 @@ pub struct SenseLocations {
 /// Sense Remote (D3c): reads `sense_locations` out of a heartbeat answer body. `None` when the
 /// field is missing (the list the computer holds is still current) or not of the contract's
 /// shape; single items that break the rules are skipped.
+#[cfg(not(target_os = "ios"))]
 pub fn locations_from_answer(body: &str) -> Option<SenseLocations> {
     let answer: Value = serde_json::from_str(body).ok()?;
     let list = answer.get(KEY_LOCATIONS)?.as_object()?;
