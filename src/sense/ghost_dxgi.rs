@@ -4,20 +4,25 @@
 //! duplication set up after the curtain gave black. GDI is right but slow (a Host with a 4K HDR
 //! screen: ~15 fps at most, ~140 ms per 4K `BitBlt`). The run still starts on GDI; meanwhile a
 //! DXGI candidate is compared with the GDI picture and takes over after [`CLEAN_TO_SWITCH`] clean
-//! probes in a row. On DXGI, GDI audits go on; a hole sends the run back to GDI for good.
+//! probes in a row. On DXGI, GDI audits go on, and a picture going dark at once is held back until
+//! checked. A hole sends the run back to GDI at once; seen a second time, for good.
 //!
-//! What is looked for is a **hole**: a point GDI shows clearly bright and DXGI shows black. The
-//! likely cause of the black picture is a duplication image that only fills where something
-//! changed, so "all black?" is not enough, and colours are not compared (HDR tone mapping).
-//! Too few bright points (a dark screen) proves nothing: the run stays as it is.
+//! What is looked for is a **hole**: a point GDI shows and DXGI has black. The likely cause of
+//! the black picture is a duplication image that only fills where something changed, so "all
+//! black?" is not enough, and colours are not compared (the HDR conversion differs). Dark windows
+//! count too: an unfilled point is 0, a dark grey one is not. What GDI itself shows (almost)
+//! black proves nothing; with too much of that the run stays as it is.
 //!
 //! VRAM stays off on purpose in this first step: the candidate copies to memory, so its picture
 //! can be checked. (The encoder is chosen while the run is on GDI, see `get_encoder_config`.)
 //!
-//! This file is the decision (pure, tested everywhere); `ghost_dxgi/win.rs` is the capturer.
+//! This file is the decision (pure); `capturer.rs` moves the frames between the two sources (tested
+//! with fakes, on Linux too); `win.rs` is the real sources.
 
 use std::time::{Duration, Instant};
 
+#[cfg(any(windows, all(test, target_os = "linux")))]
+mod capturer;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
@@ -27,26 +32,33 @@ pub use win::attach;
 pub const COLS: usize = 96;
 pub const ROWS: usize = 54;
 pub const POINTS: usize = COLS * ROWS;
-/// The grid is also judged in blocks (12×9 points each), so one black window is not averaged out.
+/// Blocks (12×9 points each) say how much of the screen could be judged.
 const BLOCKS_X: usize = 8;
 const BLOCKS_Y: usize = 6;
 const BLOCKS: usize = BLOCKS_X * BLOCKS_Y;
+const BLOCK_POINTS: usize = POINTS / BLOCKS;
 
-/// GDI: the largest colour channel at or above this is "clearly bright".
+/// GDI: the largest colour channel at or above this is "clearly bright"; DXGI at or below
+/// [`BLACK_MAX`] there is a hole.
 pub const BRIGHT_MIN: u8 = 48;
-/// DXGI: every channel at or below this is black. In linear light [`BRIGHT_MIN`] is ~12 times
-/// more, far beyond what the HDR conversion's white level can do.
 pub const BLACK_MAX: u8 = super::ghost_dark::BLACK_MAX;
+/// GDI: at or above this a point is judged at all (dark themes are 25-45); between this and
+/// [`BRIGHT_MIN`] only DXGI at or below [`ZERO_MAX`] is a hole. The HDR conversion
+/// (`scrap::dxgi::hdr`) cannot do that to a dark grey: it divides by the SDR white level (at most
+/// ~6 times) and encodes as sRGB, linear near black, so 16 stays well above 1.
+pub const SEEN_MIN: u8 = 16;
+pub const ZERO_MAX: u8 = 1;
 
-/// Bright points (and blocks having some) needed to call a comparison clean.
-const MIN_BRIGHT: usize = POINTS / 20;
-const MIN_BRIGHT_BLOCKS: usize = BLOCKS / 4;
-const BLOCK_BRIGHT: usize = 6;
-/// Whole picture: this share of the bright points black, and at least this many.
+/// Holes: this many touching each other (~200×200 pixels on a 4K screen), wherever they are ...
+const HOLE_CLUSTER: usize = 24;
+/// ... or this share of the judged points, scattered.
 const HOLE_PERCENT: usize = 2;
-const HOLE_POINTS: usize = 24;
-/// One block: at least [`HOLE_POINTS`] bright, this share of them black.
-const HOLE_BLOCK_PERCENT: usize = 75;
+/// A block is judged when a quarter of its points are; half of the blocks make a clean verdict.
+const BLOCK_SEEN: usize = BLOCK_POINTS / 4;
+const MIN_SEEN_BLOCKS: usize = BLOCKS / 2;
+
+/// A DXGI picture went dark at once: half of the bright points (and this many) black now.
+const DARK_POINTS: usize = POINTS / 20;
 
 /// Fills `out` with the largest colour channel of each grid point of a 32-bit frame (BGRA or
 /// RGBA); false (and `out` empty) when the buffer does not hold such a frame.
@@ -109,30 +121,47 @@ impl Outcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Judged {
     pub outcome: Outcome,
-    /// Points GDI shows bright, and those of them DXGI shows black.
-    pub bright: usize,
+    /// Points GDI shows (not black), and those of them DXGI has black.
+    pub seen: usize,
     pub holes: usize,
-    /// Blocks that are (mostly) one hole.
-    pub hole_blocks: usize,
+    /// The largest group of holes touching each other.
+    pub cluster: usize,
+    /// Blocks too dark in GDI to be judged.
+    pub unseen_blocks: usize,
 }
 
 impl Judged {
     pub fn without_picture(outcome: Outcome) -> Self {
         Self {
             outcome,
-            bright: 0,
+            seen: 0,
             holes: 0,
-            hole_blocks: 0,
+            cluster: 0,
+            unseen_blocks: BLOCKS,
         }
     }
 
-    /// Share of the bright points that are holes, in percent (one decimal).
+    /// Share of the judged points that are holes, in percent (one decimal).
     pub fn hole_percent(&self) -> f64 {
-        if self.bright == 0 {
-            return 0.0;
-        }
-        (self.holes as f64 * 1000.0 / self.bright as f64).round() / 10.0
+        percent(self.holes, self.seen)
     }
+
+    /// Share of the screen that could not be judged, in percent (one decimal).
+    pub fn unseen_percent(&self) -> f64 {
+        percent(self.unseen_blocks, BLOCKS)
+    }
+}
+
+fn percent(part: usize, whole: usize) -> f64 {
+    if whole == 0 {
+        return 0.0;
+    }
+    (part as f64 * 1000.0 / whole as f64).round() / 10.0
+}
+
+#[inline]
+fn is_hole(gdi: u8, dxgi: u8) -> bool {
+    (gdi >= BRIGHT_MIN && dxgi <= BLACK_MAX) || (gdi >= SEEN_MIN && dxgi <= ZERO_MAX)
 }
 
 /// Compares two samples of [`sample_32bpp`] taken around the same moment.
@@ -140,39 +169,76 @@ pub fn judge(gdi: &[u8], dxgi: &[u8]) -> Judged {
     if gdi.len() != POINTS || dxgi.len() != POINTS {
         return Judged::without_picture(Outcome::NoImage);
     }
-    let mut bright_in = [0usize; BLOCKS];
-    let mut holes_in = [0usize; BLOCKS];
+    let mut seen_in = [0usize; BLOCKS];
+    let mut hole_at = vec![false; POINTS];
+    let mut holes = 0;
     for (i, (g, d)) in gdi.iter().zip(dxgi).enumerate() {
-        if *g < BRIGHT_MIN {
-            continue;
+        if *g >= SEEN_MIN {
+            seen_in[(i / COLS) * BLOCKS_Y / ROWS * BLOCKS_X + (i % COLS) * BLOCKS_X / COLS] += 1;
         }
-        let block = (i / COLS) * BLOCKS_Y / ROWS * BLOCKS_X + (i % COLS) * BLOCKS_X / COLS;
-        bright_in[block] += 1;
-        if *d <= BLACK_MAX {
-            holes_in[block] += 1;
+        if is_hole(*g, *d) {
+            hole_at[i] = true;
+            holes += 1;
         }
     }
-    let bright: usize = bright_in.iter().sum();
-    let holes: usize = holes_in.iter().sum();
-    let hole_blocks = bright_in
-        .iter()
-        .zip(&holes_in)
-        .filter(|(b, h)| **b >= HOLE_POINTS && **h * 100 >= **b * HOLE_BLOCK_PERCENT)
-        .count();
-    let bright_blocks = bright_in.iter().filter(|b| **b >= BLOCK_BRIGHT).count();
-    let outcome = if hole_blocks > 0 || (holes >= HOLE_POINTS && holes * 100 >= bright * HOLE_PERCENT) {
+    let seen: usize = seen_in.iter().sum();
+    let unseen_blocks = seen_in.iter().filter(|n| **n < BLOCK_SEEN).count();
+    let cluster = largest_cluster(hole_at);
+    let scattered = holes >= HOLE_CLUSTER && holes * 100 >= seen * HOLE_PERCENT;
+    let outcome = if cluster >= HOLE_CLUSTER || scattered {
         Outcome::Hole
-    } else if bright >= MIN_BRIGHT && bright_blocks >= MIN_BRIGHT_BLOCKS {
+    } else if BLOCKS - unseen_blocks >= MIN_SEEN_BLOCKS {
         Outcome::Clean
     } else {
         Outcome::Unknown
     };
     Judged {
         outcome,
-        bright,
+        seen,
         holes,
-        hole_blocks,
+        cluster,
+        unseen_blocks,
     }
+}
+
+/// Size of the largest group of marked points touching each other (corners too).
+fn largest_cluster(mut marked: Vec<bool>) -> usize {
+    let mut largest = 0;
+    let mut todo = Vec::new();
+    for start in 0..marked.len() {
+        if !std::mem::take(&mut marked[start]) {
+            continue;
+        }
+        todo.push(start);
+        let mut size = 0;
+        while let Some(i) = todo.pop() {
+            size += 1;
+            let (x, y) = (i % COLS, i / COLS);
+            for ny in y.saturating_sub(1)..=(y + 1).min(ROWS - 1) {
+                for nx in x.saturating_sub(1)..=(x + 1).min(COLS - 1) {
+                    if std::mem::take(&mut marked[ny * COLS + nx]) {
+                        todo.push(ny * COLS + nx);
+                    }
+                }
+            }
+        }
+        largest = largest.max(size);
+    }
+    largest
+}
+
+/// Whether most of what was bright in one DXGI picture is black in the next one.
+pub fn went_dark(before: &[u8], after: &[u8]) -> bool {
+    if before.len() != POINTS || after.len() != POINTS {
+        return false;
+    }
+    let bright = before.iter().filter(|v| **v >= BRIGHT_MIN).count();
+    let black = before
+        .iter()
+        .zip(after)
+        .filter(|(b, a)| **b >= BRIGHT_MIN && **a <= ZERO_MAX)
+        .count();
+    black >= DARK_POINTS && black * 2 >= bright
 }
 
 /// Clean probes in a row before the run goes to DXGI.
@@ -195,6 +261,9 @@ const GOOD_STRETCH: Duration = Duration::from_secs(60);
 const AUDIT_EARLY: Duration = Duration::from_secs(3);
 const AUDIT_EARLY_FOR: Duration = Duration::from_secs(30);
 const AUDIT_LATER: Duration = Duration::from_secs(60);
+/// Holes suspected on DXGI but not confirmed (moving content): one more than this ends the back
+/// and forth. A good stretch starts the count again.
+const MAX_SUSPECTS: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -206,6 +275,8 @@ pub enum Action {
     ToDxgi,
     /// GDI now, a new candidate may be tried later.
     ToGdi,
+    /// GDI now, the same duplication is compared again at once: a second hole locks.
+    Suspect,
     /// GDI for the rest of the run.
     Lock,
 }
@@ -227,6 +298,9 @@ pub struct Machine {
     clean: u8,
     kicks: u8,
     errors: u8,
+    suspects: u8,
+    /// The candidate had a hole while it gave the frames.
+    suspect: bool,
     unknown_wait: Duration,
 }
 
@@ -239,6 +313,8 @@ impl Machine {
             clean: 0,
             kicks: 0,
             errors: 0,
+            suspects: 0,
+            suspect: false,
             unknown_wait: UNKNOWN_FIRST,
         }
     }
@@ -272,11 +348,13 @@ impl Machine {
                 return Action::Stay;
             }
             self.phase = Phase::Dxgi;
-            self.since = now;
+            self.suspect = false;
+            self.begin_dxgi(now);
             return Action::ToDxgi;
         }
         self.clean = 0;
         match outcome {
+            Outcome::Hole if self.suspect => self.lock(),
             Outcome::Hole | Outcome::NoImage if self.kicks < MAX_KICKS => {
                 self.kicks += 1;
                 self.next_at = now + AFTER_KICK;
@@ -292,6 +370,29 @@ impl Machine {
         }
     }
 
+    /// The first DXGI frame goes out now (after a still screen, long after the last probe): the
+    /// close audits count from here.
+    pub fn begin_dxgi(&mut self, now: Instant) {
+        self.since = now;
+        self.next_at = now + PROBE_EVERY;
+    }
+
+    /// The duplication was set up again under the same capturer: proven from the start again.
+    pub fn reprobe(&mut self, now: Instant) {
+        if self.phase != Phase::Locked {
+            self.phase = Phase::Gdi;
+            self.clean = 0;
+            self.next_at = now + PROBE_EVERY;
+        }
+    }
+
+    /// The next audit is due at once.
+    pub fn audit_now(&mut self, now: Instant) {
+        if self.phase == Phase::Dxgi {
+            self.next_at = now;
+        }
+    }
+
     /// The result of an audit on DXGI. Only a hole acts: a dark screen or a failed GDI copy says
     /// nothing against the picture that was proven before.
     pub fn on_audit(&mut self, outcome: Outcome, now: Instant) -> Action {
@@ -299,7 +400,16 @@ impl Machine {
             return Action::Stay;
         }
         if outcome == Outcome::Hole {
-            return self.lock();
+            self.forget_old_trouble(now);
+            self.suspects += 1;
+            if self.suspects > MAX_SUSPECTS {
+                return self.lock();
+            }
+            self.phase = Phase::Gdi;
+            self.suspect = true;
+            self.clean = 0;
+            self.next_at = now;
+            return Action::Suspect;
         }
         let early = now.saturating_duration_since(self.since) < AUDIT_EARLY_FOR;
         self.next_at = now + if early { AUDIT_EARLY } else { AUDIT_LATER };
@@ -311,10 +421,7 @@ impl Machine {
         if self.phase != Phase::Dxgi {
             return Action::Stay;
         }
-        if now.saturating_duration_since(self.since) >= GOOD_STRETCH {
-            self.errors = 0;
-            self.kicks = 0;
-        }
+        self.forget_old_trouble(now);
         self.phase = Phase::Gdi;
         self.clean = 0;
         match self.count_error(now) {
@@ -329,6 +436,14 @@ impl Machine {
         Action::Lock
     }
 
+    fn forget_old_trouble(&mut self, now: Instant) {
+        if now.saturating_duration_since(self.since) >= GOOD_STRETCH {
+            self.errors = 0;
+            self.kicks = 0;
+            self.suspects = 0;
+        }
+    }
+
     fn count_error(&mut self, now: Instant) -> Action {
         self.errors += 1;
         if self.errors >= MAX_ERRORS {
@@ -340,10 +455,11 @@ impl Machine {
 }
 
 /// Keeps `ghost/capture_probe` short: the first few, every change, then each tenth, never more
-/// than [`MAX_RECORDS`] per run. (Method changes have their own event.)
+/// than [`MAX_RECORDS`] per run; one with a consequence (`must`) always. Method changes and locks
+/// have events of their own.
 #[derive(Debug, Default)]
 pub struct RecordGate {
-    last: Option<(bool, Outcome)>,
+    last: Option<(&'static str, Outcome)>,
     same: u32,
     written: u32,
 }
@@ -352,15 +468,47 @@ pub const MAX_RECORDS: u32 = 24;
 const FIRST_RECORDS: u32 = 3;
 
 impl RecordGate {
-    pub fn wants(&mut self, audit: bool, outcome: Outcome) -> bool {
-        let key = Some((audit, outcome));
+    pub fn wants(&mut self, stage: &'static str, outcome: Outcome, must: bool) -> bool {
+        let key = Some((stage, outcome));
         let changed = self.last != key;
         self.last = key;
         self.same = if changed { 0 } else { self.same + 1 };
-        let write = self.written < MAX_RECORDS
-            && (changed || self.written < FIRST_RECORDS || self.same % 10 == 0);
+        let write = must
+            || (self.written < MAX_RECORDS
+                && (changed || self.written < FIRST_RECORDS || self.same % 10 == 0));
         self.written += write as u32;
         write
+    }
+}
+
+/// Screens found with holes in the ghost mode of one connection. A capture run is rebuilt often
+/// (refresh, codec, a new viewer); the next one must not start the trial over.
+#[derive(Debug, Default)]
+pub struct LockMemory {
+    ghost_id: i32,
+    screens: Vec<String>,
+}
+
+impl LockMemory {
+    pub const fn new() -> Self {
+        Self {
+            ghost_id: 0,
+            screens: Vec::new(),
+        }
+    }
+
+    pub fn remember(&mut self, ghost_id: i32, screen: &str) {
+        if self.ghost_id != ghost_id {
+            self.ghost_id = ghost_id;
+            self.screens.clear();
+        }
+        if !self.holds(ghost_id, screen) {
+            self.screens.push(screen.to_owned());
+        }
+    }
+
+    pub fn holds(&self, ghost_id: i32, screen: &str) -> bool {
+        self.ghost_id == ghost_id && self.screens.iter().any(|s| s == screen)
     }
 }
 

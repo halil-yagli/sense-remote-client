@@ -682,15 +682,14 @@ fn run(vs: VideoService) -> ResultType<()> {
         if c.set_gdi() {
             log::info!("Sense ghost mode: curtain on, capture with gdi");
             // Sense Remote (S23): goes on to DXGI by itself once that picture is proven.
-            if !last_portable_service_running {
-                sense_ghost_dxgi = crate::sense::ghost_dxgi::attach(
-                    &mut c.capturer,
-                    display_idx,
-                    c.origin,
-                    c.width,
-                    c.height,
-                );
-            }
+            sense_ghost_dxgi = crate::sense::ghost_dxgi::attach(
+                &mut c.capturer,
+                last_portable_service_running,
+                sense_privacy_id,
+                display_idx,
+                c.origin,
+                (c.width, c.height),
+            );
         } else {
             log::warn!("Sense ghost mode: curtain on, gdi capturer not available, dxgi kept");
         }
@@ -1015,7 +1014,10 @@ fn run(vs: VideoService) -> ResultType<()> {
                     sense_ghost_cap.on_frame(now, matches!(frame, scrap::Frame::Texture(_))); // Sense Remote (#199)
                     // Sense Remote (#199): a few samples of the first ghost mode frames.
                     #[cfg(windows)]
-                    if sense_ghost_dark.wants_frame() || sense_ghost_fallback.wants_frame() {
+                    if sense_ghost_dark.wants_frame()
+                        || sense_ghost_fallback.wants_frame()
+                        || (sense_ghost_dxgi && sense_ghost_cap.wants_sample())
+                    {
                         // Sense Remote (Sürüm 16): texture (VRAM) frames are sampled too.
                         // 2026-12-14: with the grid numbers (`koyu_nokta_en_cok`, `parlaklik_en_az`).
                         let stats = crate::sense::ghost_dark::frame_stats(&frame);

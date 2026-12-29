@@ -279,6 +279,13 @@ impl CaptureSummary {
         }
     }
 
+    /// Sense Remote (S23): still summing up. A run that may change its method has all frames of
+    /// the window looked at, so the summary after the change says whether they were black too.
+    #[inline]
+    pub fn wants_sample(&self) -> bool {
+        self.armed
+    }
+
     /// One frame looked at for black (`None` = could not be).
     #[inline]
     pub fn on_sample(&mut self, black: Option<bool>) {
@@ -451,6 +458,11 @@ mod win {
         #[inline]
         pub fn on_frame(&mut self, now: Instant, texture: bool) {
             self.sum.on_frame(now, texture);
+        }
+        /// See [`CaptureSummary::wants_sample`].
+        #[inline]
+        pub fn wants_sample(&self) -> bool {
+            self.sum.wants_sample()
         }
         /// One frame looked at: counted, and its grid numbers kept (2026-12-14).
         #[inline]

@@ -31,6 +31,11 @@ impl Capturer {
         self.inner.cancel_gdi()
     }
 
+    /// Sense Remote (S23): the duplication was set up again since the last call.
+    pub fn sense_take_rebuilt(&mut self) -> bool {
+        self.inner.sense_take_rebuilt()
+    }
+
     pub fn width(&self) -> usize {
         self.width
     }

@@ -223,6 +223,7 @@ pub struct Capturer {
     rotate: Rotate,
     frame_state: FrameState,
     hdr: Option<hdr::HdrToSdr>,
+    sense_rebuilt: bool, // Sense Remote (S23): see `sense_take_rebuilt`
 }
 
 impl Capturer {
@@ -342,6 +343,7 @@ impl Capturer {
             rotate,
             frame_state: FrameState::Idle,
             hdr: None,
+            sense_rebuilt: false,
         })
     }
 
@@ -433,6 +435,7 @@ impl Capturer {
             return Err(err);
         }
         self.duplication = ComPtr(duplication);
+        self.sense_rebuilt = true;
         let mut desc: DXGI_OUTDUPL_DESC = mem::zeroed();
         (*duplication).GetDesc(&mut desc);
         self.fastlane = desc.DesktopImageInSystemMemory == TRUE;
@@ -574,6 +577,12 @@ impl Capturer {
 
     pub fn is_gdi(&self) -> bool {
         self.gdi_capturer.is_some()
+    }
+
+    /// Sense Remote (S23): true once after `abandon_tonemap` set the duplication up again. Under
+    /// the ghost mode curtain a new duplication has to be proven again (`src/sense/ghost_dxgi`).
+    pub fn sense_take_rebuilt(&mut self) -> bool {
+        mem::take(&mut self.sense_rebuilt)
     }
 
     pub fn set_gdi(&mut self) -> bool {

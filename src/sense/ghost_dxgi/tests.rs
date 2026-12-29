@@ -12,7 +12,7 @@ fn the_same_picture_is_clean() {
     let g = picture(|x, y| 60 + ((x * 7 + y * 3) % 190) as u8);
     let j = judge(&g, &g);
     assert_eq!(j.outcome, Outcome::Clean);
-    assert_eq!((j.bright, j.holes, j.hole_blocks), (POINTS, 0, 0));
+    assert_eq!((j.seen, j.holes, j.cluster, j.unseen_blocks), (POINTS, 0, 0, 0));
 }
 
 #[test]
@@ -27,16 +27,44 @@ fn only_the_dirty_part_filled_is_a_hole() {
     // What `BlackFallback` lets pass: a part of the screen is there, the rest is black.
     let g = picture(|_, _| 180);
     assert_eq!(judge(&g, &picture(|x, _| if x < 48 { 180 } else { 0 })).outcome, Outcome::Hole);
-    // Nearly all filled: one black window (~480x320 on a 4K screen, under 2 % of the points).
-    let one = judge(&g, &picture(|x, y| if x < 12 && y < 8 { 0 } else { 180 }));
-    assert_eq!(one.outcome, Outcome::Hole);
-    assert_eq!(one.hole_blocks, 1);
-    assert!(one.hole_percent() < HOLE_PERCENT as f64);
+}
+
+/// `g` with a rectangle of zeros at (left, top).
+fn with_black(g: &[u8], left: usize, top: usize, w: usize, h: usize) -> Vec<u8> {
+    picture(|x, y| {
+        let inside = x >= left && x < left + w && y >= top && y < top + h;
+        if inside { 0 } else { g[y * COLS + x] }
+    })
 }
 
 #[test]
-fn a_hole_counts_on_a_mostly_dark_screen_too() {
-    let g = picture(|x, y| if x < 12 && y < 9 { 220 } else { 10 });
+fn one_black_window_is_found_wherever_it_is() {
+    // ~400x400 pixels on a 4K screen, over a bright and over a dark picture.
+    for level in [180, 45, 30] {
+        let g = picture(|_, _| level);
+        for top in 0..=ROWS - 10 {
+            for left in 0..=COLS - 10 {
+                let j = judge(&g, &with_black(&g, left, top, 10, 10));
+                assert_eq!(j.outcome, Outcome::Hole, "{level} at {left},{top}");
+                assert_eq!((j.holes, j.cluster), (100, 100));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_dark_window_left_black_is_a_hole() {
+    // Three quarters of the screen a dark themed window, the rest bright.
+    for grey in [30, 45] {
+        let g = picture(|x, _| if x < 72 { grey } else { 200 });
+        assert_eq!(judge(&g, &with_black(&g, 0, 0, 72, ROWS)).outcome, Outcome::Hole);
+        assert_eq!(judge(&g, &g).outcome, Outcome::Clean);
+    }
+}
+
+#[test]
+fn a_hole_counts_on_a_mostly_black_screen_too() {
+    let g = picture(|x, y| if x < 12 && y < 9 { 220 } else { 3 });
     assert_eq!(judge(&g, &picture(|_, _| 0)).outcome, Outcome::Hole);
 }
 
@@ -48,6 +76,15 @@ fn hdr_brightness_differences_are_not_holes() {
         let d = picture(|x, _| ((48 + x as u32 * 2) * scale / 100).min(255) as u8);
         assert_eq!(judge(&g, &d).outcome, Outcome::Clean, "scale {scale}");
     }
+    // Dark greys through the largest white level difference (6 times in linear light).
+    let srgb = |v: f64| if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+    let linear = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    let g = picture(|x, _| SEEN_MIN + (x % 80) as u8);
+    let d: Vec<u8> = g
+        .iter()
+        .map(|v| (srgb(linear(*v as f64 / 255.0) / 6.0) * 255.0).round() as u8)
+        .collect();
+    assert_eq!(judge(&g, &d).outcome, Outcome::Clean);
 }
 
 #[test]
@@ -58,13 +95,27 @@ fn a_few_scattered_differences_are_clean() {
 }
 
 #[test]
-fn a_dark_screen_proves_nothing() {
-    let dark = picture(|_, _| 20);
-    assert_eq!(judge(&dark, &picture(|_, _| 0)).outcome, Outcome::Unknown);
-    assert_eq!(judge(&dark, &dark).outcome, Outcome::Unknown);
-    // Bright enough, but all of it in one corner: the rest of the screen is not covered.
-    let corner = picture(|x, y| if x < 24 && y < 18 { 200 } else { 0 });
-    assert_eq!(judge(&corner, &corner).outcome, Outcome::Unknown);
+fn a_black_screen_proves_nothing() {
+    let dark = picture(|_, _| 10);
+    let j = judge(&dark, &picture(|_, _| 0));
+    assert_eq!(j.outcome, Outcome::Unknown);
+    assert_eq!(j.unseen_percent(), 100.0);
+    // A quarter of the screen judged and right: the rest is not covered.
+    let corner = picture(|x, y| if x < 48 && y < 27 { 200 } else { 0 });
+    let j = judge(&corner, &corner);
+    assert_eq!((j.outcome, j.unseen_percent()), (Outcome::Unknown, 75.0));
+}
+
+#[test]
+fn going_dark_at_once_is_noticed() {
+    let bright = picture(|_, _| 150);
+    let black = picture(|_, _| 0);
+    assert!(went_dark(&bright, &black));
+    assert!(went_dark(&bright, &picture(|x, _| if x < 50 { 0 } else { 150 })));
+    assert!(!went_dark(&bright, &picture(|x, _| if x < 20 { 0 } else { 150 })));
+    assert!(!went_dark(&bright, &picture(|_, _| 5)));
+    assert!(!went_dark(&black, &black));
+    assert!(!went_dark(&[], &black));
 }
 
 #[test]
@@ -227,10 +278,12 @@ fn audits_are_close_at_first_then_once_a_minute() {
 }
 
 #[test]
-fn a_hole_on_dxgi_goes_back_to_gdi_for_the_rest_of_the_run() {
+fn a_hole_on_dxgi_goes_to_gdi_at_once_and_a_second_one_locks() {
     let (mut m, t) = on_dxgi();
-    assert_eq!(m.on_audit(Outcome::Hole, t + S), Action::Lock);
+    assert_eq!(m.on_audit(Outcome::Hole, t + S), Action::Suspect);
     assert!(!m.is_dxgi());
+    assert!(m.probe_due(t + S)); // compared again in the same call
+    assert_eq!(m.on_probe(Outcome::Hole, t + S), Action::Lock); // no repaint this time
     let later = t + S * 3600;
     assert!(!m.probe_due(later) && !m.audit_due(later));
     for _ in 0..5 {
@@ -281,17 +334,19 @@ fn errors_far_apart_do_not_add_up() {
 fn records_are_few() {
     let mut g = RecordGate::default();
     for _ in 0..3 {
-        assert!(g.wants(false, Outcome::Clean));
+        assert!(g.wants("aday", Outcome::Clean, false));
     }
-    assert!(g.wants(true, Outcome::Clean)); // the first audit
-    assert_eq!((0..100).filter(|_| g.wants(true, Outcome::Clean)).count(), 10);
-    assert!(g.wants(true, Outcome::Hole));
+    assert!(g.wants("denetim", Outcome::Clean, false)); // the first audit
+    assert_eq!((0..100).filter(|_| g.wants("denetim", Outcome::Clean, false)).count(), 10);
+    assert!(g.wants("denetim", Outcome::Hole, false));
     // Changing all the time: the limit holds.
     let mut g = RecordGate::default();
     let n = (0..1000)
-        .filter(|i| g.wants(false, if i % 2 == 0 { Outcome::Unknown } else { Outcome::Clean }))
+        .filter(|i| g.wants("aday", if i % 2 == 0 { Outcome::Unknown } else { Outcome::Clean }, false))
         .count();
     assert_eq!(n as u32, MAX_RECORDS);
+    assert!(!g.wants("denetim", Outcome::Hole, false));
+    assert!(g.wants("denetim", Outcome::Hole, true)); // a lock is never lost
 }
 
 #[test]
@@ -299,4 +354,50 @@ fn the_record_names_are_fixed() {
     let names = [Outcome::Clean, Outcome::Hole, Outcome::Unknown, Outcome::NoImage, Outcome::Error]
         .map(|o| o.name());
     assert_eq!(names, ["temiz", "delik", "belirsiz", "belirsiz", "hata"]);
+}
+
+#[test]
+fn a_suspected_hole_that_was_not_one_leads_back_to_dxgi_a_few_times() {
+    let (mut m, mut t) = on_dxgi();
+    for _ in 0..MAX_SUSPECTS {
+        assert_eq!(m.on_audit(Outcome::Hole, t), Action::Suspect);
+        for _ in 0..CLEAN_TO_SWITCH {
+            t += S;
+            m.on_probe(Outcome::Clean, t);
+        }
+        assert!(m.is_dxgi());
+    }
+    assert_eq!(m.on_audit(Outcome::Hole, t), Action::Lock);
+    // Far apart they do not add up.
+    let (mut m, mut t) = on_dxgi();
+    for _ in 0..10 {
+        t += GOOD_STRETCH;
+        assert_eq!(m.on_audit(Outcome::Hole, t), Action::Suspect);
+        for _ in 0..CLEAN_TO_SWITCH {
+            m.on_probe(Outcome::Clean, t);
+        }
+    }
+}
+
+#[test]
+fn a_new_duplication_is_proven_from_the_start() {
+    let (mut m, t) = on_dxgi();
+    m.reprobe(t);
+    assert!(!m.is_dxgi());
+    assert_eq!(m.on_probe(Outcome::Clean, t), Action::Stay);
+    m.lock();
+    m.reprobe(t);
+    assert!(!m.probe_due(t + S * 60));
+}
+
+#[test]
+fn a_lock_is_remembered_for_the_ghost_mode_and_the_screen() {
+    let mut l = LockMemory::new();
+    assert!(!l.holds(7, "a"));
+    l.remember(7, "a");
+    l.remember(7, "b");
+    assert!(l.holds(7, "a") && l.holds(7, "b") && !l.holds(7, "c"));
+    assert!(!l.holds(8, "a"));
+    l.remember(8, "c");
+    assert!(l.holds(8, "c") && !l.holds(8, "a") && !l.holds(7, "a"));
 }
