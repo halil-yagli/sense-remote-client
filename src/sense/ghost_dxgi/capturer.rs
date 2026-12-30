@@ -385,6 +385,7 @@ impl<S: Sources> Mover<S> {
             None => Judged::without_picture(Outcome::Error),
         };
         self.on_audited(now, AUDIT, judged, ms);
+        self.machine.audit_ended(now);
         self.machine.audit_for(audit.again, now);
     }
 
@@ -401,6 +402,7 @@ impl<S: Sources> Mover<S> {
             }
             None => {
                 self.machine.on_audit(Outcome::Error, now);
+                self.machine.audit_ended(now);
                 self.machine.audit_for(Darkened::Some, now);
             }
         }
@@ -482,7 +484,7 @@ impl<S: Sources> Mover<S> {
     }
 
     fn handover_frame<'a>(&'a mut self, now: Instant) -> io::Result<Frame<'a>> {
-        let mut got = false;
+        let mut got = None;
         match self.sources.dxgi(Duration::ZERO) {
             Ok(frame) => {
                 if sample_frame(&frame, &mut self.next) {
@@ -493,20 +495,22 @@ impl<S: Sources> Mover<S> {
                     } else if let Frame::PixelBuffer(f) = &frame {
                         self.first.clear();
                         self.first.extend_from_slice(f.data());
-                        got = true;
+                        got = Some(dark);
                     }
                 }
             }
             Err(e) if e.kind() == WouldBlock => {}
             Err(e) => self.dxgi_error = Some(e.to_string()),
         }
-        if got {
+        if let Some(dark) = got {
             self.handover = false;
             if !self.on_dxgi {
                 self.on_dxgi = true;
                 self.machine.begin_dxgi(now);
                 self.record_method("gdi", "dxgi", "temiz");
             }
+            // This frame goes out unchecked too when it went dark.
+            self.machine.audit_for(dark, now);
             return Ok(self.bgra(&self.first));
         }
         self.copy_gdi()?;

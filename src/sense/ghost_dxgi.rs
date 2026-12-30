@@ -319,6 +319,9 @@ const GOOD_STRETCH: Duration = Duration::from_secs(60);
 const AUDIT_EARLY: Duration = Duration::from_secs(3);
 const AUDIT_EARLY_FOR: Duration = Duration::from_secs(30);
 const AUDIT_LATER: Duration = Duration::from_secs(60);
+/// From the end of one audit to the next at the least, however often the picture goes dark: each
+/// is a whole GDI copy, and content flashing over black would ask for them back to back.
+const AUDIT_REST: Duration = Duration::from_secs(1);
 /// A hole is compared again after this, with newer images. Only one found in the same place this
 /// many times in a row counts as real; others just keep GDI (asked again like a dark screen).
 const RECHECK: Duration = Duration::from_millis(500);
@@ -358,6 +361,8 @@ pub struct Machine {
     next_at: Instant,
     /// When DXGI took over (only read in that phase).
     since: Instant,
+    /// No audit before this ([`AUDIT_REST`]).
+    rest_until: Instant,
     clean: u8,
     kicks: u8,
     errors: u8,
@@ -375,6 +380,7 @@ impl Machine {
             phase: Phase::Gdi,
             next_at: now + PROBE_EVERY,
             since: now,
+            rest_until: now,
             clean: 0,
             kicks: 0,
             errors: 0,
@@ -460,14 +466,19 @@ impl Machine {
         }
     }
 
-    /// Something went dark on DXGI: the next audit comes at once (`Most`), or as soon as the
-    /// early pace allows.
+    /// An audit ended now, whatever it found (a check of a held back picture is not one).
+    pub fn audit_ended(&mut self, now: Instant) {
+        self.rest_until = now + AUDIT_REST;
+    }
+
+    /// Something went dark on DXGI: the next audit comes at once (`Most`; after another one,
+    /// [`AUDIT_REST`] later), or as soon as the early pace allows.
     pub fn audit_for(&mut self, darkened: Darkened, now: Instant) {
         if self.phase == Phase::Dxgi {
             self.next_at = match darkened {
                 Darkened::No => self.next_at,
                 Darkened::Some => self.next_at.min(now + AUDIT_EARLY),
-                Darkened::Most => now,
+                Darkened::Most => self.next_at.min(now.max(self.rest_until)),
             };
         }
     }
