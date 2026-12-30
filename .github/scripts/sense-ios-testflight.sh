@@ -28,6 +28,8 @@ trap cleanup EXIT
 
 tar -C "$work" -xzf "$archive"
 app="$work/Runner.app"
+# umask 077 acilan uygulamaya da islendi; paketteki izinler normal olmali ($work zaten 0700).
+chmod -R u+rwX,go+rX "$app"
 info() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist"; }
 [[ "$(info CFBundleIdentifier)" == "$BUNDLE_ID" ]] || fail "Paket kimligi $BUNDLE_ID degil"
 short_version="$(info CFBundleShortVersionString)"
@@ -37,7 +39,7 @@ build_version="$(info CFBundleVersion)"
 printf '%s' "$SENSE_IOS_PROFILE" | base64 -D > "$work/p.mobileprovision" || fail "SENSE_IOS_PROFILE base64 degil"
 security cms -D -i "$work/p.mobileprovision" > "$work/p.plist" 2>/dev/null || fail "Profil okunamadi"
 prof() { /usr/libexec/PlistBuddy -c "Print :$1" "$work/p.plist" 2>/dev/null; }
-team="$(prof TeamIdentifier:0)"
+team="$(prof TeamIdentifier:0 || true)"
 [[ -n "$team" && "$(prof Entitlements:application-identifier)" == "$team.$BUNDLE_ID" ]] \
   || fail "Profil bu uygulamanin degil"
 if prof ProvisionedDevices >/dev/null; then fail "Profil App Store turunde degil"; fi
@@ -62,7 +64,7 @@ security set-keychain-settings -lut 3600 "$keychain"
 security unlock-keychain -p "$pass" "$keychain"
 printf '%s' "$SENSE_IOS_DIST_CERT_P12" | base64 -D > "$work/c.p12" || fail "SENSE_IOS_DIST_CERT_P12 base64 degil"
 security import "$work/c.p12" -f pkcs12 -k "$keychain" -P "$SENSE_IOS_DIST_CERT_PASSWORD" \
-  -T /usr/bin/codesign >/dev/null 2>&1 || fail "Sertifika alinamadi (p12 ya da parola yanlis)"
+  -T /usr/bin/codesign >/dev/null || fail "Sertifika alinamadi (p12, parola ya da bicim)"
 rm -f "$work/c.p12"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$keychain" >/dev/null
 # Is makinesi tek kullanimlik; zincir aramaya eklenir ki ara sertifikalar da bulunsun.
@@ -85,7 +87,10 @@ mv "$app" "$work/Payload/"
 mkdir -p "$(dirname "$api_key")"
 printf '%s' "$SENSE_ASC_KEY_P8" | base64 -D > "$api_key" || fail "SENSE_ASC_KEY_P8 base64 degil"
 echo "TestFlight'a yukleniyor: surum $short_version, derleme $build_version"
+upload_log="$work/upload.log"
 xcrun altool --upload-package "$work/SenseRemote.ipa" --type ios \
   --apple-id "$SENSE_IOS_APPLE_ID" --bundle-id "$BUNDLE_ID" \
   --bundle-version "$build_version" --bundle-short-version-string "$short_version" \
-  --apiKey "$SENSE_ASC_KEY_ID" --apiIssuer "$SENSE_ASC_ISSUER_ID"
+  --apiKey "$SENSE_ASC_KEY_ID" --apiIssuer "$SENSE_ASC_ISSUER_ID" 2>&1 | tee "$upload_log"
+# altool'un cikis koduna tek basina guvenilmez.
+if grep -qiE 'ERROR:|UPLOAD FAILED' "$upload_log"; then fail "TestFlight yuklemesi basarisiz"; fi

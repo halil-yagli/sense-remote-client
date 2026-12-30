@@ -38,7 +38,8 @@ permissions:
 
 concurrency:
   group: sense-ios-${{ github.ref }}
-  cancel-in-progress: true
+  # Elle başlatılan koşu (TestFlight yüklemesi olabilir) yarıda kesilmez.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # sense-build.yml'deki Apple Silicon Mac işiyle aynı sürümler.
