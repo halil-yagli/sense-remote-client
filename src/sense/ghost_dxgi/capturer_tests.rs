@@ -394,6 +394,41 @@ fn a_real_cut_to_black_goes_on_with_dxgi() {
 }
 
 #[test]
+fn flashes_over_black_are_not_audited_back_to_back() {
+    let mut r = Run::on_dxgi(120);
+    r.world.borrow_mut().gdi = 0;
+    r.shows(grey(0));
+    r.turn(SPF); // held back
+    r.turn(SPF); // checked: the next cuts go out at once
+    r.world.borrow_mut().audit = Some(Some(0)); // GDI has black too: no hole
+    let millis = 3000;
+    for i in 0..millis / 16 {
+        r.shows(grey(if i % 2 == 0 { 200 } else { 0 }));
+        r.turn(SPF);
+        assert!(r.mover.is_dxgi());
+    }
+    let audits = r.world.borrow().audits;
+    assert!((2..=4).contains(&audits), "{audits}");
+}
+
+#[test]
+fn a_handover_frame_that_went_dark_is_audited_at_once() {
+    let mut r = Run::on_dxgi(121);
+    r.world.borrow_mut().gdi = 0;
+    r.shows(grey(0));
+    r.turn(SPF); // held back
+    r.turn(SPF); // checked; DXGI goes on with its next image
+    assert!(r.mover.handover);
+    r.mover.last = vec![100; POINTS];
+    r.shows(grey(0));
+    assert_eq!(r.turn(SPF), Some((0, 0)));
+    assert!(!r.mover.handover);
+    assert_eq!(r.world.borrow().audits, 0);
+    r.turn(SPF);
+    assert_eq!(r.world.borrow().audits, 1);
+}
+
+#[test]
 fn holes_are_repainted_then_gdi_stays() {
     let mut r = Run::new(113);
     r.turn(SPF);

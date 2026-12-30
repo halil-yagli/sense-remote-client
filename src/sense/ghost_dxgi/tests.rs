@@ -436,6 +436,25 @@ fn something_dark_brings_the_audit_forward() {
 }
 
 #[test]
+fn audits_asked_for_by_dark_pictures_keep_a_distance() {
+    let (mut m, start) = on_dxgi();
+    let t = start + S * 40;
+    m.on_audit(Outcome::Clean, t);
+    m.audit_ended(t);
+    m.audit_for(Darkened::Most, t);
+    assert!(!m.audit_due(t + AUDIT_REST / 2));
+    assert!(m.audit_due(t + AUDIT_REST));
+    // Asked again and again: neither sooner nor later.
+    m.audit_for(Darkened::Most, t + AUDIT_REST / 2);
+    assert!(!m.audit_due(t + AUDIT_REST / 2));
+    assert!(m.audit_due(t + AUDIT_REST));
+    // Long after the last one: at once.
+    m.on_audit(Outcome::Clean, t);
+    m.audit_for(Darkened::Most, t + S * 5);
+    assert!(m.audit_due(t + S * 5));
+}
+
+#[test]
 fn a_new_duplication_is_proven_from_the_start() {
     let (mut m, t) = on_dxgi();
     m.reprobe(t);
