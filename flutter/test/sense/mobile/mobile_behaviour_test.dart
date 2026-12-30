@@ -582,6 +582,14 @@ void main() {
       expect(log, [SenseSessionStrings.lockScreen, 'close', SenseSessionStrings.toastRestart, 'close']);
     });
 
+    testWidgets('a sheet that goes on below shows its mark', (tester) async {
+      await pumpPhone(tester, actionsSheet(await exampleBackend()), phone: Phone.se);
+      await tester.pump();
+      final bar = tester.state<RawScrollbarState>(find.byType(RawScrollbar));
+      expect(bar.widget.controller!.position.maxScrollExtent, greaterThan(0));
+      expect(bar.scrollbarPainter.fadeoutOpacityAnimation.value, 1);
+    });
+
     testWidgets('typing an empty clipboard says so', (tester) async {
       final log = <String>[];
       final b = await exampleBackend()

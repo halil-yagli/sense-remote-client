@@ -103,10 +103,11 @@ class _SheetScrollState extends State<_SheetScroll> {
     return RawScrollbar(
       controller: controller,
       thumbVisibility: true,
+      fadeDuration: Duration.zero,
       interactive: false,
       thickness: 3,
       radius: const Radius.circular(2),
-      thumbColor: SenseColors.lineStrong,
+      thumbColor: SenseColors.textDim,
       padding: EdgeInsets.only(right: widget.padding.right - 12, bottom: 8),
       child: ScrollConfiguration(
         behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
