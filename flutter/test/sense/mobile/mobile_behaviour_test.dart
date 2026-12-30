@@ -583,7 +583,8 @@ void main() {
     });
 
     testWidgets('a sheet that goes on below shows its mark', (tester) async {
-      await pumpPhone(tester, actionsSheet(await exampleBackend()), phone: Phone.se);
+      await pumpPhone(tester, actionsSheet(await exampleBackend(favorites: ['win.taskmgr', 'win.ipinfo', 'win.netadapt'])),
+          phone: Phone.se);
       await tester.pump();
       final bar = tester.state<RawScrollbarState>(find.byType(RawScrollbar));
       expect(bar.widget.controller!.position.maxScrollExtent, greaterThan(0));
