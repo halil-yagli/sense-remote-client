@@ -183,6 +183,10 @@ class SenseLinkMachine {
   /// the session closes when no data comes for [SenseLinkTiming.drop].
   void transportLost(Duration now) => _transportLostAt ??= now;
 
+  /// The iPhone app came back (#198): the time it was stopped by iOS is not part of the outage,
+  /// the whole [SenseLinkTiming.drop] window starts now.
+  void transportLostSince(Duration now) => _transportLostAt = now;
+
   /// Starts over (after a reconnect).
   void reset() {
     _transportLostAt = null;

@@ -628,12 +628,17 @@ pub fn role_name(role: SenseRole) -> &'static str {
     }
 }
 
+/// Sense Remote (#198): the iPhone app (contract `IOS_PLATFORM`; an older panel does not know it).
+pub const IOS_PLATFORM: &str = "ios-arm64";
+
 /// Contract `Platform` value; `None` for builds the panel does not know (Intel Mac, Linux).
 pub fn platform() -> Option<&'static str> {
     if cfg!(all(windows, target_arch = "x86_64")) {
         Some("windows-x64")
     } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         Some("macos-arm64")
+    } else if cfg!(target_os = "ios") {
+        Some(IOS_PLATFORM)
     } else {
         None
     }
@@ -1318,6 +1323,7 @@ pub struct SenseLocations {
 /// Sense Remote (D3c): reads `sense_locations` out of a heartbeat answer body. `None` when the
 /// field is missing (the list the computer holds is still current) or not of the contract's
 /// shape; single items that break the rules are skipped.
+#[cfg(not(target_os = "ios"))]
 pub fn locations_from_answer(body: &str) -> Option<SenseLocations> {
     let answer: Value = serde_json::from_str(body).ok()?;
     let list = answer.get(KEY_LOCATIONS)?.as_object()?;

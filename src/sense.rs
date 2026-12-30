@@ -35,6 +35,7 @@ use std::{collections::HashMap, sync::Mutex};
 #[allow(dead_code)]
 pub mod envelope;
 #[allow(dead_code)]
+#[cfg(not(target_os = "ios"))]
 pub mod envelope_apply;
 #[allow(dead_code)]
 pub mod envelope_keys;
@@ -52,14 +53,30 @@ pub mod panel_error;
 pub mod identity;
 // Sense Remote (S22, IG-6): the device's secret key stays with the service (Windows).
 #[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(not(target_os = "ios"))]
 pub mod device_key;
 // Sense Remote (update plan 2026-11-21, §3): signed self-update; on for Windows and macOS since
 // U8 (`update::SUPPORTED`).
+#[cfg(not(target_os = "ios"))]
 pub mod update;
 // Sense Remote (permanent password plan 2026-11-21): the password is set in the app after a Sense
 // sign-in. On for Windows and macOS (`password::SUPPORTED`, U14); unused parts stay off elsewhere.
 #[allow(dead_code)]
+#[cfg(not(target_os = "ios"))]
 pub mod password;
+// Sense Remote (#198): the iPhone app is only a Controller; the Host modules above and below
+// marked `not(ios)` are left out and `ios_off` answers "unsupported" in their place.
+#[cfg(target_os = "ios")]
+mod ios_off;
+#[cfg(target_os = "ios")]
+pub use ios_off::*;
+// Sense Remote (#198): the iPhone app's Keychain and its foreground heartbeat (elsewhere only
+// their tests are compiled).
+#[cfg(any(target_os = "ios", test))]
+pub mod ios_secrets;
+#[cfg(any(target_os = "ios", test))]
+pub mod ios_beat;
+pub mod call_policy;
 
 /// Registry key (under HKLM) that holds the installed role and setup info.
 pub const REG_SUBKEY: &str = "SOFTWARE\\SenseRemote";
@@ -215,7 +232,10 @@ pub fn installed_role_state() -> Result<Option<SenseRole>, String> {
             .ok_or_else(|| "state file without a role".to_owned()),
         Err(err) => Err(err),
     };
-    #[cfg(not(any(windows, target_os = "macos")))]
+    // Sense Remote (#198): no installer on iPhone; the app is always a Controller.
+    #[cfg(target_os = "ios")]
+    return Ok(Some(SenseRole::Controller));
+    #[cfg(not(any(windows, target_os = "macos", target_os = "ios")))]
     return Ok(None);
 }
 
@@ -363,6 +383,7 @@ pub fn installed_setup_info() -> Option<SetupInfo> {
 }
 
 /// Lines for the elevated install script that store the role and setup info.
+#[cfg(not(target_os = "ios"))]
 pub fn install_commands(role: SenseRole, encoded_info: &str) -> String {
     // `Device` (S22): the service's identity is written again by this installation's import.
     format!(
@@ -413,6 +434,7 @@ static PENDING_INSTALL: Mutex<Option<String>> = Mutex::new(None);
 /// Validates the setup screen choices, applies the role to this process (the installer
 /// decides service / tray / config import from it) and remembers the registry commands for
 /// `install_me`. `info_json` is `SetupInfo` as JSON.
+#[cfg(not(target_os = "ios"))]
 pub fn prepare_install(role: &str, info_json: &str) -> Result<(), &'static str> {
     let role = SenseRole::parse(role).ok_or("invalid-role")?;
     let info: SetupInfo = serde_json::from_str(info_json).map_err(|_| "invalid-info")?;
@@ -836,6 +858,7 @@ mod displays_win;
 mod network;
 // Sense Remote (S6): detailed health data (O8 "Bilgisayar durumu"): contract shapes and pure
 // rules, tool runner and parsers (every platform, tested), state, platform readers.
+#[cfg(not(target_os = "ios"))]
 mod health_cmd;
 mod health_model;
 mod health_parse;
@@ -859,6 +882,7 @@ pub mod install_mac;
 // The IPC types are shared with `ipc::Data` (every platform); the daemon and the user-process
 // side only run on macOS, so elsewhere most of the module is used by its tests alone.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(not(target_os = "ios"))]
 pub mod mac_apply;
 // Sense Remote (S11 M4, M17): pure parts of these two are tested on every platform.
 #[allow(dead_code)]
@@ -866,8 +890,10 @@ pub mod mac_perm;
 // Sense Remote (S15): which audio source a macOS process may open (no screen recording prompt
 // on a Controller's call); pure, tested on every platform.
 #[allow(dead_code)]
+#[cfg(not(target_os = "ios"))]
 pub mod mac_audio;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(not(target_os = "ios"))]
 pub mod mac_service_log;
 #[cfg(target_os = "macos")]
 pub mod mac_state;
@@ -877,10 +903,13 @@ pub mod server;
 pub mod server_list;
 pub mod server_select;
 // Sense Remote: maintenance curtain of ghost mode; privacy mode turns it on (wave 3 I10).
+#[cfg(not(target_os = "ios"))]
 pub mod curtain;
 // Sense Remote (MAC-SONRA-15): the curtain on macOS (pure parts are tested everywhere).
+#[cfg(not(target_os = "ios"))]
 pub mod curtain_mac;
 // Sense Remote (S8): one Controller at a time.
+#[cfg(not(target_os = "ios"))]
 pub mod single_conn;
 // Sense Remote (S10): connection quality the app shows (last frame age, loss estimate).
 pub mod link_quality;
@@ -898,6 +927,7 @@ pub mod tokens;
 pub mod privacy_note;
 // Sense Remote (Sürüm 17): a function with its own tokio runtime, callable from async code too.
 #[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(not(target_os = "ios"))]
 pub mod off_runtime;
 // Sense Remote (#199): ghost mode black-frame diagnosis (measures and tells, never turns off).
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -916,13 +946,16 @@ pub mod chat_file;
 #[allow(dead_code)]
 pub mod grants;
 #[allow(dead_code)]
+#[cfg(not(target_os = "ios"))]
 pub mod host_recent;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod resolution_restore;
 #[allow(dead_code)]
+#[cfg(not(target_os = "ios"))]
 pub mod identity_set;
 // Sense Remote (Sürüm 14, YŞ): the uninstall notice and the tray sign-out (`/api/device/*`).
 #[allow(dead_code)]
+#[cfg(not(target_os = "ios"))]
 pub mod lifecycle;
 // Sense Remote (Sürüm 14, TS14 B6): cross-repo vectors for the call audit events and the uninstall notice.
 #[cfg(test)]
@@ -933,6 +966,7 @@ mod s15_zarfsiz_gecis_tests;
 #[allow(dead_code)]
 pub mod option_lock;
 #[allow(dead_code)]
+#[cfg(not(target_os = "ios"))]
 pub mod role_change;
 // Sense Remote (Sürüm 14, GUV-Ç, K-1): who may connect, install or run a server; no role = closed.
 #[allow(dead_code)]
@@ -943,11 +977,13 @@ pub mod actor;
 // Sense Remote (Sürüm 22): people whose earlier proofs no longer count (panel envelope).
 pub mod person_floor;
 #[allow(dead_code)]
+#[cfg(not(target_os = "ios"))]
 pub mod tray_menu;
 // Sense Remote (karar #84): the computer's cleaned logs go to the panel when a connection or an
 // update failed, or when the panel asks.
 pub mod log_upload;
 // Sense Remote (Sürüm 9, R1): signed Wake-on-LAN orders from the panel for this LAN.
+#[cfg(not(target_os = "ios"))]
 pub mod wol;
 /// Sense Remote (Sürüm 22): `sense.asleep` (going to sleep, macOS dark wake).
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -961,6 +997,7 @@ pub mod video_call;
 // Sense Remote (Sürüm 11, WN): Windows OS layer (uninstall cleanup, secure desktop, display
 // details at the lock screen, "Installed apps" version).
 #[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(not(target_os = "ios"))]
 pub mod winos;
 // Sense Remote (#136): the Controller's session recording as the UI and the log see it.
 pub mod recording;

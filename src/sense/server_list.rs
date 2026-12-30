@@ -51,7 +51,7 @@ pub const OPTION_STORE: &str = "sense-servers";
 /// Id of the built-in server in `effective` and in `sense.relay_rtt`; reserved, never a list id.
 pub const BUILTIN_ID: &str = "builtin";
 /// Where the list is received (the platforms whose `--server` sends the heartbeat).
-pub const SUPPORTED: bool = cfg!(any(windows, target_os = "macos"));
+pub const SUPPORTED: bool = cfg!(any(windows, target_os = "macos", target_os = "ios"));
 
 const MAX_PAYLOAD_CHARS: usize = 65_536;
 const SIGNATURE_CHARS: usize = 86;

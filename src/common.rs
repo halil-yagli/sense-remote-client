@@ -2062,6 +2062,8 @@ async fn get_http_response_async(
                 Ok(resp)
             }
             Err(e) => {
+                // Sense Remote: the address of the sign-in poll has the one-time code; not logged.
+                let e = e.without_url();
                 sense_forget_http_client(
                     tls_type.unwrap_or(TlsType::Rustls),
                     danger_accept_invalid_cert.unwrap_or(false),

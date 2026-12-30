@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "description": "iPhone girisinde anahtar sahipligi kaniti, ortak test vektoru (panel packages/shared `oidcLoginProofMessage`, istemci src/sense/testdata). Imzalanan = signed_text (UTF-8, sonda satir sonu yok). device_sig = Ed25519 ayrik imza, dolgusuz base64url, 86 karakter. test_seed_hex yalniz bu vektorun DENEME anahtaridir; hicbir cihazda kullanilmaz.",
+  "test_seed_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+  "code": "sense-test-code_0123456789-ABCDEFGHIJKLMNOPQR",
+  "id": "123456789",
+  "uuid": "JUO5L/EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0=",
+  "device_pk": "JUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0",
+  "signed_text": "sense-oidc-login-v1\nsense-test-code_0123456789-ABCDEFGHIJKLMNOPQR\n123456789\nJUO5L/EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0=",
+  "device_sig": "23QK0SxCpwI4hF1C8_lv3mIJlOCA-DPo263uV4VQ12agNxQfPAlvBEklahOmyO38Nn3P7Hc4ArMRO-4eDdwkBQ"
+}

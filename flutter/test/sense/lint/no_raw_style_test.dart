@@ -64,7 +64,9 @@ void main() {
     final dir = Directory('lib/sense/screens');
     expect(dir.existsSync(), isTrue, reason: 'run from the flutter/ folder');
     final problems = <String>[];
-    for (final f in dir.listSync(recursive: true).whereType<File>()) {
+    // The iPhone screens (#198) follow the same rule.
+    final mobile = Directory('lib/sense/mobile');
+    for (final f in [...dir.listSync(recursive: true), ...mobile.listSync(recursive: true)].whereType<File>()) {
       if (!f.path.endsWith('.dart')) continue;
       final path = f.path.replaceAll(r'\', '/');
       final found = findings(f.readAsStringSync());

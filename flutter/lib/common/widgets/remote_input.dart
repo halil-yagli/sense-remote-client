@@ -399,7 +399,9 @@ class _RawTouchGestureDetectorRegionState
           ffi.cursorModel.getVisibleRect().inflate(1); // extend edges
       final size = MediaQueryData.fromView(View.of(context)).size;
       if (!visible.contains(Offset(cursorX, cursorY))) {
-        await ffi.cursorModel.move(size.width / 2, size.height / 2);
+        // Sense Remote: on the iPhone the picture is only a part of the screen.
+        final middle = ffi.canvasModel.senseMiddle(size);
+        await ffi.cursorModel.move(middle.dx, middle.dy);
       }
     }
   }

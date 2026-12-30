@@ -76,6 +76,8 @@ fn initialize(app_dir: &str, custom_client_config: &str) {
         use hbb_common::env_logger::*;
         init_from_env(Env::default().filter_or(DEFAULT_FILTER_ENV, "debug"));
         crate::common::test_nat_type();
+        // Sense Remote (#198): the heartbeat of the app, only while it is in front.
+        crate::sense::ios_beat::start();
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
@@ -2313,7 +2315,12 @@ pub fn main_set_home_dir(_home: String) {
 
 // This is a temporary method to get data dir for ios
 pub fn main_get_data_dir_ios(app_dir: String) -> SyncReturn<String> {
+    // Sense Remote (#198): before any config is read: secrets in the Keychain, settings not backed up.
+    #[cfg(target_os = "ios")]
+    let settings_dir = std::path::PathBuf::from(&app_dir);
     *config::APP_DIR.write().unwrap() = app_dir;
+    #[cfg(target_os = "ios")]
+    crate::sense::ios_secrets::start(&settings_dir);
     let data_dir = config::Config::path("data");
     if !data_dir.exists() {
         if let Err(e) = std::fs::create_dir_all(&data_dir) {
@@ -2887,6 +2894,11 @@ pub fn session_sense_call_set_muted(session_id: SessionID, muted: bool) -> bool 
 pub fn session_sense_call_level(session_id: SessionID) -> f64 {
     let _ = session_id;
     crate::sense::chat_file::ffi_call_level()
+}
+
+// Sense Remote (#198): `false` on iPhone: the UI shows no call button there.
+pub fn main_sense_voice_call_supported() -> SyncReturn<bool> {
+    SyncReturn(crate::sense::call_policy::SUPPORTED)
 }
 
 // C3 (D3e): "Panelden yönetilir". Sync: the settings rows ask while they build.

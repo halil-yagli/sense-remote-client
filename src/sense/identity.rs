@@ -31,6 +31,7 @@ use std::time::SystemTime;
 // allowed values, result codes). It is declared here, not in the macOS-only `install_mac`, so
 // its tests run on every platform.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(not(target_os = "ios"))]
 pub mod mac_script;
 
 /// Whether `--import-config` copies the setup process's config into the service's

@@ -22,6 +22,7 @@
 //! Everything that decides is pure and tested here; the RustDesk files only call it.
 
 use super::SenseRole;
+#[cfg(not(target_os = "ios"))]
 use crate::server::AuthConnType;
 use base::config::keys;
 use serde_json::{json, Value};
@@ -326,6 +327,7 @@ pub fn proof_outdated(text: &str) -> bool {
 /// A connection that is nothing but one permission (files, terminal, tunnel) ends when that is
 /// taken away; the reason is the text a new login would get. The camera has its own check
 /// (`video_call::view_cam::view_camera_must_end`).
+#[cfg(not(target_os = "ios"))]
 pub fn scope_revoked(
     conn_type: Option<AuthConnType>,
     allowed: impl Fn(&str) -> bool,

@@ -108,6 +108,7 @@ class SenseLoginController extends ChangeNotifier {
 
   SenseLoginStage _stage = SenseLoginStage.idle;
   SenseLoginError? _error;
+  String _detail = '';
   String _code = '';
   String _url = '';
   Timer? _timer;
@@ -117,6 +118,10 @@ class SenseLoginController extends ChangeNotifier {
 
   SenseLoginStage get stage => _stage;
   SenseLoginError? get error => _error;
+
+  /// #198: the core's or the panel's own words about the failure (`failed_msg`); the iPhone shows
+  /// them, the desktop keeps its fixed sentences.
+  String get detail => _detail;
   String get code => _code;
   String get url => _url;
   bool get busy => _stage == SenseLoginStage.starting || _stage == SenseLoginStage.waiting;
@@ -133,6 +138,7 @@ class SenseLoginController extends ChangeNotifier {
     _set(() {
       _stage = SenseLoginStage.starting;
       _error = null;
+      _detail = '';
       _code = '';
       _url = '';
     });
@@ -158,12 +164,13 @@ class SenseLoginController extends ChangeNotifier {
     _timer = Timer.periodic(interval, (_) => unawaited(_poll(attempt)));
   }
 
-  void _fail(int attempt, [SenseLoginError error = SenseLoginError.failed]) {
+  void _fail(int attempt, [SenseLoginError error = SenseLoginError.failed, String detail = '']) {
     if (attempt != _attempt) return;
     _timer?.cancel();
     _set(() {
       _stage = SenseLoginStage.failed;
       _error = error;
+      _detail = detail;
       _code = '';
     });
   }
@@ -195,7 +202,8 @@ class SenseLoginController extends ChangeNotifier {
             attempt,
             failed == kSensePanelUnreachable || senseLooksTechnical(failed)
                 ? SenseLoginError.panelUnreachable
-                : SenseLoginError.failed);
+                : SenseLoginError.failed,
+            failed);
       }
       final url = v['url'] is String ? v['url'] as String : '';
       final code = v['pairing_code'] is String ? v['pairing_code'] as String : '';
@@ -222,6 +230,7 @@ class SenseLoginController extends ChangeNotifier {
     _set(() {
       _stage = SenseLoginStage.idle;
       _error = null;
+      _detail = '';
       _code = '';
       _url = '';
     });

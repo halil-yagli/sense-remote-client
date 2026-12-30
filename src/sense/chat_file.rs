@@ -433,6 +433,7 @@ pub fn host_is_chat_job(conn_id: i32, id: i32) -> bool {
 /// CM, `FS::WriteDone` of a chat file (#122): the file must have its final name, or the
 /// transfer is an error the Controller is told (no more "saved" for a `.download` that stayed).
 /// On success the connection hears which folder it went to ([`CM_SAVED`]).
+#[cfg(not(target_os = "ios"))]
 pub fn host_finish_write(job: &base::fs::TransferJob) -> Result<(), String> {
     let id = job.id();
     let path = match &job.data_source {
@@ -1455,6 +1456,13 @@ pub fn host_offer(conn_id: i32, paths: &[String], send: impl Fn(String) -> bool)
 /// `main_sense_host_offer_files`: the offer ids.
 pub fn ffi_host_offer_files(conn_id: i32, paths: &[String]) -> String {
     host_offer(conn_id, paths, |offer| {
+        // Sense Remote (#198): no Host card on iOS.
+        #[cfg(target_os = "ios")]
+        return {
+            let _ = offer;
+            false
+        };
+        #[cfg(not(target_os = "ios"))]
         crate::ui_cm_interface::sense_to_conn(
             conn_id,
             crate::ipc::Data::Config((CM_OFFER.to_owned(), Some(offer))),
@@ -2087,6 +2095,9 @@ fn output_choosable(outputs: &[String], device: &str) -> bool {
 
 /// `main_sense_host_start_call`: voice call started on the Host (the Controller answers).
 pub fn ffi_host_start_call(conn_id: i32) {
+    #[cfg(target_os = "ios")]
+    let _ = conn_id;
+    #[cfg(not(target_os = "ios"))]
     if !crate::ui_cm_interface::sense_to_conn(conn_id, crate::ipc::Data::StartVoiceCall) {
         log::warn!("sense call: no such connection");
     }
@@ -2105,6 +2116,7 @@ pub fn ffi_set_call_output(device: &str) -> bool {
         return false;
     }
     set_output(device);
+    #[cfg(not(target_os = "ios"))]
     crate::ui_cm_interface::sense_to_all(crate::ipc::Data::Config((
         CM_CALL_OUTPUT.to_owned(),
         Some(device.to_owned()),
@@ -2116,6 +2128,7 @@ pub fn ffi_set_call_output(device: &str) -> bool {
 /// the Host the microphone is captured by the server process, so it is passed on.
 pub fn ffi_call_set_muted(muted: bool) -> bool {
     set_muted(muted);
+    #[cfg(not(target_os = "ios"))]
     crate::ui_cm_interface::sense_to_all(crate::ipc::Data::Config((
         CM_CALL_MUTED.to_owned(),
         Some(if muted { "Y" } else { "N" }.to_owned()),

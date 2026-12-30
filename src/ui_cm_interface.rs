@@ -427,27 +427,23 @@ pub fn close(id: i32) {
 
 /// Sense Remote (S5, O11): a request of the Host card (file offer, call start) to connection
 /// `id`. False when that connection is gone.
+#[cfg(not(target_os = "ios"))]
 pub fn sense_to_conn(id: i32, data: Data) -> bool {
-    #[cfg(not(any(target_os = "ios")))]
     if let Some(client) = CLIENTS.read().unwrap().get(&id) {
         return !client.disconnected && client.tx.send(data).is_ok();
     }
-    #[cfg(any(target_os = "ios"))]
-    let _ = (id, data);
     false
 }
 
 /// Sense Remote (O11): a call setting of the Host card (microphone off, sound output) to every
 /// connection; nothing when there is none (the Controller app).
+#[cfg(not(target_os = "ios"))]
 pub fn sense_to_all(data: Data) {
-    #[cfg(not(any(target_os = "ios")))]
     for client in CLIENTS.read().unwrap().values() {
         if !client.disconnected {
             allow_err!(client.tx.send(data.clone()));
         }
     }
-    #[cfg(any(target_os = "ios"))]
-    let _ = data;
 }
 
 /// Like `close`, but says the CM's WINDOW closed rather than a person disconnecting this peer.
