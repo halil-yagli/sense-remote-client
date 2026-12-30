@@ -1,6 +1,7 @@
-// Sense Remote: the iOS soft keyboard text difference, taken out of remote_page.dart unchanged
-// so the Sense iPhone session (sense/mobile/session) uses the same code.
-import 'package:flutter/services.dart';
+// Sense Remote: the iOS soft keyboard text difference, taken out of remote_page.dart so the Sense
+// iPhone session (sense/mobile/session) uses the same code. Counts what a person sees as one
+// character: an emoji is several code units but one backspace.
+import 'package:flutter/widgets.dart' show StringCharacters, TextEditingValue;
 
 /// What one change of the hidden text field means for the remote computer: [backspaces] first,
 /// then [text]. [value] is the text to compare the next change with. Null = still composing
@@ -15,8 +16,8 @@ import 'package:flutter/services.dart';
   var j = oldValue.length - 1;
   for (; j >= 0 && oldValue[j] != '1'; --j) {}
   if (i < j) j = i;
-  var subNewValue = newValue.substring(j + 1);
-  var subOldValue = oldValue.substring(j + 1);
+  final subNewValue = newValue.substring(j + 1).characters.toList();
+  final subOldValue = oldValue.substring(j + 1).characters.toList();
 
   // get common prefix of subNewValue and subOldValue
   var common = 0;
@@ -27,10 +28,7 @@ import 'package:flutter/services.dart';
       ++common) {}
 
   // get newStr from subNewValue
-  var newStr = "";
-  if (subNewValue.length > common) {
-    newStr = subNewValue.substring(common);
-  }
+  final newStr = subNewValue.skip(common).join();
 
   // Keep the old value and return early if it is still composing. (1 && 2)
   // 1. The composing range is valid

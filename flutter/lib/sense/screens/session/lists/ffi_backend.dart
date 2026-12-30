@@ -103,12 +103,13 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
     required this.ffi,
     required this.toolbarState,
     required this.contextOf,
+    this.phone = false,
   }) {
     _signals = SenseSessionEvents.of(ffi.id);
     _listen();
     // Sürüm 14 (7a, K186): Ctrl+Alt+Shift+Q / +C take the Sense way (Bitir with the note step,
     // the Sense chat), not RustDesk's tab close and floating chat.
-    SenseSessionShortcuts.bind(ffi, end: end, chat: _toggleChat);
+    if (!phone) SenseSessionShortcuts.bind(ffi, end: end, chat: _toggleChat);
   }
 
   /// Sürüm 14 (K186): Ctrl+Alt+Shift+C opens / closes the Sense chat of this connection.
@@ -124,6 +125,10 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
 
   final FFI ffi;
   final ToolbarState toolbarState;
+
+  /// The iPhone's session page (sense/mobile/session): it has no bar, window or key bindings,
+  /// always fits the picture, and starts ghost mode itself.
+  final bool phone;
 
   /// A context under the window's navigator (dialogs that stay: elevation, note; new
   /// connection windows).
@@ -167,27 +172,31 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
 
   void _listen() {
     _m.addListener(_notify);
-    ffi.qualityMonitorModel.addListener(_onQuality);
-    ffi.qualityMonitorModel.addListener(_notify);
+    if (!phone) {
+      ffi.qualityMonitorModel.addListener(_onQuality);
+      ffi.qualityMonitorModel.addListener(_notify);
+      // O1 "%N ölçekte" follows the canvas.
+      ffi.canvasModel.addListener(_notify);
+    }
     ffi.recordingModel.addListener(_notify);
-    // O1 "%N ölçekte" follows the canvas.
-    ffi.canvasModel.addListener(_notify);
     _signals.addListener(_notify);
     void watch(RxInterface<Object?> rx) => _workers.add(ever(rx, (_) => _notify()));
     watch(_pi.isSet);
     watch(_pi.displaysCount);
     watch(stateGlobal.fullscreen);
-    _workers.add(ever(toolbarState.hide, (_) => syncInset()));
+    if (!phone) _workers.add(ever(toolbarState.hide, (_) => syncInset()));
     watch(toolbarState.hide);
-    _workers.add(ever(_pi.isSet, (_) => syncInset()));
+    if (!phone) _workers.add(ever(_pi.isSet, (_) => syncInset()));
     // Sürüm 14 (7a, #169, K184): the account's quality, scale and key bindings are put in the
     // session as soon as it is ready, not when a list is opened for the first time.
     _workers.add(ever(_pi.isSet, (_) => _applyAccountOnce()));
     _applyAccountOnce();
     watch(ffi.inputModel.relativeMouseMode);
     // Karar #95: ghost mode opens by itself when the first image arrives.
-    _workers.add(ever(_m.waitForFirstImage, (_) => _autoGhostOnImage()));
-    _autoGhostOnImage();
+    if (!phone) {
+      _workers.add(ever(_m.waitForFirstImage, (_) => _autoGhostOnImage()));
+      _autoGhostOnImage();
+    }
     for (final find in <RxInterface<Object?> Function()>[
       () => PrivacyModeState.find(ffi.id),
       () => BlockInputState.find(ffi.id),
@@ -205,7 +214,7 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
   @override
   void dispose() {
     _disposed = true;
-    SenseSessionShortcuts.unbind(ffi);
+    if (!phone) SenseSessionShortcuts.unbind(ffi);
     _m.removeListener(_notify);
     ffi.qualityMonitorModel.removeListener(_onQuality);
     ffi.qualityMonitorModel.removeListener(_notify);
@@ -450,13 +459,13 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
           await bind.sessionSetCustomFps(sessionId: _sid, fps: a.fps!);
         }
       }
-      final style = a.scale;
+      final style = phone ? null : a.scale;
       // "Custom scale" has no account value: a custom choice here is not overwritten.
       if (style != null && await bind.sessionGetViewStyle(sessionId: _sid) != SenseRd.viewCustom) {
         await bind.sessionSetViewStyle(sessionId: _sid, value: style);
         await ffi.canvasModel.updateViewStyle();
       }
-      final keys = a.bindings;
+      final keys = phone ? null : a.bindings;
       if (keys != null) {
         final merged = SenseAccountViewPrefs.mergeBindings(bind.mainGetLocalOption(key: kShortcutLocalConfigKey), keys);
         if (merged != null) {
@@ -513,8 +522,10 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
       _customFps = int.tryParse(fps ?? '') ?? _customFps;
       final direct = _try(() => ConnectionTypeState.find(ffi.id).direct.value == ConnectionType.strDirect, false);
       _publicRelay = await bind.mainIsUsingPublicServer() && !direct;
-      _localMultiScreens = (await getScreenRectList()).length > 1;
-      _canAdjust = await _adjustor.isWindowCanBeAdjusted();
+      if (!phone) {
+        _localMultiScreens = (await getScreenRectList()).length > 1;
+        _canAdjust = await _adjustor.isWindowCanBeAdjusted();
+      }
       _forceRelay =
           option2bool(kOptionForceAlwaysRelay, await bind.sessionGetOption(sessionId: _sid, arg: kOptionForceAlwaysRelay) ?? '');
       KBLayoutType.value = bind.getLocalKbLayoutType();
@@ -1225,7 +1236,9 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
   Future<bool> typeClipboard() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
-    if (text == null || text.isEmpty) return false;
+    // iOS may ask the person before it gives the text: the session can be over by then, and on the
+    // phone the next one has the same session id.
+    if (_disposed || text == null || text.isEmpty) return false;
     await bind.sessionInputString(sessionId: _sid, value: text);
     return true;
   }

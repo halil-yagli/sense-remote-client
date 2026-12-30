@@ -8,7 +8,7 @@ import '../strings/mobile.dart';
 import 'mobile_ui.dart';
 
 class SenseMobileSheet extends StatelessWidget {
-  const SenseMobileSheet({super.key, required this.title, this.sub, required this.onClose, required this.child, this.footer});
+  const SenseMobileSheet({super.key, required this.title, this.sub, required this.onClose, required this.child, this.footer, this.scroll});
 
   final String title;
   final String? sub;
@@ -16,14 +16,15 @@ class SenseMobileSheet extends StatelessWidget {
 
   /// Scrolls when it does not fit.
   final Widget child;
+  final ScrollController? scroll;
 
-  /// Stays at the bottom (the chat's message field).
+  /// Stays at the bottom (the chat's message field, "Bağlan" on its side).
   final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final side = media.size.width > media.size.height;
+    final side = senseMobileOnSide(context);
     final radius = side
         ? const BorderRadius.horizontal(left: Radius.circular(SenseMobileSize.sheetRadius))
         : const BorderRadius.vertical(top: Radius.circular(SenseMobileSize.sheetRadius));
@@ -58,7 +59,8 @@ class SenseMobileSheet extends StatelessWidget {
         ),
         Flexible(
           fit: side ? FlexFit.tight : FlexFit.loose,
-          child: SingleChildScrollView(
+          child: _SheetScroll(
+            controller: scroll,
             padding: EdgeInsets.fromLTRB(18, 4, 18 + right, footer == null ? bottom : 8),
             child: child,
           ),
@@ -69,6 +71,48 @@ class SenseMobileSheet extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.only(bottom: keyboard),
       child: Align(alignment: side ? Alignment.centerRight : Alignment.bottomCenter, child: panel),
+    );
+  }
+}
+
+/// The sheet's contents. The thin mark at the edge is there while more is below or above, not only
+/// during a scroll: a row cut by the edge looked like the end.
+class _SheetScroll extends StatefulWidget {
+  const _SheetScroll({required this.controller, required this.padding, required this.child});
+
+  final ScrollController? controller;
+  final EdgeInsets padding;
+  final Widget child;
+
+  @override
+  State<_SheetScroll> createState() => _SheetScrollState();
+}
+
+class _SheetScrollState extends State<_SheetScroll> {
+  final ScrollController _own = ScrollController();
+
+  @override
+  void dispose() {
+    _own.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller ?? _own;
+    return RawScrollbar(
+      controller: controller,
+      thumbVisibility: true,
+      fadeDuration: Duration.zero,
+      interactive: false,
+      thickness: 3,
+      radius: const Radius.circular(2),
+      thumbColor: SenseColors.textDim,
+      padding: EdgeInsets.only(right: widget.padding.right - 12, bottom: 8),
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: SingleChildScrollView(controller: controller, padding: widget.padding, child: widget.child),
+      ),
     );
   }
 }
@@ -114,12 +158,14 @@ class _SlideIn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.of(context).disableAnimations) return child;
+    final side = senseMobileOnSide(context); // from the edge it stands on
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 1, end: 0),
       duration: SenseMotion.popupOpen.duration,
       curve: Curves.easeOut,
       child: child,
-      builder: (context, v, c) => FractionalTranslation(translation: Offset(0, v * .15), child: Opacity(opacity: 1 - v, child: c)),
+      builder: (context, v, c) => FractionalTranslation(
+          translation: side ? Offset(v * .15, 0) : Offset(0, v * .15), child: Opacity(opacity: 1 - v, child: c)),
     );
   }
 }

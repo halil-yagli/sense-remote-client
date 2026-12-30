@@ -39,6 +39,27 @@ class SenseMobileCover extends StatelessWidget {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     const mark = SenseMark(width: 60, height: 55);
+    // A field on its side: the keyboard takes half of the height, so it stands beside the text.
+    final split = children.isNotEmpty && senseMobileOnSide(context);
+    final head = [
+      Center(child: breathe ? SenseBreathe(spec: SenseMotion.breathe, child: mark) : mark),
+      const SizedBox(height: 20),
+      Text(title,
+          textAlign: TextAlign.center,
+          style: senseMobileText(SenseMobileSize.h2, weight: SenseFontWeight.bold, color: titleColor, height: 1.25)),
+      if (text.isNotEmpty) ...[const SizedBox(height: 8), _line(text, SenseColors.textSecondary)],
+    ];
+    final rest = [
+      ...children,
+      if (hint.isNotEmpty) ...[const SizedBox(height: 10), _line(hint, SenseColors.textMuted)],
+      SizedBox(height: split ? 12 : 22),
+      for (var i = 0; i < buttons.length; i++) ...[
+        if (i > 0) const SizedBox(height: 10),
+        buttons[i],
+      ],
+    ];
+    Widget column(List<Widget> list) =>
+        Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: list);
     return Material(
       color: SenseColors.bg,
       child: Padding(
@@ -50,29 +71,16 @@ class SenseMobileCover extends StatelessWidget {
                 constraints: BoxConstraints(minHeight: box.maxHeight),
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 420),
+                    constraints: BoxConstraints(maxWidth: split ? 700 : 420),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 20),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Center(child: breathe ? SenseBreathe(spec: SenseMotion.breathe, child: mark) : mark),
-                          const SizedBox(height: 20),
-                          Text(title,
-                              textAlign: TextAlign.center,
-                              style: senseMobileText(SenseMobileSize.h2,
-                                  weight: SenseFontWeight.bold, color: titleColor, height: 1.25)),
-                          if (text.isNotEmpty) ...[const SizedBox(height: 8), _line(text, SenseColors.textSecondary)],
-                          ...children,
-                          if (hint.isNotEmpty) ...[const SizedBox(height: 10), _line(hint, SenseColors.textMuted)],
-                          const SizedBox(height: 22),
-                          for (var i = 0; i < buttons.length; i++) ...[
-                            if (i > 0) const SizedBox(height: 10),
-                            buttons[i],
-                          ],
-                        ],
-                      ),
+                      padding: EdgeInsets.symmetric(horizontal: 26, vertical: split ? 4 : 20),
+                      child: split
+                          ? Row(children: [
+                              Expanded(child: column(head)),
+                              const SizedBox(width: 26),
+                              Expanded(child: column(rest)),
+                            ])
+                          : column([...head, ...rest]),
                     ),
                   ),
                 ),
@@ -104,6 +112,9 @@ class SenseMobileConnectCover extends StatefulWidget {
 
 class _SenseMobileConnectCoverState extends State<SenseMobileConnectCover> {
   final TextEditingController _field = TextEditingController();
+
+  /// Turning the phone moves the field; it keeps its keyboard.
+  final GlobalKey _fieldPlace = GlobalKey();
 
   SenseConnectController get _c => widget.controller;
   String get _name => widget.name.isEmpty ? _c.host.peerName : widget.name;
@@ -206,14 +217,17 @@ class _SenseMobileConnectCoverState extends State<SenseMobileConnectCover> {
           ],
           children: [
             const SizedBox(height: 18),
-            SenseMobileField(
-              key: const Key('sense-m-c-field'),
-              controller: _field,
-              hint: SenseConnectStrings.passwordHint,
-              obscure: true,
-              autofocus: true,
-              error: wrong,
-              onSubmitted: (_) => _password(),
+            KeyedSubtree(
+              key: _fieldPlace,
+              child: SenseMobileField(
+                key: const Key('sense-m-c-field'),
+                controller: _field,
+                hint: SenseConnectStrings.passwordHint,
+                obscure: true,
+                autofocus: true,
+                error: wrong,
+                onSubmitted: (_) => _password(),
+              ),
             ),
           ],
         );
@@ -231,15 +245,18 @@ class _SenseMobileConnectCoverState extends State<SenseMobileConnectCover> {
           ],
           children: [
             const SizedBox(height: 18),
-            SenseMobileField(
-              key: const Key('sense-m-c-field'),
-              controller: _field,
-              hint: SenseConnectStrings.otpHint,
-              autofocus: true,
-              error: wrong,
-              maxLength: 7,
-              keyboardType: TextInputType.number,
-              onSubmitted: (_) => _code(),
+            KeyedSubtree(
+              key: _fieldPlace,
+              child: SenseMobileField(
+                key: const Key('sense-m-c-field'),
+                controller: _field,
+                hint: SenseConnectStrings.otpHint,
+                autofocus: true,
+                error: wrong,
+                maxLength: 7,
+                keyboardType: TextInputType.number,
+                onSubmitted: (_) => _code(),
+              ),
             ),
           ],
         );

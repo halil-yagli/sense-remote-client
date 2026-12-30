@@ -152,7 +152,8 @@ class SenseMobileTabs extends StatelessWidget {
           child: SafeArea(
             top: false,
             child: SizedBox(
-              height: SenseMobileSize.tabBar,
+              // On its side the phone is low: the list needs the height.
+              height: senseMobileOnSide(context) ? SenseMobileSize.touch : SenseMobileSize.tabBar,
               child: Row(children: [
                 for (var i = 0; i < _labels.length; i++)
                   Expanded(

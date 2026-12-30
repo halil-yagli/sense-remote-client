@@ -6,18 +6,23 @@ import 'package:flutter_hbb/common.dart' as common;
 import 'package:flutter_hbb/common.dart' show SessionID, gFFI;
 import 'package:flutter_hbb/common/hbbs/hbbs.dart' show DeviceGroupPayload;
 import 'package:flutter_hbb/consts.dart' show kRemoteViewStyleAdaptive;
+import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart' show ToolbarState;
 import 'package:flutter_hbb/generated_bridge.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/peer_model.dart' show Peer;
 import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/models/state_model.dart' show stateGlobal;
 import 'package:flutter_hbb/sense/mobile/mobile_home.dart';
 import 'package:flutter_hbb/sense/mobile/mobile_ui.dart';
 import 'package:flutter_hbb/sense/mobile/session/session_canvas.dart';
+import 'package:flutter_hbb/sense/mobile/session/session_lists.dart';
 import 'package:flutter_hbb/sense/mobile/session/session_page.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/data/session_hub.dart';
 import 'package:flutter_hbb/sense/screens/session/layers/layer_controller.dart';
+import 'package:flutter_hbb/sense/screens/session/lists/ffi_backend.dart' show SenseFfiSessionBackend;
 import 'package:flutter_hbb/sense/sense.dart';
 import 'package:flutter_hbb/sense/strings/mobile.dart';
+import 'package:flutter_hbb/sense/strings/session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -53,6 +58,7 @@ class _FakeBind extends Fake implements RustdeskImpl {
   dynamic noSuchMethod(Invocation invocation) {
     final name = invocation.memberName.toString().split('"')[1];
     if (name == 'mainGetConnectStatus') return Future<String>.value('{"status_num":0}');
+    if (name == 'sessionAddSync' && invocation.namedArguments[#forceRelay] == true) log.add('relay');
     if (name == 'sessionLogin') log.add('login:remember=${invocation.namedArguments[#remember]}');
     if (name.toLowerCase() == 'sessionsend2fa') {
       log.add('2fa:trust=${invocation.namedArguments[#trustThisDevice]}');
@@ -188,6 +194,45 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));
       await settle(tester);
+    });
+
+    testWidgets('over the relay when asked for', (tester) async {
+      await pumpApp(tester, const SizedBox());
+      senseOpenMobileSession(nav.currentContext!, id: 'peerF', name: 'Örnek PC', relay: true);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(bridge.log, ['relay', 'start:peerF']);
+      nav.currentState!.pop();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+    });
+
+    testWidgets('the desktop lists work over the session of the phone', (tester) async {
+      final bar = stateGlobal.senseBarHeight.value;
+      final b = SenseFfiSessionBackend(
+          ffi: gFFI, toolbarState: ToolbarState(), contextOf: () => nav.currentContext!, phone: true);
+      await pumpApp(
+          tester,
+          SenseMobileViewSheet(
+              name: 'Örnek PC', backend: b, direct: false, onDirect: null, notify: (_) {}, onClose: () {}));
+      expect(find.text(SenseSessionStrings.refresh), findsOneWidget);
+      await pumpApp(
+          tester,
+          SenseMobileActionsSheet(
+              name: 'Örnek PC',
+              backend: b,
+              ghostOn: false,
+              ghostNote: null,
+              onGhost: null,
+              onNote: (_) => false,
+              notify: (_) {},
+              onClose: () {}));
+      expect(find.text(SenseSessionStrings.note), findsOneWidget);
+      expect(stateGlobal.senseBarHeight.value, bar, reason: 'no desktop bar over the picture');
+      await tester.pumpWidget(const SizedBox());
+      b.dispose();
     });
 
     test('the password is never kept and the phone is never trusted', () async {
