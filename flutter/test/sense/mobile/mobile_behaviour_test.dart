@@ -589,6 +589,23 @@ void main() {
       expect(log, isNot(contains(SenseSessionStrings.typed)));
     });
 
+    testWidgets('a clipboard that cannot be read says so', (tester) async {
+      final log = <String>[];
+      final b = await exampleBackend()
+        ..clipboardFails = true;
+      await pumpPhone(tester, actionsSheet(b, log: log));
+      await tap(tester, 'actions.typeClipboard');
+      expect(log, contains(SenseMobileStrings.actionFailed));
+    });
+
+    testWidgets('locking the mouse and keyboard there does not claim it worked', (tester) async {
+      final log = <String>[];
+      final b = await exampleBackend();
+      await pumpPhone(tester, actionsSheet(b, log: log));
+      await tap(tester, 'actions.blockInput');
+      expect(log, isEmpty);
+    });
+
     for (final (phone, keyboard) in const [(Phone.se, 260.0), (Phone.side, 200.0)]) {
       testWidgets('${phone.size}: a note is written over the keyboard', (tester) async {
         final log = <String>[];

@@ -170,7 +170,7 @@ class SenseMobileEntry extends StatelessWidget {
     senseUiButton(e.id, where: _where);
     final after = e.toastAfterTap;
     if (after != null) {
-      unawaited(after().then(notify).catchError((Object _) {}));
+      unawaited(after().then(notify, onError: (Object _) => notify(SenseMobileStrings.actionFailed)));
     } else {
       e.onTap!();
       notify(e.toast ?? e.label);
@@ -190,7 +190,10 @@ class SenseMobileEntry extends StatelessWidget {
           : (v) {
               senseUiSetting(e.id, e.value, v, where: _where);
               change(v);
-              notify('${e.label} · ${v ? SenseSessionStrings.on : SenseSessionStrings.off}');
+              // The computer may refuse this one; its answer moves the switch.
+              if (e.id != 'actions.blockInput') {
+                notify('${e.label} · ${v ? SenseSessionStrings.on : SenseSessionStrings.off}');
+              }
             },
     );
   }
@@ -310,6 +313,7 @@ class _SenseMobileActionsSheetState extends State<SenseMobileActionsSheet> {
   final FocusNode _keys = FocusNode();
   bool _noting = false;
   bool _ipOpen = false;
+  int _ipAsked = 0;
   SenseFavIpInfo? _ip;
 
   @override
@@ -349,8 +353,9 @@ class _SenseMobileActionsSheetState extends State<SenseMobileActionsSheet> {
       _ip = m.ipInfo?.call();
     });
     if (!_ipOpen) return;
+    final asked = ++_ipAsked;
     final now = await m.hostIpInfo(id);
-    if (mounted && now != null) setState(() => _ip = now);
+    if (mounted && asked == _ipAsked && now != null) setState(() => _ip = now);
   }
 
   @override

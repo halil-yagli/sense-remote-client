@@ -318,9 +318,11 @@ class FakeBackend extends SenseSessionBackend {
         calls.add('recording');
       });
   bool clipboardHasText = true;
+  bool clipboardFails = false;
   @override
   Future<bool> typeClipboard() async {
     _call('typeClipboard');
+    if (clipboardFails) throw StateError('clipboard');
     return clipboardHasText;
   }
   @override

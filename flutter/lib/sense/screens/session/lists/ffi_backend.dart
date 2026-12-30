@@ -1236,7 +1236,9 @@ class SenseFfiSessionBackend extends SenseSessionBackend {
   Future<bool> typeClipboard() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
-    if (text == null || text.isEmpty) return false;
+    // iOS may ask the person before it gives the text: the session can be over by then, and on the
+    // phone the next one has the same session id.
+    if (_disposed || text == null || text.isEmpty) return false;
     await bind.sessionInputString(sessionId: _sid, value: text);
     return true;
   }

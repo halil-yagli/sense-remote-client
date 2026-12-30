@@ -118,6 +118,7 @@ abstract final class SenseMobileStrings {
   static const String me = 'Sen';
   static const String them = 'Sahadaki kişi';
   static const String chatEmpty = 'Henüz mesaj yok.';
+  static const String actionFailed = 'İşlem yapılamadı. Yeniden dene.';
   static const String chatGone = 'Bağlantı bitince sohbet silinir.';
   static const String chatHint = 'Mesaj yaz';
   static const String send = 'Gönder';
