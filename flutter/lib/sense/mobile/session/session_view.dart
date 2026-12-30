@@ -383,8 +383,10 @@ class SenseMobileSession extends StatelessWidget {
         ),
         child: Row(children: [
           for (final a in _actions()) Expanded(child: a),
-          Expanded(child: _end()),
           Expanded(child: _action('hide', SenseMobileStrings.hideBar, () => onBar(false))),
+          // Last and apart: a thumb that misses its neighbour must not end the session.
+          const SizedBox(width: 12),
+          Expanded(child: _end()),
         ]),
       );
 

@@ -305,6 +305,9 @@ void main() {
       await pumpPhone(tester, session(log: log), phone: Phone.seSide);
       expectTouchable(tester);
       expect(find.byKey(const Key('sense-m-pad')), findsNothing);
+      // "Bitir" is last and apart from its neighbour.
+      final hide = tester.getRect(find.byKey(const Key('sense-m-action-hide')));
+      expect(tester.getRect(find.byKey(const Key('sense-m-end'))).left, greaterThanOrEqualTo(hide.right + 12));
       await tester.tap(find.byKey(const Key('sense-m-action-hide')));
       await pumpPhone(tester, session(log: log, barOpen: false), phone: Phone.seSide);
       expect(find.byKey(const Key('sense-m-bar')), findsNothing);

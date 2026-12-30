@@ -59,7 +59,7 @@ class SenseMobileSheet extends StatelessWidget {
         ),
         Flexible(
           fit: side ? FlexFit.tight : FlexFit.loose,
-          child: SingleChildScrollView(
+          child: _SheetScroll(
             controller: scroll,
             padding: EdgeInsets.fromLTRB(18, 4, 18 + right, footer == null ? bottom : 8),
             child: child,
@@ -71,6 +71,47 @@ class SenseMobileSheet extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.only(bottom: keyboard),
       child: Align(alignment: side ? Alignment.centerRight : Alignment.bottomCenter, child: panel),
+    );
+  }
+}
+
+/// The sheet's contents. The thin mark at the edge is there while more is below or above, not only
+/// during a scroll: a row cut by the edge looked like the end.
+class _SheetScroll extends StatefulWidget {
+  const _SheetScroll({required this.controller, required this.padding, required this.child});
+
+  final ScrollController? controller;
+  final EdgeInsets padding;
+  final Widget child;
+
+  @override
+  State<_SheetScroll> createState() => _SheetScrollState();
+}
+
+class _SheetScrollState extends State<_SheetScroll> {
+  final ScrollController _own = ScrollController();
+
+  @override
+  void dispose() {
+    _own.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller ?? _own;
+    return RawScrollbar(
+      controller: controller,
+      thumbVisibility: true,
+      interactive: false,
+      thickness: 3,
+      radius: const Radius.circular(2),
+      thumbColor: SenseColors.lineStrong,
+      padding: EdgeInsets.only(right: widget.padding.right - 12, bottom: 8),
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: SingleChildScrollView(controller: controller, padding: widget.padding, child: widget.child),
+      ),
     );
   }
 }
