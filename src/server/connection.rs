@@ -5730,20 +5730,19 @@ impl Connection<'_> {
                 if let Err(e) = virtual_display_manager::plug_in_monitor(t.display as _, Vec::new())
                 {
                     log::error!("Failed to plug in virtual display: {}", e);
-                    self.send(make_msg(format!(
-                        "Failed to plug in virtual display: {}",
-                        e
-                    )))
+                    self.send(make_msg(
+                        crate::sense::virtual_display_text::plug_in_failed(&e.to_string())
+                            .to_owned(),
+                    ))
                     .await;
                 }
             }
         } else {
             if let Err(e) = virtual_display_manager::plug_out_monitor(t.display, false, true) {
                 log::error!("Failed to plug out virtual display {}: {}", t.display, e);
-                self.send(make_msg(format!(
-                    "Failed to plug out virtual displays: {}",
-                    e
-                )))
+                self.send(make_msg(
+                    crate::sense::virtual_display_text::PLUG_OUT_FAILED.to_owned(),
+                ))
                 .await;
             }
         }

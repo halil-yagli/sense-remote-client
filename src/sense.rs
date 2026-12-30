@@ -997,6 +997,8 @@ pub mod diag;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[allow(dead_code)]
 pub mod video_call;
+#[cfg(windows)]
+pub mod virtual_display_text;
 // Sense Remote (Sürüm 11, WN): Windows OS layer (uninstall cleanup, secure desktop, display
 // details at the lock screen, "Installed apps" version).
 #[cfg_attr(not(windows), allow(dead_code))]
