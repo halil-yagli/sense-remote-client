@@ -7,9 +7,11 @@ import 'package:flutter_hbb/sense/mobile/computers_view.dart';
 import 'package:flutter_hbb/sense/mobile/mobile_home.dart' show SenseMobileTabs;
 import 'package:flutter_hbb/sense/mobile/mobile_sheet.dart';
 import 'package:flutter_hbb/sense/mobile/session/key_bar.dart';
+import 'package:flutter_hbb/sense/mobile/session/session_lists.dart';
 import 'package:flutter_hbb/sense/mobile/session/session_view.dart';
 import 'package:flutter_hbb/sense/mobile/settings_view.dart';
 import 'package:flutter_hbb/sense/screens/controller/data/peers.dart';
+import 'package:flutter_hbb/sense/screens/session/lists/favorites/catalog.dart' show SenseFavOs;
 import 'package:flutter_hbb/sense/screens/session/sense_remote_map.dart' show SenseMapDisplay;
 import 'package:flutter_hbb/sense/screens/shared/chat/chat_controller.dart';
 import 'package:flutter_hbb/sense/sense.dart';
@@ -17,6 +19,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../chat/support.dart' show FakeCall, FakeFiles;
 import '../controller_list/support.dart' show exampleHealth, exampleProjects;
+import '../favorites/support.dart' show FakeFavIo, loadedModel, prefsJson;
+import '../session_bar/fake_backend.dart' show FakeBackend;
 
 String goldenFile(String name) => '../../goldens/mobile/$name.png';
 
@@ -144,6 +148,7 @@ Widget detail(String id, {bool canConnect = true, List<String>? log}) {
           ghostStart: true,
           onGhostStart: (v) => log?.add('ghost:$v'),
           onConnect: () => log?.add('connect'),
+          onRelay: () => log?.add('relay'),
           onClose: () => log?.add('close'),
         ),
       );
@@ -151,6 +156,37 @@ Widget detail(String id, {bool canConnect = true, List<String>? log}) {
   }
   throw ArgumentError(id);
 }
+
+/// A Windows computer whose person chose these shortcuts.
+Future<FakeBackend> exampleBackend({List<String> favorites = const [], FakeFavIo? io}) async {
+  final fav = (io ?? FakeFavIo())
+    ..prefs[SenseFavOs.win] = prefsJson(os: SenseFavOs.win, items: [for (final id in favorites) {'id': id, 'key': null}]);
+  return FakeBackend()..favoritesModel = await loadedModel(fav);
+}
+
+SenseMobileActionsSheet actionsSheet(FakeBackend b, {List<String>? log}) => SenseMobileActionsSheet(
+      name: 'Media server A',
+      backend: b,
+      ghostOn: true,
+      ghostNote: null,
+      onGhost: (v) => log?.add('ghost:$v'),
+      onNote: (t) {
+        if (t.trim().isEmpty) return false;
+        log?.add('note:$t');
+        return true;
+      },
+      notify: (m) => log?.add(m),
+      onClose: () => log?.add('close'),
+    );
+
+SenseMobileViewSheet viewSheet(FakeBackend b, {List<String>? log}) => SenseMobileViewSheet(
+      name: 'Media server A',
+      backend: b,
+      direct: false,
+      onDirect: (v) => log?.add('direct:$v'),
+      notify: (m) => log?.add(m),
+      onClose: () => log?.add('close'),
+    );
 
 SenseMobileSettings settings({Future<void> Function()? onSignOut, ValueChanged<bool>? onDirect}) => SenseMobileSettings(
       account: 'Ayşe Örnek',

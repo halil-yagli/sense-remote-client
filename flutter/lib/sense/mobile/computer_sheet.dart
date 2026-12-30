@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../screens/controller/data/peers.dart';
 import '../sense.dart';
+import '../strings/controller.dart';
 import '../strings/mobile.dart';
 import 'computers_view.dart' show senseMobileWorstLine;
 import 'mobile_sheet.dart';
@@ -19,6 +20,7 @@ class SenseMobileComputerSheet extends StatelessWidget {
     required this.ghostStart,
     required this.onGhostStart,
     required this.onConnect,
+    required this.onRelay,
     required this.onClose,
   });
 
@@ -32,6 +34,9 @@ class SenseMobileComputerSheet extends StatelessWidget {
   final bool ghostStart;
   final ValueChanged<bool> onGhostStart;
   final VoidCallback onConnect;
+
+  /// Over the relay server, for when the direct way hangs.
+  final VoidCallback onRelay;
   final VoidCallback onClose;
 
   @override
@@ -42,10 +47,13 @@ class SenseMobileComputerSheet extends StatelessWidget {
     final sub = [project, c.location, if (displays > 0) SenseMobileStrings.screens(displays)]
         .where((s) => s.isNotEmpty)
         .join(' · ');
+    // On its side the sheet is low: what connects stays in sight.
+    final side = senseMobileOnSide(context);
     return SenseMobileSheet(
       title: c.name,
       sub: sub,
       onClose: onClose,
+      footer: side ? _connect(c, side: true) : null,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _status(c, h),
         const SizedBox(height: 12),
@@ -64,7 +72,7 @@ class SenseMobileComputerSheet extends StatelessWidget {
           ]),
           const SizedBox(height: 12),
         ],
-        if (c.online && !c.busy && canConnect && !gone) ...[
+        if (_open) ...[
           SenseMobileCard(children: [
             SenseMobileSwitchRow(
               key: const Key('sense-m-ghost-start'),
@@ -76,24 +84,45 @@ class SenseMobileComputerSheet extends StatelessWidget {
           ]),
           const SizedBox(height: 12),
         ],
-        if (gone || !canConnect) ...[
-          Text(gone ? SenseMobileStrings.gone : SenseMobileStrings.noRight,
-              textAlign: TextAlign.center,
-              style: senseMobileText(SenseMobileSize.small, color: SenseColors.warn)),
-          const SizedBox(height: 10),
-        ],
-        SenseMobileButton(
-          key: const Key('sense-m-connect'),
-          label: c.busy
-              ? SenseMobileStrings.busy
-              : c.online
-                  ? SenseMobileStrings.connect
-                  : SenseMobileStrings.tryAnyway,
-          kind: c.online ? SenseMobileButtonKind.primary : SenseMobileButtonKind.normal,
-          onTap: c.busy || gone || !canConnect ? null : onConnect,
-        ),
+        if (!side) _connect(c),
       ]),
     );
+  }
+
+  bool get _open => computer.online && !computer.busy && canConnect && !gone;
+
+  Widget _connect(SenseComputer c, {bool side = false}) {
+    final connect = SenseMobileButton(
+      key: const Key('sense-m-connect'),
+      label: c.busy
+          ? SenseMobileStrings.busy
+          : c.online
+              ? SenseMobileStrings.connect
+              : SenseMobileStrings.tryAnyway,
+      kind: c.online ? SenseMobileButtonKind.primary : SenseMobileButtonKind.normal,
+      height: side ? 48 : SenseMobileSize.button,
+      onTap: c.busy || gone || !canConnect ? null : onConnect,
+    );
+    final relay = SenseMobileButton(
+        key: const Key('sense-m-connect-relay'),
+        label: SenseControllerStrings.openRelay,
+        height: 48,
+        size: side ? SenseMobileSize.action : SenseMobileSize.body,
+        onTap: onRelay);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      if (gone || !canConnect) ...[
+        Text(gone ? SenseMobileStrings.gone : SenseMobileStrings.noRight,
+            textAlign: TextAlign.center,
+            style: senseMobileText(SenseMobileSize.small, color: SenseColors.warn)),
+        const SizedBox(height: 10),
+      ],
+      if (side && _open)
+        Row(children: [Expanded(child: connect), const SizedBox(width: 10), Expanded(child: relay)])
+      else ...[
+        connect,
+        if (_open) ...[const SizedBox(height: 10), relay],
+      ],
+    ]);
   }
 
   Widget _status(SenseComputer c, SenseComputerHealth? h) {

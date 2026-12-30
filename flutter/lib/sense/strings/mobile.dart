@@ -86,12 +86,12 @@ abstract final class SenseMobileStrings {
   static const String screensAction = 'Ekranlar';
   static const String keyboard = 'Klavye';
   static const String chat = 'Sohbet';
-  static const String more = 'Diğer';
   static const String hideBar = 'Gizle';
   static const String openBar = 'İşlemleri aç';
   static const String close = 'Kapat';
   static const String keyboardHint = 'Yazdıkların karşı bilgisayara gider.';
   static const String viewOnly = 'Bu bağlantıda fare ve klavye izni yok.';
+  static const String viewOnlyChosen = 'Yalnız izle açık. Fare ve klavye gitmez.';
 
   // ---- Key row ----
   static const String keyCtrl = 'Ctrl';
@@ -121,13 +121,21 @@ abstract final class SenseMobileStrings {
   static const String chatGone = 'Bağlantı bitince sohbet silinir.';
   static const String chatHint = 'Mesaj yaz';
   static const String send = 'Gönder';
+  // The app has no file viewer, and iOS shows its folder to no other app.
+  static const String fileArrived = 'Dosya geldi. Bu sürümde telefonda açılamaz.';
+  static const String fileFailed = 'Dosya telefona alınamadı. Bu sürümde telefonda dosya açılamaz.';
 
-  // ---- More sheet ----
+  // ---- View and actions sheets ----
   static const String ghost = 'Hayalet mod';
+  static const String ghostViewOnly = 'Yalnız izle açıkken hayalet mod açılamaz.';
   static const String touch = 'Dokunma';
   static const String touchDirect = 'Doğrudan';
-  static const String sendCtrlAltDel = 'Ctrl+Alt+Del gönder';
-  static const String lock = 'Bilgisayarı kilitle';
+
+  // ---- Connection sheet ----
+  static const String link = 'Bağlantı';
+  static const String linkGood = 'Bağlantı iyi';
+  static const String linkDirect = 'Doğrudan yol';
+  static const String linkRelay = 'Aktarma yolu';
   static const String path = 'Yol';
   static const String latency = 'Gecikme';
   static const String rate = 'Kare hızı';

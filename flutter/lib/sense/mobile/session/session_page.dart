@@ -15,6 +15,7 @@ import '../../../common/shared_state.dart';
 import '../../../common/widgets/remote_input.dart' show RawTouchGestureDetectorRegion;
 import '../../../common/widgets/toolbar.dart' show allowDisplaySwitchInPrivacyMode, toolbarPrivacyMode;
 import '../../../consts.dart';
+import '../../../desktop/widgets/remote_toolbar.dart' show ToolbarState;
 import '../../../mobile/ios_soft_keyboard.dart';
 import '../../../mobile/pages/remote_page.dart' show handleMobileLocalKeyEvent, initText;
 import '../../../models/chat_model.dart' show ChatModel, MessageKey, VoiceCallStatus;
@@ -32,6 +33,8 @@ import '../../screens/session/layers/layer_controller.dart';
 import '../../screens/session/layers/layer_strings.dart';
 import '../../screens/session/layers/link_machine.dart' show SenseLinkPhase;
 import '../../screens/session/layers/session_layers_ffi.dart' show SenseConnectionLayers;
+import '../../screens/session/lists/ffi_backend.dart' show SenseFfiSessionBackend;
+import '../../screens/session/popups/note/note_state.dart' show SenseSessionNotes;
 import '../../screens/session/sense_remote_window.dart'
     show SenseAutoGhost, SenseRemoteSession, senseGhostToggle, senseMapDisplays;
 import '../../screens/shared/chat/chat_controller.dart';
@@ -42,6 +45,7 @@ import '../mobile_sheet.dart';
 import 'key_bar.dart';
 import 'session_canvas.dart';
 import 'session_covers.dart';
+import 'session_lists.dart';
 import 'session_sheets.dart';
 import 'session_view.dart';
 
@@ -50,7 +54,9 @@ import 'session_view.dart';
 Future<void>? _closing;
 bool _opening = false;
 
-Future<void> senseOpenMobileSession(BuildContext context, {required String id, required String name}) async {
+/// [relay]: this one connection goes over the relay server.
+Future<void> senseOpenMobileSession(BuildContext context,
+    {required String id, required String name, bool relay = false}) async {
   if (_opening) return;
   _opening = true;
   try {
@@ -63,7 +69,7 @@ Future<void> senseOpenMobileSession(BuildContext context, {required String id, r
     unawaited(navigator
         .push(MaterialPageRoute<void>(
       builder: (_) => SenseMobileSessionPage(
-          id: peer, name: name, forceRelay: peer != id, onClosed: closed.complete),
+          id: peer, name: name, forceRelay: relay || peer != id, onClosed: closed.complete),
     ))
         .whenComplete(() {
       final done = _closing = closed.future;
@@ -122,6 +128,9 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
   late final SenseConnectController _connect;
   late final SenseChatController _chat;
   late final SenseSessionSignals _signals;
+
+  /// The desktop bar's session backend: Görüntü and Eylemler show its lists.
+  late final SenseFfiSessionBackend _backend;
   late final List<Worker> _flags;
   Timer? _tick;
   Timer? _keyTimer;
@@ -159,7 +168,12 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
     SenseLayerController.attach(widget.id, _layer);
     SenseSessionHub.register(widget.id, _layer.onMessage);
     _signals = SenseSessionEvents.of(widget.id)..addListener(_changed);
-    _chat = senseSessionChatController(gFFI)..addListener(_chatChanged);
+    _backend = SenseFfiSessionBackend(
+        ffi: gFFI, toolbarState: ToolbarState(), contextOf: () => context, phone: true)
+      ..addListener(_changed);
+    _chat = senseSessionChatController(gFFI)
+      ..addListener(_chatChanged)
+      ..startPolling(); // files sent from the site
     gFFI.chatModel
       ..changeCurrentKey(MessageKey(widget.id, ChatModel.clientModeID))
       ..attachSenseChat(_chat);
@@ -197,6 +211,9 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
       w.dispose();
     }
     _signals.removeListener(_changed);
+    _backend
+      ..removeListener(_changed)
+      ..dispose();
     _connect
       ..removeListener(_changed)
       ..stop();
@@ -444,6 +461,7 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
     } else {
       _chat.minimize();
     }
+    if (kind == SenseMobileSheetKind.view || kind == SenseMobileSheetKind.actions) unawaited(_backend.refresh());
     setState(() => _sheet = kind);
     if (kind == null) {
       FocusManager.instance.primaryFocus?.unfocus();
@@ -454,6 +472,12 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
   void _pickScreen(int i) {
     if (i != _pi.currentDisplay) openMonitorInTheSameTab(i, gFFI, _pi);
     _openSheet(null);
+  }
+
+  /// This page is above its own toast host.
+  void _notify(String message) {
+    final below = _picture.currentContext;
+    if (mounted && below != null) SenseToast.show(below, message);
   }
 
   String get _name => widget.name.isNotEmpty ? widget.name : _connect.host.peerName;
@@ -551,6 +575,7 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
             : '',
         direct: _m.touchMode,
         canInput: canInput,
+        viewOnly: _m.keyboard && _m.viewOnly,
         mac: _pi.platform == kPeerPlatformMacOS,
         canCtrlAltDel: _canCtrlAltDel,
         unread: _chat.unread,
@@ -610,23 +635,41 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
           onPick: _pickScreen,
           onClose: close,
         );
-      case SenseMobileSheetKind.more:
+      case SenseMobileSheetKind.view:
+        return SenseMobileViewSheet(
+          name: _name,
+          backend: _backend,
+          direct: _m.touchMode,
+          onDirect: _m.keyboard && !_m.viewOnly && !_m.isPeerAndroid ? _setDirect : null,
+          notify: _notify,
+          onClose: close,
+        );
+      case SenseMobileSheetKind.info:
         final q = gFFI.qualityMonitorModel.data;
-        final fps = senseParseFps(q.fps);
-        final ms = senseParseMs(q.delay);
+        return SenseMobileInfoSheet(
+          name: _name,
+          weak: _layer.link.phase == SenseLinkPhase.weak,
+          direct: _layer.direct,
+          ms: senseParseMs(q.delay),
+          fps: senseParseFps(q.fps),
+          onClose: close,
+        );
+      case SenseMobileSheetKind.actions:
         final allowed = senseReadSessionGrants().allows(SenseGrant.privacyMode) || _ghostOn;
         final toggle = _ghostToggle;
         final note = _signals.privacyNote;
         final blocked = !allowed
             ? SenseSessionStrings.ghostUnavailableRights
-            : !_ghostOn && _ghostNeedsScreen1
-                ? SenseSessionStrings.ghostDisplay1
-                : toggle == null
-                    ? SenseSessionStrings.ghostUnavailable
-                    : null;
-        final input = _m.keyboard && !_m.viewOnly;
-        return SenseMobileMoreSheet(
+            : !_ghostOn && _m.keyboard && _m.viewOnly
+                ? SenseMobileStrings.ghostViewOnly
+                : !_ghostOn && _ghostNeedsScreen1
+                    ? SenseSessionStrings.ghostDisplay1
+                    : toggle == null
+                        ? SenseSessionStrings.ghostUnavailable
+                        : null;
+        return SenseMobileActionsSheet(
           name: _name,
+          backend: _backend,
           ghostOn: _ghostOn,
           ghostNote: blocked ?? (note == null ? null : SenseSessionStrings.ghostNote(note)),
           onGhost: blocked != null
@@ -635,27 +678,9 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
                   _signals.clearPrivacyNote();
                   toggle?.call();
                 },
-          direct: _m.touchMode,
-          onDirect: input && !_m.isPeerAndroid ? _setDirect : null,
-          onCtrlAltDel: _canCtrlAltDel
-              ? () {
-                  _ctrlAltDel();
-                  close();
-                }
-              : null,
-          onLock: input
-              ? () {
-                  bind.sessionLockScreen(sessionId: _sid);
-                  close();
-                }
-              : null,
-          path: switch (_layer.direct) {
-            true => SenseLayerStrings.rowPathDirect,
-            false => SenseLayerStrings.rowPathRelay,
-            null => SenseMobileStrings.unknown,
-          },
-          latency: ms == null ? SenseMobileStrings.unknown : SenseLayerStrings.ms(ms),
-          rate: fps == null ? SenseMobileStrings.unknown : SenseLayerStrings.fps(fps),
+          note: SenseSessionNotes.lastText(widget.id),
+          onNote: (text) => SenseSessionNotes.send(widget.id, text),
+          notify: _notify,
           onClose: close,
         );
     }

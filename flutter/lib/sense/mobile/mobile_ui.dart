@@ -135,6 +135,7 @@ class SenseMobileRow extends StatelessWidget {
   const SenseMobileRow({
     super.key,
     required this.title,
+    this.titleColor = SenseColors.text,
     this.sub,
     this.value,
     this.valueColor = SenseColors.textMuted,
@@ -144,6 +145,7 @@ class SenseMobileRow extends StatelessWidget {
   });
 
   final String title;
+  final Color titleColor;
   final String? sub;
   final String? value;
   final Color valueColor;
@@ -163,7 +165,8 @@ class SenseMobileRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(title, style: senseMobileText(SenseMobileSize.body, weight: SenseFontWeight.medium)),
+                  Text(title,
+                      style: senseMobileText(SenseMobileSize.body, weight: SenseFontWeight.medium, color: titleColor)),
                   if (sub != null) Text(sub!, style: senseMobileText(SenseMobileSize.small, color: SenseColors.textMuted)),
                 ],
               ),
@@ -207,6 +210,50 @@ class SenseMobileSwitchRow extends StatelessWidget {
         semanticLabel: title,
         builder: (context, s) => ExcludeSemantics(
           child: SenseMobileRow(title: title, sub: sub, trailing: _Switch(on: value, enabled: onChanged != null)),
+        ),
+      );
+}
+
+/// A few choices side by side, one of them chosen.
+class SenseMobileSegment extends StatelessWidget {
+  const SenseMobileSegment({super.key, required this.options, required this.value, required this.onChanged});
+
+  final Map<String, String> options;
+  final String? value;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => Opacity(
+        opacity: onChanged == null ? 0.45 : 1,
+        child: Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: SenseColors.bg,
+            borderRadius: BorderRadius.circular(SenseMobileSize.controlRadius),
+            border: Border.all(color: SenseColors.line),
+          ),
+          child: Row(children: [
+            for (final MapEntry(:key, value: label) in options.entries)
+              Expanded(
+                child: SenseInteractive(
+                  key: Key('sense-m-choice-$key'),
+                  selected: key == value,
+                  onTap: onChanged == null ? null : () => onChanged!(key),
+                  builder: (context, s) => Container(
+                    height: SenseMobileSize.touch,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: key == value ? SenseColors.text : (s.pressed ? SenseColors.hover : null),
+                      borderRadius: BorderRadius.circular(SenseMobileSize.controlRadius - 3),
+                    ),
+                    child: Text(label,
+                        maxLines: 1,
+                        style: senseMobileText(SenseMobileSize.action,
+                            weight: SenseFontWeight.medium, color: key == value ? SenseColors.bg : SenseColors.text)),
+                  ),
+                ),
+              ),
+          ]),
         ),
       );
 }
@@ -287,9 +334,11 @@ class SenseMobileField extends StatelessWidget {
     this.leading,
     this.trailing,
     this.action = TextInputAction.done,
+    this.focusNode,
   });
 
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final String hint;
   final bool obscure;
   final bool autofocus;
@@ -318,6 +367,7 @@ class SenseMobileField extends StatelessWidget {
               type: MaterialType.transparency,
               child: TextField(
                 controller: controller,
+                focusNode: focusNode,
                 obscureText: obscure,
                 autofocus: autofocus,
                 autocorrect: !obscure,

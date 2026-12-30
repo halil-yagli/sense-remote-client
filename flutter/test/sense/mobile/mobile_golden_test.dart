@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../connect_cards/support.dart' show FakeConnectHost;
 import '../controller_list/support.dart' show FakeLogin;
+import '../session_bar/fake_backend.dart' show FakeBackend;
 import 'support.dart';
 
 void shot(
@@ -51,20 +52,8 @@ Widget screens({bool locked = false}) => sheet(SenseMobileScreensSheet(
       onClose: () {},
     ));
 
-Widget more() => sheet(SenseMobileMoreSheet(
-      name: 'Media server A',
-      ghostOn: true,
-      ghostNote: null,
-      onGhost: (_) {},
-      direct: false,
-      onDirect: (_) {},
-      onCtrlAltDel: () {},
-      onLock: () {},
-      path: 'Doğrudan',
-      latency: '21 ms',
-      rate: '58 fps',
-      onClose: () {},
-    ));
+Widget info() => sheet(SenseMobileInfoSheet(
+    name: 'Media server A', weak: false, direct: true, ms: 21, fps: 58, onClose: () {}));
 
 Widget cover(Widget c) => Stack(fit: StackFit.expand, children: [session(), c]);
 
@@ -77,6 +66,9 @@ Widget connect(String type) {
 }
 
 void main() {
+  late FakeBackend backend;
+  setUp(() async => backend = await exampleBackend(favorites: ['win.taskmgr', 'win.ipinfo', 'win.netadapt']));
+
   shot('login', () => SenseMobileLogin(backend: FakeLogin()), on: _all);
   shot('login_code', () => SenseMobileLogin(backend: FakeLogin()), on: _all, act: (tester) async {
     await tester.tap(find.byKey(const Key('sense-m-login')));
@@ -114,7 +106,9 @@ void main() {
 
   shot('chat', chatSheet);
   shot('chat', chatSheet, on: _side, keyboard: 200);
-  shot('more', more, on: _all);
+  shot('view', () => sheet(viewSheet(backend)), on: const [('15', Phone.p15), ('side', Phone.side)]);
+  shot('actions', () => sheet(actionsSheet(backend)), on: _all);
+  shot('info', info, on: const [('15', Phone.p15), ('side', Phone.side)]);
 
   shot('lost', () => cover(SenseMobileLostCover(afterBackground: true, onGiveUp: () {})), on: _all);
   shot(

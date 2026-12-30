@@ -136,6 +136,7 @@ class _SenseMobileComputersPageState extends State<SenseMobileComputersPage> wit
           grants: _grants,
           canConnect: () => _canConnect,
           onConnect: () => _connect(c),
+          onRelay: () => _connect(c, relay: true),
           onClose: () => widget.onSheet(null),
         ));
         return;
@@ -150,7 +151,7 @@ class _SenseMobileComputersPageState extends State<SenseMobileComputersPage> wit
     return null;
   }
 
-  void _connect(SenseComputer c) {
+  void _connect(SenseComputer c, {bool relay = false}) {
     // Asked again here: the list may have changed while the sheet was open.
     final now = _find(c.id);
     if (now == null) {
@@ -166,7 +167,7 @@ class _SenseMobileComputersPageState extends State<SenseMobileComputersPage> wit
       return;
     }
     widget.onSheet(null);
-    unawaited(senseOpenMobileSession(context, id: c.id, name: c.name));
+    unawaited(senseOpenMobileSession(context, id: c.id, name: c.name, relay: relay));
   }
 
   List<SenseProject> _projects() {
@@ -234,6 +235,7 @@ class _Sheet extends StatefulWidget {
     required this.grants,
     required this.canConnect,
     required this.onConnect,
+    required this.onRelay,
     required this.onClose,
   });
 
@@ -246,6 +248,7 @@ class _Sheet extends StatefulWidget {
   final SenseGrantsWatch grants;
   final bool Function() canConnect;
   final VoidCallback onConnect;
+  final VoidCallback onRelay;
   final VoidCallback onClose;
 
   @override
@@ -276,6 +279,7 @@ class _SheetState extends State<_Sheet> {
                 setState(() => _ghost = v);
               },
               onConnect: widget.onConnect,
+              onRelay: widget.onRelay,
               onClose: widget.onClose,
             );
           },

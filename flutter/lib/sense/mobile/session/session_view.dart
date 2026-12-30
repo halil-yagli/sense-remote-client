@@ -7,10 +7,11 @@ import 'package:flutter/material.dart';
 
 import '../../sense.dart';
 import '../../strings/mobile.dart';
+import '../../strings/session.dart';
 import '../mobile_ui.dart';
 import 'key_bar.dart';
 
-enum SenseMobileSheetKind { screens, chat, more }
+enum SenseMobileSheetKind { screens, view, actions, chat, info }
 
 /// What the session page shows of the connection.
 class SenseMobileSessionInfo {
@@ -21,6 +22,7 @@ class SenseMobileSessionInfo {
     this.screenLabel = '',
     this.direct = false,
     this.canInput = true,
+    this.viewOnly = false,
     this.mac = false,
     this.canCtrlAltDel = false,
     this.unread = 0,
@@ -40,6 +42,9 @@ class SenseMobileSessionInfo {
 
   /// Mouse and keyboard are allowed on this connection.
   final bool canInput;
+
+  /// The person chose "Yalnız izle" themselves.
+  final bool viewOnly;
   final bool mac;
   final bool canCtrlAltDel;
   final int unread;
@@ -190,16 +195,28 @@ class SenseMobileSession extends StatelessWidget {
           const SenseMark(width: 28, height: 26),
           const SizedBox(width: 10),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(info.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: senseMobileText(SenseMobileSize.body, weight: SenseFontWeight.bold)),
-              Text(_stats,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: senseMobileText(SenseMobileSize.small, color: info.weak ? SenseColors.warn : SenseColors.textMuted)),
-            ]),
+            child: SenseInteractive(
+              key: const Key('sense-m-info'),
+              onTap: () => onSheet(SenseMobileSheetKind.info),
+              builder: (context, s) => ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: SenseMobileSize.touch, minWidth: double.infinity),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(info.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: senseMobileText(SenseMobileSize.body, weight: SenseFontWeight.bold)),
+                      Text(_stats,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: senseMobileText(SenseMobileSize.small,
+                              color: info.weak ? SenseColors.warn : SenseColors.textMuted)),
+                    ]),
+              ),
+            ),
           ),
           const SizedBox(width: 10),
           _end(),
@@ -223,7 +240,7 @@ class SenseMobileSession extends StatelessWidget {
 
   Widget _pad() {
     final lines = !info.canInput
-        ? const [SenseMobileStrings.viewOnly]
+        ? [info.viewOnly ? SenseMobileStrings.viewOnlyChosen : SenseMobileStrings.viewOnly]
         : info.direct
             ? SenseMobileStrings.directHelp
             : SenseMobileStrings.padHelp;
@@ -259,29 +276,38 @@ class SenseMobileSession extends StatelessWidget {
 
   List<Widget> _actions() => [
         _action('screens', SenseMobileStrings.screensAction, () => onSheet(SenseMobileSheetKind.screens)),
+        _action('view', SenseSessionStrings.display, () => onSheet(SenseMobileSheetKind.view)),
         _action('keyboard', SenseMobileStrings.keyboard, info.canInput ? () => onKeyboard(true) : null),
+        _action('actions', SenseSessionStrings.actions, () => onSheet(SenseMobileSheetKind.actions)),
         _action('chat', SenseMobileStrings.chat, () => onSheet(SenseMobileSheetKind.chat), badge: info.unread),
-        _action('more', SenseMobileStrings.more, () => onSheet(SenseMobileSheetKind.more)),
       ];
 
   Widget _action(String key, String label, VoidCallback? onTap, {int badge = 0}) => SenseInteractive(
         key: Key('sense-m-action-$key'),
         onTap: onTap,
-        builder: (context, s) => Container(
+        builder: (context, s) => SizedBox(
           height: 46,
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Stack(clipBehavior: Clip.none, children: [
-            Text(label,
-                maxLines: 1,
-                style: senseMobileText(SenseMobileSize.action,
-                    weight: SenseFontWeight.medium,
-                    color: onTap == null
-                        ? SenseColors.textDim
-                        : s.pressed
-                            ? SenseColors.textMuted
-                            : SenseColors.text)),
-            if (badge > 0) Positioned(right: -16, top: -12, child: _Badge(count: badge)),
+            Positioned.fill(
+              left: 2,
+              right: 2,
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(label,
+                      maxLines: 1,
+                      style: senseMobileText(SenseMobileSize.action,
+                          weight: SenseFontWeight.medium,
+                          color: onTap == null
+                              ? SenseColors.textDim
+                              : s.pressed
+                                  ? SenseColors.textMuted
+                                  : SenseColors.text)),
+                ),
+              ),
+            ),
+            // Over the word, never on it.
+            if (badge > 0) Positioned(right: 2, top: -6, child: _Badge(count: badge)),
           ]),
         ),
       );
@@ -298,10 +324,18 @@ class SenseMobileSession extends StatelessWidget {
           child: Stack(fit: StackFit.expand, children: [
             picture,
             Positioned(
-              top: 10,
+              top: 4,
               left: 60,
               right: 60,
-              child: IgnorePointer(child: Center(child: _pill())),
+              // Beside the pill a touch goes on to the remote screen.
+              child: Center(
+                child: SenseInteractive(
+                  key: const Key('sense-m-info'),
+                  onTap: () => onSheet(SenseMobileSheetKind.info),
+                  builder: (context, s) =>
+                      SizedBox(height: SenseMobileSize.touch, child: Center(widthFactor: 1, child: _pill())),
+                ),
+              ),
             ),
             if (!keysOpen && barOpen)
               Positioned(
@@ -340,7 +374,7 @@ class SenseMobileSession extends StatelessWidget {
 
   Widget _bar() => Container(
         key: const Key('sense-m-bar'),
-        constraints: const BoxConstraints(maxWidth: 570),
+        constraints: const BoxConstraints(maxWidth: 640),
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
           color: SenseColors.bg.withOpacity(.88),

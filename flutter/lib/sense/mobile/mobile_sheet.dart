@@ -8,7 +8,7 @@ import '../strings/mobile.dart';
 import 'mobile_ui.dart';
 
 class SenseMobileSheet extends StatelessWidget {
-  const SenseMobileSheet({super.key, required this.title, this.sub, required this.onClose, required this.child, this.footer});
+  const SenseMobileSheet({super.key, required this.title, this.sub, required this.onClose, required this.child, this.footer, this.scroll});
 
   final String title;
   final String? sub;
@@ -16,8 +16,9 @@ class SenseMobileSheet extends StatelessWidget {
 
   /// Scrolls when it does not fit.
   final Widget child;
+  final ScrollController? scroll;
 
-  /// Stays at the bottom (the chat's message field).
+  /// Stays at the bottom (the chat's message field, "Bağlan" on its side).
   final Widget? footer;
 
   @override
@@ -59,6 +60,7 @@ class SenseMobileSheet extends StatelessWidget {
         Flexible(
           fit: side ? FlexFit.tight : FlexFit.loose,
           child: SingleChildScrollView(
+            controller: scroll,
             padding: EdgeInsets.fromLTRB(18, 4, 18 + right, footer == null ? bottom : 8),
             child: child,
           ),
