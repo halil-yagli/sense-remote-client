@@ -28,6 +28,16 @@ static SHOWN: AtomicBool = AtomicBool::new(false);
 /// is not ghost mode and is not affected.
 pub const GHOST_MODE_BLOCKS_LOCAL_INPUT: bool = false;
 
+/// Sense Remote (S23): how often the curtain came up, so one ghost mode can be told from the next
+/// (`ghost_dxgi::LockMemory`).
+#[cfg(windows)]
+static SHOWN_COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cfg(windows)]
+pub fn shown_count() -> u32 {
+    SHOWN_COUNT.load(Ordering::SeqCst)
+}
+
 /// True while the curtain is on (heartbeat `maintenance_curtain`, `report::heartbeat_base`).
 pub fn is_shown() -> bool {
     SHOWN.load(Ordering::SeqCst)
@@ -607,6 +617,7 @@ mod win {
                 THREAD_ID.store(thread_id, Ordering::SeqCst);
                 // A change reported before the id was known would be missed: read again once.
                 watched_changed();
+                super::SHOWN_COUNT.fetch_add(1, Ordering::SeqCst); // Sense Remote (S23)
                 SHOWN.store(true, Ordering::SeqCst);
                 log::info!("Sense curtain on");
                 Ok(())

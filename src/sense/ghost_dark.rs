@@ -279,6 +279,13 @@ impl CaptureSummary {
         }
     }
 
+    /// Sense Remote (S23): still summing up. A run that may change its method has all frames of
+    /// the window looked at, so the summary after the change says whether they were black too.
+    #[inline]
+    pub fn wants_sample(&self) -> bool {
+        self.armed
+    }
+
     /// One frame looked at for black (`None` = could not be).
     #[inline]
     pub fn on_sample(&mut self, black: Option<bool>) {
@@ -452,6 +459,11 @@ mod win {
         pub fn on_frame(&mut self, now: Instant, texture: bool) {
             self.sum.on_frame(now, texture);
         }
+        /// See [`CaptureSummary::wants_sample`].
+        #[inline]
+        pub fn wants_sample(&self) -> bool {
+            self.sum.wants_sample()
+        }
         /// One frame looked at: counted, and its grid numbers kept (2026-12-14).
         #[inline]
         pub fn on_stats(&mut self, stats: Option<GridStats>) {
@@ -461,6 +473,18 @@ mod win {
         #[inline]
         pub fn note_gdi(&mut self, gdi: bool) {
             self.gdi_now = gdi;
+        }
+        /// Sense Remote (S23): the run went between GDI and DXGI (`ghost_dxgi`). The summary so
+        /// far ends (`neden` = `yontem`) and a new one starts, so that `yol` and the frame counts
+        /// of a record always belong to one method.
+        pub fn follow_method(&mut self, gdi: bool) {
+            if gdi == self.gdi_now {
+                return;
+            }
+            if let Some((c, ms)) = self.sum.take(Instant::now(), true) {
+                self.emit(c, ms, "yontem");
+            }
+            *self = Self::new(true, self.display_idx, gdi, self.size);
         }
         #[inline]
         pub fn on_bytes(&mut self, bytes: Option<u64>) {
