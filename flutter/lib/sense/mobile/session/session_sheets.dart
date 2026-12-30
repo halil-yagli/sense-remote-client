@@ -169,9 +169,12 @@ class _SenseMobileChatSheetState extends State<SenseMobileChatSheet> {
         },
       );
 
+  /// On its side the keyboard leaves room for little more than the last message.
+  bool get _low => senseMobileOnSide(context) && MediaQuery.of(context).viewInsets.bottom > 0;
+
   Widget _sheet(List<Widget> rows) => SenseMobileSheet(
         title: SenseMobileStrings.chat,
-        sub: SenseMobileStrings.chatWith(widget.name),
+        sub: _low ? null : SenseMobileStrings.chatWith(widget.name),
         onClose: widget.onClose,
         scroll: _scroll,
         footer: SenseMobileField(
@@ -204,8 +207,9 @@ class _SenseMobileChatSheetState extends State<SenseMobileChatSheet> {
                   style: senseMobileText(SenseMobileSize.action, color: SenseColors.textMuted)),
             ),
           ...rows,
-          Text(SenseMobileStrings.chatGone,
-              style: senseMobileText(SenseMobileSize.small, color: SenseColors.textMuted)),
+          if (rows.isEmpty || !_low)
+            Text(SenseMobileStrings.chatGone,
+                style: senseMobileText(SenseMobileSize.small, color: SenseColors.textMuted)),
           const SizedBox(height: 4),
         ]),
       );
