@@ -37,6 +37,7 @@ void shot(
 }
 
 const _upright = [('se', Phone.se), ('15', Phone.p15)];
+const _side = [('side', Phone.side)];
 const _all = [('se', Phone.se), ('15', Phone.p15), ('side', Phone.side)];
 
 Widget sheet(Widget s, {bool bar = true}) => SenseMobileSheetHost(page: session(barOpen: bar), sheet: s, onClose: () {});
@@ -77,13 +78,13 @@ Widget connect(String type) {
 
 void main() {
   shot('login', () => SenseMobileLogin(backend: FakeLogin()), on: _all);
-  shot('login_code', () => SenseMobileLogin(backend: FakeLogin()), on: _upright, act: (tester) async {
+  shot('login_code', () => SenseMobileLogin(backend: FakeLogin()), on: _all, act: (tester) async {
     await tester.tap(find.byKey(const Key('sense-m-login')));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
   });
 
-  shot('list', () => tabs(computers()), on: _upright);
+  shot('list', () => tabs(computers()), on: const [..._all, ('se_side', Phone.seSide)]);
   shot('list_error', () => tabs(computers(stale: true)));
   shot('list_empty', () => tabs(computers(projects: const [])));
   shot('list_unreachable', () => tabs(computers(projects: const [], state: SenseMobileListState.error)));
@@ -103,16 +104,19 @@ void main() {
 
   shot('screens', screens, on: const [('15', Phone.p15), ('side', Phone.side)]);
   shot('screens_locked', () => screens(locked: true));
-  shot('chat', () {
+  chatSheet() {
     final chat = exampleChat()
       ..send('Projeksiyon şu an açık mı?')
       ..receiveText('Açık, görüntü geldi.');
     addTearDown(chat.dispose);
     return sheet(SenseMobileChatSheet(name: 'Media server A', chat: chat, onClose: () {}));
-  });
+  }
+
+  shot('chat', chatSheet);
+  shot('chat', chatSheet, on: _side, keyboard: 200);
   shot('more', more, on: _all);
 
-  shot('lost', () => cover(SenseMobileLostCover(afterBackground: true, onGiveUp: () {})), on: _upright);
+  shot('lost', () => cover(SenseMobileLostCover(afterBackground: true, onGiveUp: () {})), on: _all);
   shot(
       'ended',
       () => cover(SenseMobileEndedCover(
@@ -126,7 +130,8 @@ void main() {
           )),
       on: const [('15', Phone.p15), ('side', Phone.side)]);
   shot('connect_password', () => connect('input-password'));
+  shot('connect_password', () => connect('input-password'), on: _side, keyboard: 200);
   shot('connect_accept', () => connect('wait-remote-accept-nook'));
 
-  shot('settings', () => tabs(settings(), selected: 1), on: _upright);
+  shot('settings', () => tabs(settings(), selected: 1), on: _all);
 }

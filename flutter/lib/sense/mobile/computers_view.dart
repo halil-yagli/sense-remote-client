@@ -92,6 +92,7 @@ class _SenseMobileComputersState extends State<SenseMobileComputers> {
     }).length;
     final trouble = widget.state == SenseMobileListState.error || widget.stale;
     final shown = _shown();
+    final side = senseMobileOnSide(context);
     final sub = trouble
         ? (all.isEmpty ? null : SenseMobileStrings.lastKnown)
         : widget.state == SenseMobileListState.loading
@@ -108,16 +109,9 @@ class _SenseMobileComputersState extends State<SenseMobileComputers> {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(SenseMobileSize.page, 10, SenseMobileSize.page, 24),
         children: [
-          Semantics(
-            header: true,
-            child: Text(SenseMobileStrings.computers,
-                style: senseMobileText(SenseMobileSize.h1, weight: SenseFontWeight.bold, height: 1.2)),
-          ),
-          if (sub != null) Text(sub, style: senseMobileText(SenseMobileSize.small, color: SenseColors.textMuted)),
-          const SizedBox(height: 16),
+          _top(sub, search: all.isNotEmpty, side: side),
+          SizedBox(height: all.isEmpty ? 16 : 12),
           if (all.isNotEmpty) ...[
-            _search(),
-            const SizedBox(height: 12),
             _chips(counts.total, counts.online, attention),
             const SizedBox(height: 4),
           ],
@@ -133,11 +127,38 @@ class _SenseMobileComputersState extends State<SenseMobileComputers> {
             _empty(SenseMobileStrings.emptyTitle, SenseMobileStrings.emptyText)
           else if (shown.isEmpty && all.isNotEmpty)
             _empty(SenseMobileStrings.noMatchTitle, SenseMobileStrings.noMatchText),
-          for (final p in shown) ..._group(p),
+          for (final p in shown) ..._group(p, side),
         ],
       ),
     );
   }
+
+  /// Title and search: under each other, on its side beside each other. The same widgets in both,
+  /// so turning the phone keeps the search field and its keyboard.
+  Widget _top(String? sub, {required bool search, required bool side}) => LayoutBuilder(
+        builder: (context, box) {
+          final width = side ? (box.maxWidth - SenseMobileSize.gap) / 2 : box.maxWidth;
+          return Wrap(
+            spacing: SenseMobileSize.gap,
+            runSpacing: 16,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: width,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Semantics(
+                    header: true,
+                    child: Text(SenseMobileStrings.computers,
+                        style: senseMobileText(SenseMobileSize.h1, weight: SenseFontWeight.bold, height: 1.2)),
+                  ),
+                  if (sub != null) Text(sub, style: senseMobileText(SenseMobileSize.small, color: SenseColors.textMuted)),
+                ]),
+              ),
+              if (search) SizedBox(width: width, child: _search()),
+            ],
+          );
+        },
+      );
 
   Widget _search() => SenseMobileField(
         key: const Key('sense-m-search'),
@@ -235,7 +256,7 @@ class _SenseMobileComputersState extends State<SenseMobileComputers> {
         ]),
       );
 
-  List<Widget> _group(SenseProject p) => [
+  List<Widget> _group(SenseProject p, bool side) => [
         Padding(
           padding: const EdgeInsets.fromLTRB(2, 20, 2, 8),
           child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -249,8 +270,20 @@ class _SenseMobileComputersState extends State<SenseMobileComputers> {
                 style: senseMobileText(SenseMobileSize.small, color: SenseColors.textMuted)),
           ]),
         ),
-        SenseMobileCard(children: [for (final c in p.computers) _row(c)]),
+        if (side)
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: _column(p, 0)),
+            const SizedBox(width: SenseMobileSize.gap),
+            Expanded(child: _column(p, 1)),
+          ])
+        else
+          SenseMobileCard(children: [for (final c in p.computers) _row(c)]),
       ];
+
+  /// Every second computer, so the order reads from left to right.
+  Widget _column(SenseProject p, int first) => p.computers.length <= first
+      ? const SizedBox.shrink()
+      : SenseMobileCard(children: [for (var i = first; i < p.computers.length; i += 2) _row(p.computers[i])]);
 
   Widget _row(SenseComputer c) {
     final level = senseMobileLevel(c, widget.health);

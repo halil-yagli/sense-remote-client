@@ -18,7 +18,7 @@ import '../strings/controller.dart';
 import '../strings/mobile.dart';
 import 'computer_sheet.dart';
 import 'computers_view.dart';
-import 'mobile_sheet.dart';
+import 'one_at_a_time.dart';
 import 'session/session_page.dart';
 
 /// "Hayalet modla başla": the same choice as the desktop settings switch.
@@ -42,7 +42,7 @@ class _SenseMobileComputersPageState extends State<SenseMobileComputersPage> wit
   final SenseGrantsWatch _grants = SenseGrantsWatch(const SenseGrantsBridge());
   final SenseListBackoff _backoff = SenseListBackoff();
   Timer? _tick;
-  bool _refreshing = false;
+  final SenseOneAtATime _refreshes = SenseOneAtATime();
   bool _front = true;
   DateTime? _lastPullAt;
   String? _etag;
@@ -89,28 +89,25 @@ class _SenseMobileComputersPageState extends State<SenseMobileComputersPage> wit
     if (ids.isNotEmpty) bind.queryOnlines(ids: ids);
   }
 
-  Future<void> _refresh({bool force = false}) async {
-    if (_refreshing || !mounted || !_front) return;
-    _refreshing = true;
+  Future<void> _refresh({bool force = false}) => _refreshes.run(() => _load(force), again: force);
+
+  Future<void> _load(bool force) async {
+    if (!mounted || !_front) return;
     final now = DateTime.now();
-    try {
-      _queryOnlines();
-      final due = _backoff.due(now, anyOnline: gFFI.groupModel.peers.any((p) => p.online));
-      if (force) _backoff.reset();
-      if (!due && !force) return;
-      final r = await senseFetchRev(force ? null : _etag);
-      if (!mounted) return;
-      _backoff.looked(now, answered: r.status != 0);
-      if (r.status == 0) gFFI.groupModel.senseMarkPull(ok: false, startedAt: now, now: DateTime.now());
-      if (force || senseNeedsPull(r, knownEtag: _etag, lastPullAt: _lastPullAt, now: now)) {
-        final before = gFFI.groupModel.senseLastOkAt;
-        await gFFI.groupModel.pull(force: true, quiet: true);
-        _lastPullAt = DateTime.now();
-        // The revision counts only after a good pull, so a failed one is tried again.
-        if (gFFI.groupModel.senseLastOkAt != before && r.status == 200 && r.etag != null) _etag = r.etag;
-      }
-    } finally {
-      _refreshing = false;
+    _queryOnlines();
+    final due = _backoff.due(now, anyOnline: gFFI.groupModel.peers.any((p) => p.online));
+    if (force) _backoff.reset();
+    if (!due && !force) return;
+    final r = await senseFetchRev(force ? null : _etag);
+    if (!mounted) return;
+    _backoff.looked(now, answered: r.status != 0);
+    if (r.status == 0) gFFI.groupModel.senseMarkPull(ok: false, startedAt: now, now: DateTime.now());
+    if (force || senseNeedsPull(r, knownEtag: _etag, lastPullAt: _lastPullAt, now: now)) {
+      final before = gFFI.groupModel.senseLastOkAt;
+      await gFFI.groupModel.pull(force: true, quiet: true);
+      _lastPullAt = DateTime.now();
+      // The revision counts only after a good pull, so a failed one is tried again.
+      if (gFFI.groupModel.senseLastOkAt != before && r.status == 200 && r.etag != null) _etag = r.etag;
     }
   }
 

@@ -1,4 +1,5 @@
 // Sense Remote: behaviour of the iPhone screens (#198): list, sheets, session and keyboard.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/mobile/ios_soft_keyboard.dart';
 import 'package:flutter_hbb/sense/mobile/login_view.dart';
+import 'package:flutter_hbb/sense/mobile/one_at_a_time.dart';
 import 'package:flutter_hbb/sense/mobile/session/key_bar.dart';
 import 'package:flutter_hbb/sense/mobile/session/session_covers.dart';
 import 'package:flutter_hbb/sense/mobile/session/session_sheets.dart';
@@ -75,6 +77,73 @@ void main() {
       await tester.pumpAndSettle();
       expect(asked, 1);
     });
+  });
+
+  group('turning the phone', () {
+    for (final (name, phone) in const [('15', Phone.side), ('SE', Phone.seSide)]) {
+      testWidgets('list and settings fit $name on its side', (tester) async {
+        await pumpPhone(tester, tabs(computers()), phone: phone);
+        expectTouchable(tester);
+        // Two computers of a project stand beside each other.
+        final a = tester.getRect(find.byKey(const Key('sense-m-pc-482913207')));
+        final rows = [
+          for (final e in find.byWidgetPredicate((w) => '${w.key}'.contains('sense-m-pc-')).evaluate())
+            tester.getRect(find.byKey(e.widget.key!)),
+        ];
+        expect(rows.where((r) => r.top == a.top && r.left != a.left), isNotEmpty);
+        await pumpPhone(tester, tabs(settings(), selected: 1), phone: phone);
+        expectTouchable(tester);
+      });
+    }
+
+    testWidgets('keeps the search, its keyboard focus and the filter', (tester) async {
+      await pumpPhone(tester, tabs(computers()));
+      await tester.tap(find.byKey(const Key('sense-m-filter-online')));
+      await tester.enterText(find.byType(TextField), 'kiosk');
+      await tester.pump();
+      for (final phone in const [Phone.side, Phone.p15]) {
+        await pumpPhone(tester, tabs(computers()), phone: phone);
+        expect(find.text('Galeri kioskı'), findsOneWidget);
+        expect(find.text('Giriş kiosk 2'), findsNothing);
+        expect(tester.state<EditableTextState>(find.byType(EditableText)).widget.focusNode.hasFocus, isTrue);
+      }
+    });
+
+    testWidgets('keeps a password that is being typed', (tester) async {
+      final c = SenseConnectController(host: FakeConnectHost()..trustAvailable = false, autoStart: false);
+      addTearDown(c.dispose);
+      c.onMessage('input-password', '', '', false);
+      final cover = SenseMobileConnectCover(controller: c, name: 'Media server A');
+      await pumpPhone(tester, cover);
+      await tester.enterText(find.byType(TextField), 'deneme');
+      await pumpPhone(tester, cover, phone: Phone.side, keyboard: 200);
+      final field = tester.widget<EditableText>(find.byType(EditableText));
+      expect(field.controller.text, 'deneme');
+      expect(field.focusNode.hasFocus, isTrue);
+      // The field and its button are both over the keyboard.
+      expect(tester.getRect(find.byKey(const Key('sense-m-c-connect'))).bottom, lessThanOrEqualTo(393 - 200));
+    });
+  });
+
+  test('a refresh asked for while one runs comes after it, once', () async {
+    final one = SenseOneAtATime();
+    final gates = <Completer<void>>[];
+    Future<void> job() => (gates..add(Completer<void>())).last.future;
+    var done = 0;
+    final first = one.run(job);
+    unawaited(one.run(job)); // the timer's: the running one is enough
+    unawaited(one.run(job, again: true).then((_) => done++));
+    unawaited(one.run(job, again: true).then((_) => done++));
+    expect(gates.length, 1);
+    gates[0].complete();
+    await first;
+    await pumpEventQueue();
+    expect((gates.length, done), (2, 0));
+    gates[1].complete();
+    await pumpEventQueue();
+    expect((gates.length, done), (2, 2));
+    unawaited(one.run(job));
+    expect(gates.length, 3);
   });
 
   group('computer', () {
@@ -311,6 +380,17 @@ void main() {
     test('a corrected word is replaced from the first difference', () {
       final c = change('111kitpa', '111kitap')!;
       expect((c.backspaces, c.text), (2, 'ap'));
+    });
+
+    test('an emoji is one backspace', () {
+      for (final e in ['\u{1F600}', '\u{1F44D}\u{1F3FD}', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}']) {
+        final c = change('111a$e', '111a')!;
+        expect((c.backspaces, c.text), (1, ''));
+        expect(change('111a', '111a$e')?.text, e);
+      }
+      // Two emoji that share their first code unit.
+      final c = change('111\u{1F600}', '111\u{1F601}')!;
+      expect((c.backspaces, c.text), (1, '\u{1F601}'));
     });
 
     test('nothing is sent while a word is composed', () {

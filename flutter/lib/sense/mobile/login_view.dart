@@ -147,12 +147,12 @@ class _SenseMobileLoginState extends State<SenseMobileLogin> {
   static Widget _line(String text, Color color, [double size = SenseMobileSize.action]) =>
       Text(text, textAlign: TextAlign.center, style: senseMobileText(size, color: color, height: 1.45));
 
-  /// Middle block centred, buttons at the bottom; scrolls on a phone lying on its side.
+  /// Middle block centred, buttons at the bottom; on its side the buttons stand beside it.
   static Widget _page({required List<Widget> middle, required List<Widget> bottom}) => LayoutBuilder(
         builder: (context, box) => SingleChildScrollView(
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: box.maxHeight),
-            child: Column(
+            child: senseMobileOnSide(context) ? _beside(middle, bottom) : Column(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const SizedBox(height: 24),
@@ -169,6 +169,17 @@ class _SenseMobileLoginState extends State<SenseMobileLogin> {
           ),
         ),
       );
+
+  static Widget _beside(List<Widget> middle, List<Widget> bottom) => Row(children: [
+        Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Column(children: middle))),
+        const SizedBox(width: 26),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: bottom),
+          ),
+        ),
+      ]);
 }
 
 /// The brand glow of a phone page: blue at the top left, magenta on the right edge.

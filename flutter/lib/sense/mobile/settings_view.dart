@@ -50,69 +50,88 @@ class _SenseMobileSettingsState extends State<SenseMobileSettings> {
   }
 
   @override
-  Widget build(BuildContext context) => ListView(
-        padding: const EdgeInsets.fromLTRB(SenseMobileSize.page, 10, SenseMobileSize.page, 24),
-        children: [
-          Semantics(
-            header: true,
-            child: Text(SenseMobileStrings.settings,
-                style: senseMobileText(SenseMobileSize.h1, weight: SenseFontWeight.bold, height: 1.2)),
+  Widget build(BuildContext context) {
+    final account = <Widget>[
+      _head(SenseMobileStrings.account),
+      SenseMobileCard(children: [SenseMobileRow(title: widget.account)]),
+    ];
+    final remote = <Widget>[
+      _head(SenseMobileStrings.remote),
+      SenseMobileCard(children: [
+        SenseMobileSwitchRow(
+          title: SenseMobileStrings.ghostStart,
+          sub: SenseMobileStrings.ghostSub,
+          value: widget.ghostStart,
+          onChanged: widget.onGhostStart,
+        ),
+        SenseMobileRow(
+          key: const Key('sense-m-touch'),
+          title: SenseMobileStrings.touch,
+          value: widget.direct ? SenseMobileStrings.touchDirect : SenseMobileStrings.pad,
+          onTap: () => widget.onDirect(!widget.direct),
+        ),
+      ]),
+    ];
+    final about = <Widget>[
+      _head(SenseMobileStrings.about),
+      SenseMobileCard(children: [
+        SenseMobileRow(title: SenseMobileStrings.version, value: widget.version?.toString() ?? SenseMobileStrings.unknown),
+        SenseMobileRow(
+            title: SenseMobileStrings.licenses, value: SenseMobileStrings.openLink, onTap: widget.onLicenses),
+        SenseMobileRow(title: SenseMobileStrings.source, value: SenseMobileStrings.openLink, onTap: widget.onSource),
+      ]),
+    ];
+    final leave = <Widget>[
+      const SizedBox(height: 22),
+      // Leaving is asked in place (T7), not in a window.
+      if (!_ask)
+        SenseMobileButton(
+          key: const Key('sense-m-signout'),
+          label: SenseMobileStrings.signOut,
+          kind: SenseMobileButtonKind.dangerText,
+          onTap: () => setState(() => _ask = true),
+        )
+      else ...[
+        Text(SenseMobileStrings.signOutQuestion,
+            textAlign: TextAlign.center, style: senseMobileText(SenseMobileSize.body, weight: SenseFontWeight.medium)),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(
+            child: SenseMobileButton(
+                label: SenseMobileStrings.giveUp, onTap: _leaving ? null : () => setState(() => _ask = false)),
           ),
-          _head(SenseMobileStrings.account),
-          SenseMobileCard(children: [SenseMobileRow(title: widget.account)]),
-          _head(SenseMobileStrings.remote),
-          SenseMobileCard(children: [
-            SenseMobileSwitchRow(
-              title: SenseMobileStrings.ghostStart,
-              sub: SenseMobileStrings.ghostSub,
-              value: widget.ghostStart,
-              onChanged: widget.onGhostStart,
-            ),
-            SenseMobileRow(
-              key: const Key('sense-m-touch'),
-              title: SenseMobileStrings.touch,
-              value: widget.direct ? SenseMobileStrings.touchDirect : SenseMobileStrings.pad,
-              onTap: () => widget.onDirect(!widget.direct),
-            ),
-          ]),
-          _head(SenseMobileStrings.about),
-          SenseMobileCard(children: [
-            SenseMobileRow(title: SenseMobileStrings.version, value: widget.version?.toString() ?? SenseMobileStrings.unknown),
-            SenseMobileRow(
-                title: SenseMobileStrings.licenses, value: SenseMobileStrings.openLink, onTap: widget.onLicenses),
-            SenseMobileRow(title: SenseMobileStrings.source, value: SenseMobileStrings.openLink, onTap: widget.onSource),
-          ]),
-          const SizedBox(height: 22),
-          // Leaving is asked in place (T7), not in a window.
-          if (!_ask)
-            SenseMobileButton(
-              key: const Key('sense-m-signout'),
+          const SizedBox(width: 10),
+          Expanded(
+            child: SenseMobileButton(
+              key: const Key('sense-m-signout-go'),
               label: SenseMobileStrings.signOut,
-              kind: SenseMobileButtonKind.dangerText,
-              onTap: () => setState(() => _ask = true),
-            )
-          else ...[
-            Text(SenseMobileStrings.signOutQuestion,
-                textAlign: TextAlign.center, style: senseMobileText(SenseMobileSize.body, weight: SenseFontWeight.medium)),
-            const SizedBox(height: 10),
-            Row(children: [
-              Expanded(
-                child: SenseMobileButton(
-                    label: SenseMobileStrings.giveUp, onTap: _leaving ? null : () => setState(() => _ask = false)),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SenseMobileButton(
-                  key: const Key('sense-m-signout-go'),
-                  label: SenseMobileStrings.signOut,
-                  kind: SenseMobileButtonKind.danger,
-                  onTap: _leaving ? null : _signOut,
-                ),
-              ),
-            ]),
-          ],
-        ],
-      );
+              kind: SenseMobileButtonKind.danger,
+              onTap: _leaving ? null : _signOut,
+            ),
+          ),
+        ]),
+      ],
+    ];
+    Widget column(List<Widget> children) =>
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children));
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(SenseMobileSize.page, 10, SenseMobileSize.page, 24),
+      children: [
+        Semantics(
+          header: true,
+          child: Text(SenseMobileStrings.settings,
+              style: senseMobileText(SenseMobileSize.h1, weight: SenseFontWeight.bold, height: 1.2)),
+        ),
+        if (senseMobileOnSide(context))
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            column([...account, ...about]),
+            const SizedBox(width: SenseMobileSize.gap),
+            column([...remote, ...leave]),
+          ])
+        else ...[...account, ...remote, ...about, ...leave],
+      ],
+    );
+  }
 
   static Widget _head(String text) => Padding(
         padding: const EdgeInsets.fromLTRB(2, 22, 2, 8),

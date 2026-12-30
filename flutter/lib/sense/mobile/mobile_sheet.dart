@@ -23,7 +23,7 @@ class SenseMobileSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final side = media.size.width > media.size.height;
+    final side = senseMobileOnSide(context);
     final radius = side
         ? const BorderRadius.horizontal(left: Radius.circular(SenseMobileSize.sheetRadius))
         : const BorderRadius.vertical(top: Radius.circular(SenseMobileSize.sheetRadius));
@@ -114,12 +114,14 @@ class _SlideIn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.of(context).disableAnimations) return child;
+    final side = senseMobileOnSide(context); // from the edge it stands on
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 1, end: 0),
       duration: SenseMotion.popupOpen.duration,
       curve: Curves.easeOut,
       child: child,
-      builder: (context, v, c) => FractionalTranslation(translation: Offset(0, v * .15), child: Opacity(opacity: 1 - v, child: c)),
+      builder: (context, v, c) => FractionalTranslation(
+          translation: side ? Offset(v * .15, 0) : Offset(0, v * .15), child: Opacity(opacity: 1 - v, child: c)),
     );
   }
 }

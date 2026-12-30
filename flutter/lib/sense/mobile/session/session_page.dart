@@ -57,7 +57,8 @@ Future<void> senseOpenMobileSession(BuildContext context, {required String id, r
     final navigator = Navigator.of(context);
     await _closing;
     final peer = await bind.mainHandleRelayId(id: id);
-    if (!navigator.mounted) return;
+    // Signed out meanwhile: the list is gone, nothing opens any more.
+    if (!navigator.mounted || !context.mounted) return;
     final closed = Completer<void>();
     unawaited(navigator
         .push(MaterialPageRoute<void>(
@@ -124,6 +125,7 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
   late final List<Worker> _flags;
   Timer? _tick;
   Timer? _keyTimer;
+  Timer? _hideTimer;
 
   String _softValue = initText;
   bool _field = false;
@@ -184,6 +186,7 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
     final sid = _sid;
     _tick?.cancel();
     _keyTimer?.cancel();
+    _hideTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_onLocalKey);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
@@ -334,8 +337,12 @@ class _SenseMobileSessionPageState extends State<SenseMobileSessionPage> with Wi
   }
 
   void _onKeyboard(bool visible) {
+    _hideTimer?.cancel();
     if (!mounted || visible || !_keysOpen || !_field) return;
-    _setKeys(false); // closed by iOS itself
+    // Closed by iOS itself; while the phone turns it only goes away for a moment.
+    _hideTimer = Timer(const Duration(milliseconds: 300), () {
+      if (mounted && _keysOpen && _field && !_keyboard.isVisible) _setKeys(false);
+    });
   }
 
   /// iOS drops the physical keyboard's focus with the soft keyboard (flutter#39900).

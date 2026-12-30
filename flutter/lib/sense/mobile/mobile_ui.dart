@@ -8,6 +8,9 @@ import '../sense.dart';
 abstract final class SenseMobileSize {
   static const double page = 18;
   static const double touch = 44;
+
+  /// Between two columns while the phone lies on its side.
+  static const double gap = 14;
   static const double button = 52;
   static const double row = 66;
   static const double tabBar = 56;
@@ -28,6 +31,12 @@ abstract final class SenseMobileSize {
   static const double action = 14;
   static const double small = 13;
   static const double tiny = 12;
+}
+
+/// The phone lies on its side: the screens put things beside each other.
+bool senseMobileOnSide(BuildContext context) {
+  final size = MediaQuery.of(context).size;
+  return size.width > size.height;
 }
 
 TextStyle senseMobileText(double size,
