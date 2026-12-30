@@ -28,6 +28,11 @@ on:
         description: "Yalniz macOS paketini derle (Windows atlanir)"
         type: boolean
         default: false
+      # Yalniz Windows'a dokunan bir dali denerken Mac makinesi beklenmez.
+      only_windows:
+        description: "Yalniz Windows paketini derle (macOS atlanir)"
+        type: boolean
+        default: false
       # macOS koşucu etiketini bu çalıştırma için değiştirir (ör. macos-15-intel). Boşsa repo
       # değişkeni SENSE_MACOS_RUNNER, o da yoksa macos-26.
       mac_runner:
@@ -491,6 +496,30 @@ jobs:
           python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
           mv ./flutter/build/windows/x64/runner/Release ./rustdesk
 
+      # Sanal ekran surucusu (Amyuni usbmmidd v2; RustDesk'in flutter-build.yml'i ile ayni dosya ve
+      # ozet). Dosyalar pakette yoksa oturumdaki "Sanal ekran ekle" kurulu bilgisayarda calismaz.
+      # Imzasiz kurucu araclar alinmaz: x64 program surucuyu SetupAPI ile kendisi kurar. Lisans
+      # dosyasi pakette KALIR (lisans kosulu). Imza ve Windows'un surucuyu kabulu burada denenir.
+      - name: Add the virtual display driver
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest -UseBasicParsing -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
+          if ((Get-FileHash usbmmidd_v2.zip -Algorithm SHA256).Hash -ne '629b51e9944762bae73948171c65d09a79595cf4c771a82ebc003fbba5b24f51') { throw 'usbmmidd_v2.zip: SHA-256 tutmadi' }
+          Expand-Archive usbmmidd_v2.zip -DestinationPath .
+          Remove-Item usbmmidd_v2\Win32 -Recurse
+          Remove-Item usbmmidd_v2\deviceinstaller64.exe, usbmmidd_v2\deviceinstaller.exe, usbmmidd_v2\usbmmidd.bat
+          Move-Item usbmmidd_v2 rustdesk\usbmmidd_v2
+          foreach ($f in 'usbmmIdd.inf', 'usbmmidd.cat', 'x64\usbmmIdd.dll', 'License.txt') {
+            if (-not (Test-Path "rustdesk\usbmmidd_v2\$f")) { throw "Surucu dosyasi eksik: $f" }
+          }
+          foreach ($f in 'usbmmidd.cat', 'x64\usbmmIdd.dll') {
+            $s = Get-AuthenticodeSignature "rustdesk\usbmmidd_v2\$f"
+            if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw "Surucu imzasi gecersiz: $f ($($s.Status))" }
+          }
+          pnputil /add-driver rustdesk\usbmmidd_v2\usbmmIdd.inf
+          if ($LASTEXITCODE -ne 0) { throw "Windows surucuyu kabul etmedi: $LASTEXITCODE" }
+
       - name: Run the Rust tests
         shell: bash
         run: |
@@ -566,7 +595,7 @@ jobs:
     # etiket (surum) derlemesinde ve elle (workflow_dispatch) calisir.
     # Sense Remote (K3-1): generate-bridge atlanmis verify-tag'a bagli; durum islevi
     # (!cancelled) olmadan GitHub bu isi de "skipped" sayiyordu (#12'den beri hic calismadi).
-    if: ${{ !cancelled() && needs.generate-bridge.result == 'success' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.generate-bridge.result == 'success' && github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.only_windows) }}
     runs-on: ${{ matrix.job.os }}
     # Sense Remote: bu iste ortam ve sir YOK (ucuncu taraf derleme kodu calisir). Imzasiz .app
     # artifact olarak yuklenir; imza ve paket "macos-sign" isinde.
