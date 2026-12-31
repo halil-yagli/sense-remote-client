@@ -151,6 +151,7 @@ class _SenseInstallWizardState extends State<SenseInstallWizard> {
   String? _pathWarned;
   bool _installing = false;
   String _installError = '';
+  String _installStep = '';
   bool _installed = false;
   bool _enrolling = false;
   String _enrollError = '';
@@ -510,6 +511,7 @@ class _SenseInstallWizardState extends State<SenseInstallWizard> {
     setState(() {
       _installing = true;
       _installError = '';
+      _installStep = '';
     });
     String result;
     try {
@@ -527,6 +529,8 @@ class _SenseInstallWizardState extends State<SenseInstallWizard> {
       } else {
         debugPrint('Sense Remote: install failed: $result');
         _installError = 'failed';
+        // Sürüm 25 (#212): the step is on screen, not only in the log.
+        _installStep = senseInstallFailedStep(result);
       }
     });
     if (result.isEmpty) await _enroll();

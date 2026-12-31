@@ -156,6 +156,10 @@ const Map<String, String> kSenseInstallTr = {
   // for a disk that takes no new one.
   'error-install-failed:state':
       'Bu bilgisayarın rol kaydı yazılamadı. Diskte yer olduğundan emin olup yeniden dene; sürerse Sense ekibine bildir.',
+  // Sürüm 25 (#212), macOS: App Management refused even our own service.
+  'error-install-failed:harden':
+      'macOS, uygulama dosyalarının korumaya alınmasına izin vermedi. Sistem Ayarları › Gizlilik ve Güvenlik › Uygulama Yönetimi\'nde SenseRemote\'u aç, uygulamayı yeniden açıp tekrar dene.',
+  'error-step': 'Kurulum adımı',
   'error-not-signed-in': 'Önce Sense hesabınla giriş yap.',
   'error-invalid-name': 'Bilgisayar adı boş ya da çok uzun.',
   'error-invalid-location': 'Yer adı çok uzun.',

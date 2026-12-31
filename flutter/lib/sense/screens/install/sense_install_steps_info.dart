@@ -247,7 +247,10 @@ extension _SenseInstallInfoSteps on _SenseInstallWizardState {
       final hint = cancelled
           ? _t(widget.mac ? 'error-cancelled-hint-mac' : 'error-cancelled-hint')
           : _installError == 'failed'
-              ? _t('error-failed-hint')
+              ? [
+                  _t('error-failed-hint'),
+                  if (_installStep.isNotEmpty) '${_t('error-step')}: $_installStep',
+                ].join(' ')
               : _t('error-$_installError');
       return [
         _statusBox(SenseLevel.hot, _t(cancelled ? 'error-cancelled' : 'error-failed'),

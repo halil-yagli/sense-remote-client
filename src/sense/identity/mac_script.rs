@@ -23,6 +23,12 @@
 //! the script hands the whole bundle to `root:wheel`, removes group / other write access and
 //! checks the owner of every path root executes (`root_executed_paths`); the daemon checks the
 //! same paths at start (`bundle_file_trusted`).
+//!
+//! Sürüm 25 (#212): on some Macs App Management refuses that `chown` even to root ("Operation not
+//! permitted"), because the script does not count as an app of ours. Then the script makes a
+//! root-owned copy of the bundle's contents (the user can not change it any more) and launchd runs
+//! `service --sense-harden-bundle` from it once: our own signed code, like the updater, which
+//! macOS lets change our own app. The owner check stays the judge of the result.
 
 use super::super::{SenseRole, SetupInfo, MAX_SETUP_JSON_BYTES};
 use crate::sense::update::apply_mac::GUARD_LABEL;
@@ -31,6 +37,11 @@ use std::time::Duration;
 /// `service` flag that stores role and setup info as root (same value as
 /// `install_mac::SERVICE_ARG_INSTALL_STATE`).
 pub const SERVICE_ARG_INSTALL_STATE: &str = "--sense-install-state";
+/// Sense Remote (Sürüm 25, #212): `service` flag that hands `/Applications/<app>.app` to root
+/// (`install_mac::harden_bundle`). Used only when macOS refuses it to the script itself.
+pub const SERVICE_ARG_HARDEN: &str = "--sense-harden-bundle";
+/// launchd job that runs it, for a few seconds during an installation.
+pub const HARDEN_LABEL: &str = "com.sensedepartment.remote.setup-harden";
 /// Upstream `service` flag that writes both launchd plists atomically.
 pub const SERVICE_ARG_WRITE_PLISTS: &str = "--write-plists";
 /// `PATH` of the privileged script: system directories only.
@@ -274,6 +285,7 @@ pub fn install_script(
         root_config_dir,
         daemon_plist,
         agent_plist,
+        state_dir,
         ..
     } = env;
     let daemon = env.daemon_target();
@@ -299,8 +311,17 @@ start_jobs() {{
   launchctl enable "{agent}" 2>/dev/null || true
   launchctl bootstrap "gui/{uid}" "{agent_plist}" 2>/dev/null || launchctl asuser {uid} launchctl load -w "{agent_plist}" || return 1
 }}
+helper=
+drop_helper() {{
+  if [ -n "$helper" ]; then
+    launchctl bootout "system/{HARDEN_LABEL}" 2>/dev/null || true
+    rm -rf "$helper"
+    helper=
+  fi
+}}
 on_exit() {{
   code=$?
+  drop_helper
   if [ "$code" -ne 0 ]; then
     echo "{FAILED_MARKER}$step" >&2
     if [ "$stopped" -eq 1 ] && [ -e "{daemon_plist}" ] && [ -e "{agent_plist}" ]; then
@@ -324,6 +345,33 @@ copy_config() {{
   mv -f "$dst/$1.new" "$dst/$1"
   cmp -s "$src/$1" "$dst/$1"
 }}
+bundle_is_roots() {{
+  [ -z "$(find "$app" ! -user 0 -print | head -n 1)" ] &&
+    [ -z "$(find "$app" ! -type l \( -perm -020 -o -perm -002 \) -print | head -n 1)" ]
+}}
+harden_with_service() {{
+  mkdir -p "{state_dir}" || return 1
+  helper=$(mktemp -d "{state_dir}/setup.XXXXXX") || return 1
+  cp -R "$app/Contents" "$helper/Contents" || return 1
+  cat > "$helper/job.plist" <<SENSE_JOB || return 1
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>{HARDEN_LABEL}</string>
+<key>ProgramArguments</key><array>
+<string>$helper/Contents/MacOS/service</string><string>{SERVICE_ARG_HARDEN}</string>
+</array>
+<key>RunAtLoad</key><true/>
+</dict></plist>
+SENSE_JOB
+  launchctl bootstrap system "$helper/job.plist" || return 1
+  n=0
+  while ! bundle_is_roots; do
+    n=$((n + 1))
+    if [ "$n" -ge 20 ]; then return 1; fi
+    sleep 1
+  done
+}}
 [ -d "$app" ]
 [ ! -L "$app" ]
 [ -x "$service" ]
@@ -332,8 +380,13 @@ step=identity-source
 [ ! -L "$src/{app_name}.toml" ]
 [ ! -L "$src/{app_name}2.toml" ]
 step=harden
-chown -R root:wheel "$app"
-chmod -R go-w "$app"
+denied=0
+chown -R root:wheel "$app" 2>/dev/null || denied=1
+chmod -R go-w "$app" 2>/dev/null || denied=1
+if [ "$denied" -eq 1 ]; then
+  harden_with_service
+  drop_helper
+fi
 for f in {root_paths}; do
   [ ! -L "$f" ]
   [ "$(stat -f %u "$f")" = 0 ]
@@ -685,8 +738,8 @@ mod tests {
             at("\n[ -x \"$service\" ]"),
             at("\n[ -f \"$src/SenseRemote.toml\" ]"),
             // G4-1: the bundle belongs to root before root runs anything from it.
-            at("\nchown -R root:wheel \"$app\"\n"),
-            at("\nchmod -R go-w \"$app\"\n"),
+            at("\nchown -R root:wheel \"$app\" 2>/dev/null || denied=1\n"),
+            at("\nchmod -R go-w \"$app\" 2>/dev/null || denied=1\n"),
             at("[ \"$(stat -f %u \"$f\")\" = 0 ]"),
             at("\nlaunchctl bootout \"system/com.carriez.SenseRemote_service\""),
             // Risk 3: the directory is created before anything is copied into it.
@@ -737,8 +790,8 @@ mod tests {
             install_script(&env(), None).unwrap(),
         ] {
             let first_call = script.find("\n\"$service\" ").expect("service is called");
-            let chown = script.find("\nchown -R root:wheel \"$app\"\n").expect("chown");
-            let chmod = script.find("\nchmod -R go-w \"$app\"\n").expect("chmod");
+            let chown = script.find("\nchown -R root:wheel \"$app\" 2>").expect("chown");
+            let chmod = script.find("\nchmod -R go-w \"$app\" 2>").expect("chmod");
             let check = script.find("[ \"$(stat -f %u \"$f\")\" = 0 ]").expect("owner check");
             assert!(chown < chmod && chmod < check && check < first_call);
             // Also before launchd is told to run the daemon from that path.
@@ -778,6 +831,8 @@ mod tests {
             let lower = script.to_lowercase();
             // The sign-in token is in `<app>_local.toml`; it must stay with the user.
             for word in ["_local", "access_token", "rustdesk", "password", "curl", "http"] {
+                // The plist's DOCTYPE is the one address in the script.
+                let lower = lower.replace("http://www.apple.com/dtds/", "");
                 assert!(!lower.contains(word), "{word}");
             }
         }
@@ -940,9 +995,29 @@ mod tests {
                 // `print` fails like launchd does for a job that is not loaded.
                 stub(
                     &bin.join("launchctl"),
-                    &format!("echo \"launchctl $*\" >> \"{log}\"\n[ \"$1\" != print ]"),
+                    // `bootstrap` of the helper's job runs the program its plist names.
+                    &format!(
+                        "echo \"launchctl $*\" >> \"{log}\"\n\
+                         case \"$3\" in */setup.*/job.plist)\n\
+                         p=$(sed -n 's:^<string>\\(.*\\)</string><string>.*:\\1:p' \"$3\")\n\
+                         \"$p\" {SERVICE_ARG_HARDEN};;\nesac\n\
+                         [ \"$1\" != print ]"
+                    ),
                 );
-                stub(&bin.join("chown"), &format!("echo \"chown $*\" >> \"{log}\""));
+                // App Management: `chown` of the bundle fails while the file `chown-denied` exists.
+                let denied = dir("chown-denied");
+                stub(
+                    &bin.join("chown"),
+                    &format!(
+                        "echo \"chown $*\" >> \"{log}\"\n\
+                         [ \"$1\" != -R ] || [ ! -f \"{denied}\" ]"
+                    ),
+                );
+                // Nothing here belongs to root: a file is listed only until the helper ran.
+                stub(
+                    &bin.join("find"),
+                    &format!("[ ! -f \"{denied}\" ] || grep -q harden-done \"{log}\" || echo \"$1\""),
+                );
                 // BSD `stat -f %u <path>`: the owner's uid; 0 unless a test says otherwise.
                 let uid_file = dir("stat-uid");
                 stub(
@@ -1137,6 +1212,50 @@ mod tests {
                 assert_eq!(sandbox.call_index("launchctl "), None);
                 assert!(!Path::new(&sandbox.env.root_config_dir).exists());
             }
+        }
+
+        /// Sürüm 25 (#212): macOS refuses the `chown` (App Management): our own `service` does it
+        /// from a copy the user can not change, and the installation goes on; nothing is left.
+        #[test]
+        fn a_refused_chown_is_done_by_our_own_service() {
+            let done = format!(
+                "if [ \"$1\" = {SERVICE_ARG_HARDEN} ]; then\n\
+                 echo \"harden-done $0\" >> \"$(dirname \"$0\")/../../../../../../calls.log\"\nfi"
+            );
+            let sandbox = Sandbox::new("denied", &done);
+            fs::write(sandbox.root.join("chown-denied"), "").unwrap();
+            let (ok, stderr) = sandbox.install(Some((SenseRole::Host, &setup_hex())));
+            assert!(ok, "{stderr} {:?}", sandbox.calls());
+            let ran = sandbox
+                .calls()
+                .into_iter()
+                .find(|call| call.starts_with("harden-done "))
+                .expect("helper ran");
+            // Never from the bundle that still is the user's.
+            assert!(ran.contains("/Library/Application Support/SenseRemote/setup."), "{ran}");
+            assert!(!ran.contains("/Applications/"), "{ran}");
+            let helper = sandbox.call_index("harden-done ").unwrap();
+            assert!(helper < sandbox.call_index("service --sense-install-state").unwrap());
+            assert!(sandbox
+                .call_index(&format!("launchctl bootout system/{HARDEN_LABEL}"))
+                .is_some());
+            assert!(fs::read_dir(&sandbox.env.state_dir).unwrap().next().is_none());
+        }
+
+        /// The helper could not do it either: `harden` fails before anything else is touched.
+        #[test]
+        fn a_refused_chown_the_service_can_not_do_stops_the_installation() {
+            let sandbox = Sandbox::new("denied-twice", "");
+            fs::write(sandbox.root.join("chown-denied"), "").unwrap();
+            let (ok, stderr) = sandbox.install(Some((SenseRole::Host, &setup_hex())));
+            assert!(!ok);
+            assert_eq!(
+                classify_osascript(ok, &stderr),
+                ScriptOutcome::Failed("harden".to_owned())
+            );
+            assert_eq!(sandbox.call_index("service --sense-install-state"), None);
+            assert!(!Path::new(&sandbox.env.root_config_dir).exists());
+            assert!(fs::read_dir(&sandbox.env.state_dir).unwrap().next().is_none());
         }
 
         /// G4-1: group / other write access is really removed from the whole bundle.

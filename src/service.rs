@@ -20,6 +20,11 @@ fn main() {
     if let Some(code) = librustdesk::platform::sense_install_state_exit_code(&args) {
         std::process::exit(code);
     }
+    // Sense Remote (Sürüm 25, #212): one-time job of the installation when macOS refuses the
+    // script to hand the bundle to root.
+    if let Some(code) = librustdesk::platform::sense_harden_exit_code(&args) {
+        std::process::exit(code);
+    }
     // Sense Remote (S11 M4): a fresh process's Screen Recording answer for the setup wizard.
     if let Some(code) = librustdesk::platform::sense_screen_capture_exit_code(&args) {
         std::process::exit(code);
