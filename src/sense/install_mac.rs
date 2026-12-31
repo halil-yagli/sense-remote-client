@@ -277,9 +277,10 @@ fn harden_tree(path: &std::path::Path, uid: u32, gid: u32) -> std::io::Result<()
     if meta.file_type().is_symlink() {
         return Ok(());
     }
+    // Nothing in the bundle needs setuid / setgid; with root as owner it would be a way in.
     let mode = meta.permissions().mode() & 0o7777;
-    if mode & 0o022 != 0 {
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & !0o022))?;
+    if mode & 0o6022 != 0 {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & !0o6022))?;
     }
     if meta.is_dir() {
         for entry in std::fs::read_dir(path)? {
@@ -403,15 +404,15 @@ mod tests {
         let (inside, outside) = (root.join("app/Contents/service"), root.join("outside"));
         for file in [&inside, &outside] {
             fs::write(file, "x").unwrap();
-            fs::set_permissions(file, fs::Permissions::from_mode(0o777)).unwrap();
+            fs::set_permissions(file, fs::Permissions::from_mode(0o4777)).unwrap();
         }
         std::os::unix::fs::symlink(&outside, root.join("app/link")).unwrap();
         // Our own uid and gid: allowed without root.
         let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
         harden_tree(&root.join("app"), uid, gid).unwrap();
-        let mode = |path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let mode = |path| fs::metadata(path).unwrap().permissions().mode() & 0o7777;
         assert_eq!(mode(&inside), 0o755);
-        assert_eq!(mode(&outside), 0o777);
+        assert_eq!(mode(&outside), 0o4777);
         fs::remove_dir_all(&root).unwrap();
         if unsafe { libc::geteuid() } != 0 {
             assert_eq!(harden_bundle(), Err(mac_state::ERR_NOT_ROOT.to_owned()));

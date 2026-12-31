@@ -28,7 +28,8 @@
 //! permitted"), because the script does not count as an app of ours. Then the script makes a
 //! root-owned copy of the bundle's contents (the user can not change it any more) and launchd runs
 //! `service --sense-harden-bundle` from it once: our own signed code, like the updater, which
-//! macOS lets change our own app. The owner check stays the judge of the result.
+//! macOS should let change our own app. The owner check stays the judge of the result. A locked file
+//! (`uchg`) gives the same error, so such flags and old access lists are removed first.
 
 use super::super::{SenseRole, SetupInfo, MAX_SETUP_JSON_BYTES};
 use crate::sense::update::apply_mac::GUARD_LABEL;
@@ -315,7 +316,7 @@ helper=
 drop_helper() {{
   if [ -n "$helper" ]; then
     launchctl bootout "system/{HARDEN_LABEL}" 2>/dev/null || true
-    rm -rf "$helper"
+    rm -rf "$helper" || true
     helper=
   fi
 }}
@@ -353,6 +354,10 @@ harden_with_service() {{
   mkdir -p "{state_dir}" || return 1
   helper=$(mktemp -d "{state_dir}/setup.XXXXXX") || return 1
   cp -R "$app/Contents" "$helper/Contents" || return 1
+  xattr -cr "$helper" 2>/dev/null || true
+  for f in "$helper/Contents" "$helper/Contents/MacOS" "$helper/Contents/MacOS/service"; do
+    if [ -L "$f" ]; then return 1; fi
+  done
   cat > "$helper/job.plist" <<SENSE_JOB || return 1
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -364,6 +369,7 @@ harden_with_service() {{
 <key>RunAtLoad</key><true/>
 </dict></plist>
 SENSE_JOB
+  launchctl bootout "system/{HARDEN_LABEL}" 2>/dev/null || true
   launchctl bootstrap system "$helper/job.plist" || return 1
   n=0
   while ! bundle_is_roots; do
@@ -381,9 +387,13 @@ step=identity-source
 [ ! -L "$src/{app_name}2.toml" ]
 step=harden
 denied=0
+chflags -R nouchg,noschg "$app" 2>/dev/null || true
+chmod -RN "$app" 2>/dev/null || true
 chown -R root:wheel "$app" 2>/dev/null || denied=1
 chmod -R go-w "$app" 2>/dev/null || denied=1
 if [ "$denied" -eq 1 ]; then
+  chown root:wheel "$app" 2>&1 | head -n 1 >&2
+  ls -ldO "$app" >&2 || true
   harden_with_service
   drop_helper
 fi
