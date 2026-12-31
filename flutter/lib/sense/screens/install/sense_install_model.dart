@@ -30,6 +30,11 @@ const int kSenseRetryAfterSeconds = 60;
 /// are macOS only; `upgrade` replaces the whole flow on a computer with an older version.
 enum SenseInstallStep { upgrade, applications, account, role, info, summary, permissions, done }
 
+/// Step name in an `install-failed:<step>` result of the macOS installation (`mac_script`), only
+/// the letters and hyphens a step has; empty for any other error text.
+String senseInstallFailedStep(String result) =>
+    RegExp(r'^install-failed:([a-z-]{1,24})$').firstMatch(result)?.group(1) ?? '';
+
 /// What the employee can do about a refused registration (panel `EnrollErrorCode`).
 enum SenseEnrollAction { retry, relogin, edit, wait, none }
 

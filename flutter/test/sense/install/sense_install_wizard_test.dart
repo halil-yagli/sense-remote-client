@@ -257,6 +257,13 @@ SenseInstallStep? currentStep(WidgetTester tester) {
 }
 
 void main() {
+  test('a failed macOS installation step is read from its code (#212)', () {
+    expect(senseInstallFailedStep('install-failed:identity-source'), 'identity-source');
+    expect(senseInstallFailedStep('install-failed:/Users/x'), '');
+    expect(senseInstallFailedStep('osascript: other'), '');
+    expect(kSenseInstallTr['error-install-failed:harden'], contains('Uygulama Yönetimi'));
+  });
+
   group('model', () {
     test('install options with panel locations', () {
       final o = SenseInstallOptions.fromJson(jsonEncode({

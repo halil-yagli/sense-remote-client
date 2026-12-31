@@ -376,6 +376,22 @@ pub fn sense_install_state_exit_code(args: &[String]) -> Option<i32> {
     })
 }
 
+/// Sense Remote (Sürüm 25, #212): `service --sense-harden-bundle`; `None` = another call.
+pub fn sense_harden_exit_code(args: &[String]) -> Option<i32> {
+    if args.get(1).map(String::as_str)
+        != Some(crate::sense::identity::mac_script::SERVICE_ARG_HARDEN)
+    {
+        return None;
+    }
+    Some(match crate::sense::install_mac::harden_bundle() {
+        Ok(()) => 0,
+        Err(err) => {
+            eprintln!("Sense Remote: bundle not handed to root: {err}");
+            1
+        }
+    })
+}
+
 /// Sense Remote (update plan 2026-11-21, §5.2): `service --sense-update-guard`. `None` = another
 /// call, otherwise the exit code. `sense` is private to the library, so the `service` binary
 /// comes through here; `args` includes the program name.

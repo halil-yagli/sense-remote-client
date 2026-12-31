@@ -253,6 +253,43 @@ pub fn untrusted_bundle_paths() -> Vec<String> {
         .collect()
 }
 
+/// Sürüm 25 (#212): root side of `service --sense-harden-bundle`. Hands `/Applications/<app>.app`
+/// to `root:wheel` and removes group / other write access. In this process and not with `chown`:
+/// App Management then sees our own signature. The path is fixed, nothing comes from outside.
+pub fn harden_bundle() -> Result<(), String> {
+    if unsafe { libc::geteuid() } != 0 {
+        return Err(mac_state::ERR_NOT_ROOT.to_owned());
+    }
+    harden_tree(
+        std::path::Path::new(&format!("/Applications/{}.app", crate::get_app_name())),
+        0,
+        0,
+    )
+    .map_err(|err| err.to_string())
+}
+
+/// A folder changes hands before it is read, so its old owner can not add to it afterwards.
+/// Symbolic links are changed themselves, never followed.
+fn harden_tree(path: &std::path::Path, uid: u32, gid: u32) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::os::unix::fs::lchown(path, Some(uid), Some(gid))?;
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() {
+        return Ok(());
+    }
+    // Nothing in the bundle needs setuid / setgid; with root as owner it would be a way in.
+    let mode = meta.permissions().mode() & 0o7777;
+    if mode & 0o6022 != 0 {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & !0o6022))?;
+    }
+    if meta.is_dir() {
+        for entry in std::fs::read_dir(path)? {
+            harden_tree(&entry?.path(), uid, gid)?;
+        }
+    }
+    Ok(())
+}
+
 /// Leaves the setup wizard (`sense::finish_install` on macOS, after `enroll::finish`). The
 /// wizard runs inside the installed app with the role it had at its own start, so it never
 /// continues as the app: it exits, and with `open_app` a new instance starts first and reads
@@ -355,6 +392,30 @@ mod tests {
                 store_install_state("host", &hex),
                 Err(mac_state::ERR_NOT_ROOT.to_owned())
             );
+        }
+    }
+
+    #[test]
+    fn harden_tree_removes_write_access_and_follows_no_link() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let root = std::env::temp_dir().join(format!("sense-harden-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("app/Contents")).unwrap();
+        let (inside, outside) = (root.join("app/Contents/service"), root.join("outside"));
+        for file in [&inside, &outside] {
+            fs::write(file, "x").unwrap();
+            fs::set_permissions(file, fs::Permissions::from_mode(0o4777)).unwrap();
+        }
+        std::os::unix::fs::symlink(&outside, root.join("app/link")).unwrap();
+        // Our own uid and gid: allowed without root.
+        let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+        harden_tree(&root.join("app"), uid, gid).unwrap();
+        let mode = |path| fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode(&inside), 0o755);
+        assert_eq!(mode(&outside), 0o4777);
+        fs::remove_dir_all(&root).unwrap();
+        if unsafe { libc::geteuid() } != 0 {
+            assert_eq!(harden_bundle(), Err(mac_state::ERR_NOT_ROOT.to_owned()));
         }
     }
 
