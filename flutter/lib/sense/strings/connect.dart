@@ -61,6 +61,7 @@ abstract final class SenseConnectStrings {
 
   /// K5: the stock "remember password" stays (off by default); the password never goes to the panel.
   static const String rememberPassword = 'Parolayı bu bilgisayarda hatırla';
+  static const String rememberPasswordPhone = 'Parolayı bu telefonda hatırla';
   static const String connect = 'Bağlan';
   static const String giveUp = 'Vazgeç';
 

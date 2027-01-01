@@ -50,6 +50,22 @@ class _FakeBind extends Fake implements RustdeskImpl {
   @override
   Future<String?> sessionGetViewStyle({required SessionID sessionId, dynamic hint}) async => kRemoteViewStyleAdaptive;
 
+  bool kept = false;
+
+  @override
+  Future<bool?> sessionGetRemember({required SessionID sessionId, dynamic hint}) async => kept;
+
+  @override
+  Future<void> mainSetLocalOption({required String key, required String value, dynamic hint}) async {
+    options[key] = value;
+    log.add('$key=$value');
+  }
+
+  final Map<String, String> options = {};
+
+  @override
+  String mainGetLocalOption({required String key, dynamic hint}) => options[key] ?? '';
+
   // The test sets the lists itself.
   @override
   bool isDisableGroupPanel({dynamic hint}) => true;
@@ -235,13 +251,39 @@ void main() {
       b.dispose();
     });
 
-    test('the password is never kept and the phone is never trusted', () async {
+    test('the person decides about the password, the phone is never trusted', () async {
       final host = SensePhoneConnectHost('peerE', gFFI);
       host.login('örnek-parola', true);
+      host.login('örnek-parola', false);
       host.send2fa('123456', true);
-      expect(bridge.log, ['login:remember=false', '2fa:trust=false']);
+      expect(bridge.log, ['login:remember=true', 'login:remember=false', '2fa:trust=false']);
       expect(host.trustAvailable, isFalse);
-      expect(await host.remembered(), isFalse);
+      bridge.kept = true;
+      addTearDown(() => bridge.kept = false);
+      expect(await host.remembered(), isTrue);
+    });
+
+    test('signing out forgets the passwords, before and after', () async {
+      const forget = 'sense-forget-computer-passwords=Y';
+      await senseMobileSignOut(() async => bridge.log.add('out:$senseMobileSigningOut'));
+      expect(bridge.log, [forget, 'out:true', forget]);
+      expect(senseMobileSigningOut, isFalse);
+      bridge.log.clear();
+      await expectLater(senseMobileSignOut(() async => throw StateError('x')), throwsStateError);
+      expect(bridge.log, [forget, forget]);
+      expect(senseMobileSigningOut, isFalse);
+    });
+
+    test('another account does not get the passwords of the one before', () async {
+      const forget = 'sense-forget-computer-passwords=Y';
+      addTearDown(bridge.options.clear);
+      await senseMobilePasswordsOf('ayse');
+      bridge.log.clear();
+      await senseMobilePasswordsOf('ayse');
+      await senseMobilePasswordsOf('');
+      expect(bridge.log, isEmpty);
+      await senseMobilePasswordsOf('mehmet');
+      expect(bridge.log, [forget, '$kSensePasswordsOfKey=mehmet']);
     });
   });
 

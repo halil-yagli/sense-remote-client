@@ -4061,7 +4061,9 @@ impl LoginConfigHandler {
         #[cfg(feature = "flutter")]
         {
             // sync connected password to personal ab automatically if it is not shared password
-            if !self.skips_saved_password()
+            // Sense Remote (#213): not where secrets have their own store (iPhone).
+            if !hbb_common::sense_secrets::on()
+                && !self.skips_saved_password()
                 && !config.password.is_empty()
                 && !self.password_source.is_shared_ab(&password, &hash)
                 && !self.password_source.is_personal_ab(&password)
