@@ -20,6 +20,13 @@ import 'mobile_sheet.dart';
 import 'mobile_ui.dart';
 import 'settings_view.dart';
 
+/// Signing out on the phone also forgets the computers' passwords in its Keychain
+/// (`FORGET_COMPUTERS` in `sense_secrets.rs`). A sign-in that only expired keeps them.
+Future<void> senseMobileSignOut(Future<void> Function() signOut) async {
+  await bind.mainSetLocalOption(key: 'sense-forget-computer-passwords', value: 'Y');
+  await signOut();
+}
+
 class SenseMobileHome extends StatefulWidget {
   const SenseMobileHome({super.key});
 
@@ -122,7 +129,7 @@ class _SignedInState extends State<_SignedIn> {
               },
               onLicenses: () => _link(kSenseLicenseUrl),
               onSource: () => _link(kSenseSourceUrl),
-              onSignOut: const SenseAccountBridge().signOut,
+              onSignOut: () => senseMobileSignOut(const SenseAccountBridge().signOut),
             ),
           ],
         ),

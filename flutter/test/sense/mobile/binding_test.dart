@@ -50,6 +50,15 @@ class _FakeBind extends Fake implements RustdeskImpl {
   @override
   Future<String?> sessionGetViewStyle({required SessionID sessionId, dynamic hint}) async => kRemoteViewStyleAdaptive;
 
+  bool kept = false;
+
+  @override
+  Future<bool?> sessionGetRemember({required SessionID sessionId, dynamic hint}) async => kept;
+
+  @override
+  Future<void> mainSetLocalOption({required String key, required String value, dynamic hint}) async =>
+      log.add('$key=$value');
+
   // The test sets the lists itself.
   @override
   bool isDisableGroupPanel({dynamic hint}) => true;
@@ -235,13 +244,21 @@ void main() {
       b.dispose();
     });
 
-    test('the password is never kept and the phone is never trusted', () async {
+    test('the person decides about the password, the phone is never trusted', () async {
       final host = SensePhoneConnectHost('peerE', gFFI);
       host.login('örnek-parola', true);
+      host.login('örnek-parola', false);
       host.send2fa('123456', true);
-      expect(bridge.log, ['login:remember=false', '2fa:trust=false']);
+      expect(bridge.log, ['login:remember=true', 'login:remember=false', '2fa:trust=false']);
       expect(host.trustAvailable, isFalse);
-      expect(await host.remembered(), isFalse);
+      bridge.kept = true;
+      addTearDown(() => bridge.kept = false);
+      expect(await host.remembered(), isTrue);
+    });
+
+    test('signing out forgets the passwords first', () async {
+      await senseMobileSignOut(() async => bridge.log.add('out'));
+      expect(bridge.log, ['sense-forget-computer-passwords=Y', 'out']);
     });
   });
 

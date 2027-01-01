@@ -20,7 +20,7 @@ import 'dart:convert' show jsonDecode;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../../../common.dart' show translate;
+import '../../../../common.dart' show isMobile, translate;
 import '../../../components/sense_dialog.dart';
 import '../../../diag_log.dart' show senseUiEvent;
 import '../../../sense.dart';
@@ -1156,7 +1156,7 @@ class _SenseConnectCardViewState extends State<SenseConnectCardView> {
           alignment: Alignment.centerLeft,
           child: SenseDialogCheck(
               key: const Key('sense-connect-remember'),
-              label: SenseConnectStrings.rememberPassword,
+              label: isMobile ? SenseConnectStrings.rememberPasswordPhone : SenseConnectStrings.rememberPassword,
               value: _c.remember,
               onChanged: _c.setRemember),
         ));

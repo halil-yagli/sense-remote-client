@@ -82,19 +82,14 @@ Future<void> senseOpenMobileSession(BuildContext context,
   }
 }
 
-/// The phone never keeps a computer's password and is no trusted device of it.
+/// The phone is no trusted device of a computer. A password the person chose to keep is in the
+/// Keychain of this phone only (`sense_secrets.rs`).
 @visibleForTesting
 class SensePhoneConnectHost extends SenseFfiConnectHost {
   SensePhoneConnectHost(super.id, super.ffi);
 
   @override
   bool get trustAvailable => false;
-
-  @override
-  Future<bool> remembered() async => false;
-
-  @override
-  void login(String password, bool remember) => super.login(password, false);
 
   @override
   void send2fa(String code, bool trust) => super.send2fa(code, false);

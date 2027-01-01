@@ -1,7 +1,7 @@
 //! Sense Remote (#198): the iPhone app's secrets are in the Keychain, its settings outside iCloud
 //! and computer backups.
 //!
-//! - The sign-in token and the device's secret key: Keychain items of this device only
+//! - The sign-in token, the device's secret key and the computers' kept passwords: Keychain items of this device only
 //!   (`WhenUnlockedThisDeviceOnly`, not synchronised), through `hbb_common::sense_secrets`. When
 //!   the Keychain refuses there is no fallback to a file: the person signs in again.
 //! - Keychain items outlive the app. [`MARKER`] lies in the app's own directory, which goes with
