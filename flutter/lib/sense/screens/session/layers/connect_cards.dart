@@ -365,6 +365,7 @@ class SenseConnectController extends ChangeNotifier {
   int? _retryIn;
   int _backoff = 1;
   bool remember = false;
+  bool _rememberChosen = false;
   bool trust = false;
   Timer? _timer;
   bool _disposed = false;
@@ -442,8 +443,14 @@ class SenseConnectController extends ChangeNotifier {
   void _run() {
     if (_disposed) return;
     _timer ??= Timer.periodic(SenseLinkTiming.tick, (_) => tick());
+    _askRemembered();
+  }
+
+  /// The stored choice, until the person makes one. Asked again when the password card opens: on
+  /// the phone the session does not exist yet when the controller starts.
+  void _askRemembered() {
     host.remembered().then((v) {
-      if (_disposed) return;
+      if (_disposed || _rememberChosen) return;
       remember = v;
       _notify();
     }).catchError((_) {});
@@ -531,6 +538,7 @@ class SenseConnectController extends ChangeNotifier {
     // S21: the lost / ended card gives its place to the question: one card at a time. S22: after
     // a refusal the session layers must not connect again by themselves either.
     if (loginCard || isRefused) _layer?.yieldToConnectCard(refused: isRefused);
+    if (card == SenseConnectCard.password || card == SenseConnectCard.passwordWrong) _askRemembered();
     _loginSent = false;
     relayFirst = type == 'relay-hint2';
     busySince = card == SenseConnectCard.busy ? senseBusySinceOf(text) : null;
@@ -783,6 +791,7 @@ class SenseConnectController extends ChangeNotifier {
 
   void setRemember(bool v) {
     remember = v;
+    _rememberChosen = true;
     _notify();
   }
 

@@ -54,10 +54,13 @@ import 'session_view.dart';
 Future<void>? _closing;
 bool _opening = false;
 
+/// The person is signing out: no connection opens (it could keep a password after them).
+bool senseMobileSigningOut = false;
+
 /// [relay]: this one connection goes over the relay server.
 Future<void> senseOpenMobileSession(BuildContext context,
     {required String id, required String name, bool relay = false}) async {
-  if (_opening) return;
+  if (_opening || senseMobileSigningOut) return;
   _opening = true;
   try {
     final navigator = Navigator.of(context);

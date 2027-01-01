@@ -90,6 +90,22 @@ void main() {
       expect(c.card, SenseConnectCard.password);
     });
 
+    test('the password card shows the stored remember choice, never over the own one', () async {
+      final host = FakeConnectHost();
+      final c = _controller(host);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.remember, isFalse);
+      // The session exists only now; its stored password turned out wrong.
+      host.rememberedValue = true;
+      c.onMessage('re-input-password', 'Wrong Password', '', false);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.remember, isTrue);
+      c.setRemember(false);
+      c.onMessage('re-input-password', 'Wrong Password', '', false);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.remember, isFalse);
+    });
+
     test('password: login with the remember choice, then Bağlanılıyor at step 1', () {
       final host = FakeConnectHost();
       final c = _controller(host);

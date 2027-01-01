@@ -56,8 +56,15 @@ class _FakeBind extends Fake implements RustdeskImpl {
   Future<bool?> sessionGetRemember({required SessionID sessionId, dynamic hint}) async => kept;
 
   @override
-  Future<void> mainSetLocalOption({required String key, required String value, dynamic hint}) async =>
-      log.add('$key=$value');
+  Future<void> mainSetLocalOption({required String key, required String value, dynamic hint}) async {
+    options[key] = value;
+    log.add('$key=$value');
+  }
+
+  final Map<String, String> options = {};
+
+  @override
+  String mainGetLocalOption({required String key, dynamic hint}) => options[key] ?? '';
 
   // The test sets the lists itself.
   @override
@@ -256,9 +263,27 @@ void main() {
       expect(await host.remembered(), isTrue);
     });
 
-    test('signing out forgets the passwords first', () async {
-      await senseMobileSignOut(() async => bridge.log.add('out'));
-      expect(bridge.log, ['sense-forget-computer-passwords=Y', 'out']);
+    test('signing out forgets the passwords, before and after', () async {
+      const forget = 'sense-forget-computer-passwords=Y';
+      await senseMobileSignOut(() async => bridge.log.add('out:$senseMobileSigningOut'));
+      expect(bridge.log, [forget, 'out:true', forget]);
+      expect(senseMobileSigningOut, isFalse);
+      bridge.log.clear();
+      await expectLater(senseMobileSignOut(() async => throw StateError('x')), throwsStateError);
+      expect(bridge.log, [forget, forget]);
+      expect(senseMobileSigningOut, isFalse);
+    });
+
+    test('another account does not get the passwords of the one before', () async {
+      const forget = 'sense-forget-computer-passwords=Y';
+      addTearDown(bridge.options.clear);
+      await senseMobilePasswordsOf('ayse');
+      bridge.log.clear();
+      await senseMobilePasswordsOf('ayse');
+      await senseMobilePasswordsOf('');
+      expect(bridge.log, isEmpty);
+      await senseMobilePasswordsOf('mehmet');
+      expect(bridge.log, [forget, '$kSensePasswordsOfKey=mehmet']);
     });
   });
 

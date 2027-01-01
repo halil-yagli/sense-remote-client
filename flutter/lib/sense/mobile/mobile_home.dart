@@ -1,5 +1,7 @@
 // Sense Remote: first screen of the iPhone app (Controller only, #198): sign-in, then the two
 // tabs. main.dart opens it on iOS only; desktop and Android keep their own home.
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:get/get.dart';
@@ -18,13 +20,37 @@ import 'computers_page.dart';
 import 'login_view.dart';
 import 'mobile_sheet.dart';
 import 'mobile_ui.dart';
+import 'session/session_page.dart' show senseMobileSigningOut;
 import 'settings_view.dart';
 
 /// Signing out on the phone also forgets the computers' passwords in its Keychain
 /// (`FORGET_COMPUTERS` in `sense_secrets.rs`). A sign-in that only expired keeps them.
+/// Again at the end: a connection that was just being made may have stored one meanwhile; no new
+/// one opens until it is over.
 Future<void> senseMobileSignOut(Future<void> Function() signOut) async {
-  await bind.mainSetLocalOption(key: 'sense-forget-computer-passwords', value: 'Y');
-  await signOut();
+  senseMobileSigningOut = true;
+  try {
+    await _forgetComputerPasswords();
+    await signOut();
+  } finally {
+    senseMobileSigningOut = false;
+    await _forgetComputerPasswords();
+  }
+}
+
+Future<void> _forgetComputerPasswords() =>
+    bind.mainSetLocalOption(key: 'sense-forget-computer-passwords', value: 'Y');
+
+/// Whose passwords this phone keeps: another person's sign-in (the one before may only have
+/// expired) starts without them.
+@visibleForTesting
+const String kSensePasswordsOfKey = 'sense-computer-passwords-of';
+
+@visibleForTesting
+Future<void> senseMobilePasswordsOf(String account) async {
+  if (account.isEmpty || bind.mainGetLocalOption(key: kSensePasswordsOfKey) == account) return;
+  await _forgetComputerPasswords();
+  await bind.mainSetLocalOption(key: kSensePasswordsOfKey, value: account);
 }
 
 class SenseMobileHome extends StatefulWidget {
@@ -89,6 +115,12 @@ class _SignedInState extends State<_SignedIn> {
   Widget? _sheet;
   late bool _ghost = senseGhostStartWanted();
   late bool _direct = bind.mainGetLocalOption(key: kOptionTouchMode) == 'Y';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(senseMobilePasswordsOf(widget.account));
+  }
 
   Future<void> _link(String url) async {
     var ok = false;
