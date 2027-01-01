@@ -30,6 +30,10 @@
 //! `service --sense-harden-bundle` from it once: our own signed code, like the updater, which
 //! macOS should let change our own app. The owner check stays the judge of the result. A locked file
 //! (`uchg`) gives the same error, so such flags and old access lists are removed first.
+//!
+//! Sürüm 26 (#212): the copy is a signed bundle for macOS, and one more file next to `Contents`
+//! breaks its seal: Gatekeeper then calls it damaged and stops the helper. The job's plist lies
+//! beside the copy, and the script checks the seal itself before launchd starts anything.
 
 use super::super::{SenseRole, SetupInfo, MAX_SETUP_JSON_BYTES};
 use crate::sense::update::apply_mac::GUARD_LABEL;
@@ -316,7 +320,7 @@ helper=
 drop_helper() {{
   if [ -n "$helper" ]; then
     launchctl bootout "system/{HARDEN_LABEL}" 2>/dev/null || true
-    rm -rf "$helper" || true
+    rm -rf "$helper" "$helper.plist" || true
     helper=
   fi
 }}
@@ -358,7 +362,8 @@ harden_with_service() {{
   for f in "$helper/Contents" "$helper/Contents/MacOS" "$helper/Contents/MacOS/service"; do
     if [ -L "$f" ]; then return 1; fi
   done
-  cat > "$helper/job.plist" <<SENSE_JOB || return 1
+  codesign --verify --deep --strict "$helper" || return 1
+  cat > "$helper.plist" <<SENSE_JOB || return 1
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -370,11 +375,11 @@ harden_with_service() {{
 </dict></plist>
 SENSE_JOB
   launchctl bootout "system/{HARDEN_LABEL}" 2>/dev/null || true
-  launchctl bootstrap system "$helper/job.plist" || return 1
+  launchctl bootstrap system "$helper.plist" || return 1
   n=0
   while ! bundle_is_roots; do
     n=$((n + 1))
-    if [ "$n" -ge 20 ]; then return 1; fi
+    if [ "$n" -ge 30 ]; then return 1; fi
     sleep 1
   done
 }}
@@ -1008,8 +1013,9 @@ mod tests {
                     // `bootstrap` of the helper's job runs the program its plist names.
                     &format!(
                         "echo \"launchctl $*\" >> \"{log}\"\n\
-                         case \"$3\" in */setup.*/job.plist)\n\
+                         case \"$3\" in */setup.*.plist)\n\
                          p=$(sed -n 's:^<string>\\(.*\\)</string><string>.*:\\1:p' \"$3\")\n\
+                         [ \"$(ls -A \"${{p%/Contents/MacOS/service}}\")\" = Contents ] || exit 0\n\
                          \"$p\" {SERVICE_ARG_HARDEN};;\nesac\n\
                          [ \"$1\" != print ]"
                     ),
@@ -1038,6 +1044,15 @@ mod tests {
                     ),
                 );
                 stub(&bin.join("sleep"), "exit 0");
+                // The seal of a bundle (#212): nothing but `Contents` in its root. Checked by the
+                // script and, like Gatekeeper does, again when launchd starts the helper.
+                stub(
+                    &bin.join("codesign"),
+                    &format!(
+                        "echo \"codesign $*\" >> \"{log}\"\n\
+                         for last; do :; done\n[ \"$(ls -A \"$last\")\" = Contents ]"
+                    ),
+                );
                 let env = ScriptEnv {
                     path: format!("{}:/usr/bin:/bin", bin.to_str().unwrap()),
                     app_bundle: dir("Applications/SenseRemote.app"),
@@ -1245,6 +1260,7 @@ mod tests {
             assert!(ran.contains("/Library/Application Support/SenseRemote/setup."), "{ran}");
             assert!(!ran.contains("/Applications/"), "{ran}");
             let helper = sandbox.call_index("harden-done ").unwrap();
+            assert!(sandbox.call_index("codesign --verify").unwrap() < helper);
             assert!(helper < sandbox.call_index("service --sense-install-state").unwrap());
             assert!(sandbox
                 .call_index(&format!("launchctl bootout system/{HARDEN_LABEL}"))
