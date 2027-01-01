@@ -899,12 +899,40 @@ pub async fn start_server(is_server: bool, no_server: bool) {
                     hbb_common::sleep(1.0).await;
                     std::thread::spawn(|| start_server(false, true));
                 } else {
+                    // Sense Remote (Sürüm 26, #215): on an installed Mac the session agent serves,
+                    // not this window: closing it would take the computer offline.
+                    #[cfg(target_os = "macos")]
+                    if sense_agent_serves_again().await {
+                        std::thread::spawn(|| start_server(false, true));
+                        return;
+                    }
                     log::info!("try start server");
                     std::thread::spawn(|| start_server(true, false));
                 }
             }
         }
     }
+}
+
+/// Sense Remote (Sürüm 26, #215): macOS "Quit & Reopen" after the Screen Recording permission also
+/// ends the session agent, with exit code 0, and launchd then leaves it stopped until the next
+/// login. Starts it and waits for its IPC; `false` = this window serves, as before.
+#[cfg(target_os = "macos")]
+async fn sense_agent_serves_again() -> bool {
+    if !crate::sense::conn_policy::in_process_server_allowed(&crate::sense::installed_role_state())
+        || !crate::sense::install_mac::start_agent()
+    {
+        return false;
+    }
+    for _ in 0..10 {
+        hbb_common::sleep(1.0).await;
+        if crate::ipc::connect(1000, "").await.is_ok() {
+            log::info!("Sense Remote: the stopped session agent was started again");
+            return true;
+        }
+    }
+    log::warn!("Sense Remote: the session agent does not answer, this window serves");
+    false
 }
 
 #[cfg(windows)]

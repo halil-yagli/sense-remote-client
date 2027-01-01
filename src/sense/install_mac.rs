@@ -327,6 +327,14 @@ pub fn store_install_state(role: &str, setup_hex: &str) -> Result<(), String> {
     })
 }
 
+/// Starts this user's session agent when launchd knows it and it is not running (#215); a running
+/// one is left alone. `false` = not installed or refused.
+pub fn start_agent() -> bool {
+    script_env().is_ok_and(|env| {
+        crate::platform::macos::sense_launchctl_ok(&["kickstart", env.agent_target().as_str()])
+    })
+}
+
 /// FFI `install_sense_restart_agent`: restarts the session agent
 /// (`launchctl kickstart -k gui/<uid>/<label>`) after the Screen Recording permission was
 /// granted. `""` on success, otherwise an error.
