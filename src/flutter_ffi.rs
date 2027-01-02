@@ -3882,10 +3882,15 @@ mod sense_s14_placeholder_tests {
         }
         assert_eq!(main_sense_mac_av_permission("screen".to_owned()).0, "unknown_kind");
         assert_eq!(main_sense_mac_av_request("screen".to_owned()), "unknown_kind");
-        // GUV-Ç (Sürüm 14) filled these two: no role in the test process = closed.
+        // GUV-Ç (Sürüm 14) filled these two: no role on this computer = closed. The role is the
+        // computer's, so a test machine that has Sense Remote installed answers with its own.
         let state: serde_json::Value =
             serde_json::from_str(&main_sense_unconfigured_state()).unwrap();
-        assert_eq!(state["unconfigured"], true);
+        if crate::sense::role_installed() {
+            assert!(state["unconfigured"].is_boolean());
+        } else {
+            assert_eq!(state["unconfigured"], true);
+        }
         let precheck: serde_json::Value =
             serde_json::from_str(&main_sense_enroll_precheck("host".to_owned())).unwrap();
         assert_eq!(precheck["ok"], false);
