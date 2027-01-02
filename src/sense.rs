@@ -905,6 +905,8 @@ pub mod server_select;
 // Sense Remote: maintenance curtain of ghost mode; privacy mode turns it on (wave 3 I10).
 #[cfg(not(target_os = "ios"))]
 pub mod curtain;
+#[cfg(windows)]
+pub mod click_through;
 // Sense Remote (MAC-SONRA-15): the curtain on macOS (pure parts are tested everywhere).
 #[cfg(not(target_os = "ios"))]
 pub mod curtain_mac;

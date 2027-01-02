@@ -1291,6 +1291,11 @@ pub fn handle_mouse_simulation_(evt: &MouseEvent, conn: i32) {
     crate::platform::windows::try_change_desktop();
     let buttons = evt.mask >> 3;
     let evt_type = evt.mask & MOUSE_TYPE_MASK;
+    // Sense Remote (#218): the Host card the Controller cannot see does not swallow its clicks.
+    #[cfg(windows)]
+    crate::sense::click_through::before_peer_event(
+        (evt_type == MOUSE_TYPE_MOVE).then_some((evt.x, evt.y)),
+    );
     let mut en = ENIGO.lock().unwrap();
     #[cfg(target_os = "macos")]
     en.set_ignore_flags(enigo_ignore_flags());

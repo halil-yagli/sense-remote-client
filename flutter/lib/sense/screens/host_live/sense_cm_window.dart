@@ -104,7 +104,22 @@ class SenseCm {
       open.value && (selected.value == connId || selected.value < 0);
 
   /// Shows the collapsed icon at its remembered place (bottom right first).
+  ///
+  /// #218: waits for an open or close that is under way. At the start of a connection the card
+  /// opened while the icon was being placed, and the window ended up at the other one's size.
   static Future<void> showIcon() async {
+    for (var i = 0; _busy && i < 150; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    _busy = true;
+    try {
+      await _placeIcon();
+    } finally {
+      _busy = false;
+    }
+  }
+
+  static Future<void> _placeIcon() async {
     open.value = false;
     edge.value = null;
     senseCmSetNoActivate(true); // #193
@@ -671,9 +686,16 @@ const int _kGwlExStyle = -20;
 /// WS_EX_NOACTIVATE: a click does not make the window the foreground window.
 const int kSenseWsExNoActivate = 0x08000000;
 
-/// Pure: [exStyle] with or without WS_EX_NOACTIVATE.
-int senseCmNoActivateStyle(int exStyle, bool on) =>
-    on ? (exStyle | kSenseWsExNoActivate) : (exStyle & ~kSenseWsExNoActivate);
+/// WS_EX_TRANSPARENT: set by the server process for a moment while the Controller uses the mouse
+/// (#218, src/sense/click_through.rs).
+const int kSenseWsExTransparent = 0x00000020;
+
+/// Pure: [exStyle] with or without WS_EX_NOACTIVATE. The server's momentary WS_EX_TRANSPARENT is
+/// never written back, or the person at the Host could no longer click the card.
+int senseCmNoActivateStyle(int exStyle, bool on) {
+  final base = exStyle & ~kSenseWsExTransparent;
+  return on ? (base | kSenseWsExNoActivate) : (base & ~kSenseWsExNoActivate);
+}
 
 int _cmHwnd = 0;
 
