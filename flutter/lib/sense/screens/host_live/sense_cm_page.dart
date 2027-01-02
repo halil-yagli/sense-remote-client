@@ -34,6 +34,7 @@ import 'data/files.dart';
 import 'data/overlay.dart';
 import 'data/peer_state.dart';
 import '../shared/call/cam_indicator.dart' show senseHostCamOn;
+import 'sense_cm_auto.dart';
 import 'sense_cm_geometry.dart';
 import 'sense_cm_window.dart';
 import 'sense_cm_panel.dart';
@@ -114,7 +115,13 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
       ..start();
     // The card's times and the recording strip tick every second.
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && (SenseCm.open.value || _anyRecording())) setState(() {});
+      // #218: also while somebody waits, so an open refused by a busy window is tried again.
+      if (mounted &&
+          (SenseCm.open.value ||
+              _anyRecording() ||
+              gFFI.serverModel.clients.any(senseCmNeedsAttention))) {
+        setState(() {});
+      }
     });
   }
 
@@ -225,12 +232,28 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
     });
   }
 
-  /// A peer waiting for an answer (access, voice call) opens the card.
+  final SenseCmAutoCard _auto = SenseCmAutoCard();
+
+  Set<int> _waitingIds(Iterable<Client> clients) =>
+      {for (final c in clients) if (senseCmNeedsAttention(c)) c.id};
+
+  /// A peer waiting for an answer (access, voice call) opens the card; once nobody waits, a card
+  /// that opened this way goes back to the icon (#218).
   void _autoOpen(List<Client> clients) {
-    if (!clients.any(senseCmNeedsAttention) || SenseCm.open.value) return;
+    final step = _auto.next(
+        attention: _auto.attention(_waitingIds(clients)),
+        open: SenseCm.open.value,
+        opening: SenseCm.opening,
+        live: clients.any((c) => c.authorized && !c.disconnected),
+        inCall: clients.any((c) => !c.disconnected && c.inVoiceCall));
+    if (step == SenseCmAutoStep.none) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || SenseCm.open.value) return;
-      SenseCm.openPanel();
+      if (!mounted) return;
+      if (step == SenseCmAutoStep.open) {
+        if (!SenseCm.open.value) SenseCm.openPanel();
+      } else {
+        SenseCm.closePanel();
+      }
     });
   }
 
@@ -336,7 +359,10 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
                 ? SenseCm.endedSecondsLeft(DateTime.now())
                 : null,
             actions: SenseHostCardActions(
-              onMinimize: _logged(SenseHostLiveStrings.minimize, SenseCm.closePanel),
+              onMinimize: _logged(SenseHostLiveStrings.minimize, () {
+                _auto.dismiss(_waitingIds(clients));
+                SenseCm.closePanel();
+              }),
               onDragStart: windowManager.startDragging,
               // O6: every connection that is on (screen, terminal, tunnel).
               onEnd: _logged(

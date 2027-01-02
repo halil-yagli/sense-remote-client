@@ -13,6 +13,7 @@ import 'package:flutter_hbb/sense/screens/host_live/data/end_summary.dart';
 import 'package:flutter_hbb/sense/screens/host_live/data/files.dart';
 import 'package:flutter_hbb/sense/screens/host_live/data/overlay.dart';
 import 'package:flutter_hbb/sense/screens/host_live/data/peer_state.dart';
+import 'package:flutter_hbb/sense/screens/host_live/sense_cm_auto.dart';
 import 'package:flutter_hbb/sense/screens/host_live/sense_cm_ended.dart';
 import 'package:flutter_hbb/sense/screens/host_live/sense_cm_geometry.dart';
 import 'package:flutter_hbb/sense/screens/host_live/sense_cm_page.dart';
@@ -248,6 +249,73 @@ void main() {
         (first.$2, 1.0),
         (second.$2, 1.5),
       ]);
+    });
+  });
+
+  group('#218 the card that opened by itself', () {
+    SenseCmAutoStep step(SenseCmAutoCard a,
+            {bool attention = false, bool open = false, bool live = true, bool inCall = false}) =>
+        a.next(attention: attention, open: open, live: live, inCall: inCall);
+
+    test('closes once the login is accepted, and retries while the window is busy', () {
+      final a = SenseCmAutoCard();
+      expect(step(a, attention: true, live: false), SenseCmAutoStep.open);
+      expect(step(a, attention: true, open: true, live: false), SenseCmAutoStep.none);
+      expect(step(a, open: true), SenseCmAutoStep.close);
+      expect(step(a, open: true), SenseCmAutoStep.close);
+      expect(step(a), SenseCmAutoStep.none);
+      // Opened by hand afterwards: stays.
+      expect(step(a, open: true), SenseCmAutoStep.none);
+    });
+
+    test('a login accepted while the card is still opening closes it too', () {
+      final a = SenseCmAutoCard();
+      expect(step(a, attention: true, live: false), SenseCmAutoStep.open);
+      expect(a.next(attention: false, open: false, live: true, inCall: false, opening: true),
+          SenseCmAutoStep.none);
+      expect(step(a, open: true), SenseCmAutoStep.close);
+    });
+
+    test('opened by hand after it went back to the icon: stays open', () {
+      final a = SenseCmAutoCard();
+      step(a, attention: true, live: false);
+      expect(step(a, open: true), SenseCmAutoStep.close);
+      // The page is built once when the card closes.
+      expect(step(a), SenseCmAutoStep.none);
+      expect(step(a, open: true), SenseCmAutoStep.none);
+    });
+
+    test('"–" keeps it closed for who waits now, not for the next one', () {
+      final a = SenseCmAutoCard();
+      expect(a.attention({1}), isTrue);
+      a.dismiss({1});
+      expect(a.attention({1}), isFalse);
+      expect(a.attention({1, 2}), isTrue);
+      expect(a.attention({}), isFalse);
+      expect(a.attention({1}), isTrue);
+    });
+
+    test('a card opened by hand is left alone', () {
+      final a = SenseCmAutoCard();
+      expect(step(a, open: true), SenseCmAutoStep.none);
+      expect(step(a, attention: true, open: true), SenseCmAutoStep.none);
+      expect(step(a, open: true), SenseCmAutoStep.none);
+    });
+
+    test('stays for a call that was answered and for the ended card', () {
+      final call = SenseCmAutoCard();
+      step(call, attention: true);
+      expect(step(call, open: true, inCall: true), SenseCmAutoStep.none);
+      expect(step(call, open: true), SenseCmAutoStep.none);
+      final ended = SenseCmAutoCard();
+      step(ended, attention: true, live: false);
+      expect(step(ended, open: true, live: false), SenseCmAutoStep.none);
+    });
+
+    test('the momentary click-through bit is never written back', () {
+      expect(senseCmNoActivateStyle(0x80000 | kSenseWsExTransparent, true),
+          0x80000 | kSenseWsExNoActivate);
+      expect(senseCmNoActivateStyle(0x80000 | kSenseWsExTransparent, false), 0x80000);
     });
   });
 
