@@ -99,6 +99,9 @@ class SenseCm {
   static SenseCmAnchor get anchor => _anchor;
   static bool _busy = false;
 
+  /// The window is opening, closing or being placed.
+  static bool get busy => _busy;
+
   /// True when a chat message for [connId] is on screen right now.
   static bool isShowingChat(int connId) =>
       open.value && (selected.value == connId || selected.value < 0);

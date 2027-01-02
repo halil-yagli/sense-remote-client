@@ -234,12 +234,16 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
 
   final SenseCmAutoCard _auto = SenseCmAutoCard();
 
+  Set<int> _waitingIds(Iterable<Client> clients) =>
+      {for (final c in clients) if (senseCmNeedsAttention(c)) c.id};
+
   /// A peer waiting for an answer (access, voice call) opens the card; once nobody waits, a card
   /// that opened this way goes back to the icon (#218).
   void _autoOpen(List<Client> clients) {
     final step = _auto.next(
-        attention: clients.any(senseCmNeedsAttention),
+        attention: _auto.attention(_waitingIds(clients)),
         open: SenseCm.open.value,
+        busy: SenseCm.busy,
         live: clients.any((c) => c.authorized && !c.disconnected),
         inCall: clients.any((c) => !c.disconnected && c.inVoiceCall));
     if (step == SenseCmAutoStep.none) return;
@@ -355,7 +359,10 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
                 ? SenseCm.endedSecondsLeft(DateTime.now())
                 : null,
             actions: SenseHostCardActions(
-              onMinimize: _logged(SenseHostLiveStrings.minimize, SenseCm.closePanel),
+              onMinimize: _logged(SenseHostLiveStrings.minimize, () {
+                _auto.dismiss(_waitingIds(clients));
+                SenseCm.closePanel();
+              }),
               onDragStart: windowManager.startDragging,
               // O6: every connection that is on (screen, terminal, tunnel).
               onEnd: _logged(

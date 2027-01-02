@@ -4,16 +4,17 @@
 //! Controller's clicks. The Controller therefore met dead spots it could not see: a button of
 //! Chrome or any other program that happened to be under the card. While the Controller uses the
 //! mouse over the card, the window gets WS_EX_TRANSPARENT, so the system gives the event to the
-//! window below. It is taken off shortly after the Controller's last event: the person at the
-//! Host keeps seeing the card and can use it. When the Controller asked to see the card (#151),
+//! window below. It is taken off as soon as the Controller leaves the card or stops, or the person
+//! at the Host moves the mouse: that person keeps seeing the card and can use it. When the Controller asked to see the card (#151),
 //! the card is in the picture and nothing is changed here.
 
 use std::{
+    collections::VecDeque,
     sync::Mutex,
     time::{Duration, Instant},
 };
 use winapi::{
-    shared::windef::{HWND, POINT},
+    shared::windef::{HWND, POINT, RECT},
     um::{
         handleapi::CloseHandle,
         processthreadsapi::OpenProcess,
@@ -21,7 +22,7 @@ use winapi::{
         winnt::PROCESS_QUERY_LIMITED_INFORMATION,
         winuser::{
             GetAncestor, GetClassNameW, GetCursorPos, GetWindowDisplayAffinity, GetWindowLongPtrW,
-            GetWindowThreadProcessId, IsHungAppWindow, IsWindow, SetLayeredWindowAttributes,
+            GetWindowRect, GetWindowThreadProcessId, IsHungAppWindow, IsWindow, SetLayeredWindowAttributes,
             SetWindowLongPtrW, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, LWA_ALPHA, WS_EX_LAYERED,
             WS_EX_TRANSPARENT,
         },
@@ -32,70 +33,134 @@ use winapi::{
 const RUNNER_CLASS: &str = "FLUTTER_RUNNER_WIN32_WINDOW";
 /// WDA_EXCLUDEFROMCAPTURE
 const EXCLUDED: u32 = 0x11;
-/// How long after the Controller's last event the card takes clicks again.
+/// How long after the Controller's last event over it the card takes clicks again.
 const HOLD: Duration = Duration::from_millis(700);
 const TICK: Duration = Duration::from_millis(100);
+
+/// After the person at the Host moved the mouse, the card takes clicks for at least this long.
+const HOST_TURN: Duration = Duration::from_secs(2);
+/// The pointer this far from every recent target of the Controller was moved at the Host.
+const NEAR: i32 = 4;
+const TARGETS: usize = 32;
 
 struct Passing {
     hwnd: usize,
     last: Instant,
 }
 
-static PASSING: Mutex<Option<Passing>> = Mutex::new(None);
+struct State {
+    passing: Option<Passing>,
+    /// Where the Controller last moved the pointer to (newest last).
+    targets: VecDeque<(i32, i32)>,
+    host_until: Option<Instant>,
+}
+
+static STATE: Mutex<State> = Mutex::new(State {
+    passing: None,
+    targets: VecDeque::new(),
+    host_until: None,
+});
 
 /// Called before each mouse event of the Controller is injected. `target` is where the event goes
 /// to; `None` means where the pointer is now.
 pub fn before_peer_event(target: Option<(i32, i32)>) {
-    let mut passing = PASSING.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(p) = passing.as_mut() {
-        p.last = Instant::now();
+    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(t) = target {
+        if state.targets.len() == TARGETS {
+            state.targets.pop_front();
+        }
+        state.targets.push_back(t);
     }
-    let Some(hwnd) = hidden_card_at(target) else {
+    let Some(at) = target.or_else(cursor) else {
+        return;
+    };
+    if let Some(p) = state.passing.as_mut() {
+        if in_window(p.hwnd as HWND, at) {
+            p.last = Instant::now();
+        } else if take_back(p.hwnd as HWND) {
+            // Off the card: the person at the Host can use it at once.
+            state.passing = None;
+        }
+        return;
+    }
+    if state.host_until.map_or(false, |t| Instant::now() < t) {
+        return;
+    }
+    let Some(hwnd) = hidden_card_at(at) else {
         return;
     };
     if !set_pass(hwnd, true) {
         return;
     }
-    let watched = passing.is_some();
-    *passing = Some(Passing {
+    state.passing = Some(Passing {
         hwnd: hwnd as usize,
         last: Instant::now(),
     });
-    if !watched && std::thread::Builder::new()
+    if std::thread::Builder::new()
         .name("sense-click-through".into())
-        .spawn(restore_when_idle)
+        .spawn(restore)
         .is_err()
+        && take_back(hwnd)
     {
-        set_pass(hwnd, false);
-        *passing = None;
+        state.passing = None;
     }
 }
 
-fn restore_when_idle() {
+/// Gives the clicks back to the card: the Controller stopped, or the person at the Host moved the
+/// mouse. Tried again on the next tick while the card's process does not answer.
+fn restore() {
     loop {
         std::thread::sleep(TICK);
-        let mut passing = PASSING.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(p) = passing.as_ref() else { return };
-        if p.last.elapsed() >= HOLD {
-            set_pass(p.hwnd as HWND, false);
-            *passing = None;
+        let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(p) = state.passing.as_ref() else {
+            return;
+        };
+        let host = cursor().map_or(false, |c| moved_at_host(c, &state.targets));
+        if host {
+            state.host_until = Some(Instant::now() + HOST_TURN);
+        }
+        if (host || p.last.elapsed() >= HOLD) && take_back(p.hwnd as HWND) {
+            state.passing = None;
             return;
         }
     }
 }
 
+/// Several targets are kept: the pointer may still be on its way to the newest one. Without any
+/// (relative mouse mode) nothing can be told.
+fn moved_at_host(cursor: (i32, i32), targets: &VecDeque<(i32, i32)>) -> bool {
+    !targets.is_empty()
+        && !targets
+            .iter()
+            .any(|t| (t.0 - cursor.0).abs() <= NEAR && (t.1 - cursor.1).abs() <= NEAR)
+}
+
+/// True when the card takes clicks again, or is gone.
+fn take_back(hwnd: HWND) -> bool {
+    set_pass(hwnd, false) || unsafe { IsWindow(hwnd) } == 0
+}
+
+fn cursor() -> Option<(i32, i32)> {
+    let mut pt = POINT { x: 0, y: 0 };
+    (unsafe { GetCursorPos(&mut pt) } != 0).then_some((pt.x, pt.y))
+}
+
+fn in_window(hwnd: HWND, at: (i32, i32)) -> bool {
+    let mut r = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    unsafe { GetWindowRect(hwnd, &mut r) != 0 }
+        && (r.left..r.right).contains(&at.0)
+        && (r.top..r.bottom).contains(&at.1)
+}
+
 /// Our own card or icon at the point, when it is left out of the picture.
-fn hidden_card_at(target: Option<(i32, i32)>) -> Option<HWND> {
+fn hidden_card_at(at: (i32, i32)) -> Option<HWND> {
     unsafe {
-        let mut pt = POINT { x: 0, y: 0 };
-        match target {
-            Some((x, y)) => pt = POINT { x, y },
-            None => {
-                if GetCursorPos(&mut pt) == 0 {
-                    return None;
-                }
-            }
-        }
+        let pt = POINT { x: at.0, y: at.1 };
         let hwnd = GetAncestor(WindowFromPoint(pt), GA_ROOT);
         if hwnd.is_null() || class_name(hwnd) != RUNNER_CLASS {
             return None;
@@ -177,6 +242,15 @@ mod tests {
     }
 
     #[test]
+    fn a_pointer_moved_at_the_host_is_told_apart() {
+        let targets = VecDeque::from([(10, 10), (200, 200)]);
+        assert!(!moved_at_host((12, 9), &targets)); // still on its way
+        assert!(!moved_at_host((200, 203), &targets));
+        assert!(moved_at_host((260, 200), &targets));
+        assert!(!moved_at_host((260, 200), &VecDeque::new()));
+    }
+
+    #[test]
     fn a_real_window_passes_clicks_and_takes_them_again() {
         let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
         unsafe {
@@ -207,9 +281,13 @@ mod tests {
                 0
             );
             assert!(is_our_program(hwnd));
+            assert!(in_window(hwnd, (5, 5)));
+            assert!(!in_window(hwnd, (10, 5)));
+            assert!(take_back(hwnd));
             assert_ne!(class_name(hwnd), RUNNER_CLASS);
             DestroyWindow(hwnd);
             assert!(!set_pass(hwnd, true));
+            assert!(take_back(hwnd)); // gone: nothing left to give back
         }
     }
 }

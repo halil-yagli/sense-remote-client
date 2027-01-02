@@ -268,6 +268,24 @@ void main() {
       expect(step(a, open: true), SenseCmAutoStep.none);
     });
 
+    test('a login accepted while the card is still opening closes it too', () {
+      final a = SenseCmAutoCard();
+      expect(step(a, attention: true, live: false), SenseCmAutoStep.open);
+      expect(a.next(attention: false, open: false, live: true, inCall: false, busy: true),
+          SenseCmAutoStep.none);
+      expect(step(a, open: true), SenseCmAutoStep.close);
+    });
+
+    test('"–" keeps it closed for who waits now, not for the next one', () {
+      final a = SenseCmAutoCard();
+      expect(a.attention({1}), isTrue);
+      a.dismiss({1});
+      expect(a.attention({1}), isFalse);
+      expect(a.attention({1, 2}), isTrue);
+      expect(a.attention({}), isFalse);
+      expect(a.attention({1}), isTrue);
+    });
+
     test('a card opened by hand is left alone', () {
       final a = SenseCmAutoCard();
       expect(step(a, open: true), SenseCmAutoStep.none);
