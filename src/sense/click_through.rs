@@ -5,8 +5,8 @@
 //! Chrome or any other program that happened to be under the card. While the Controller uses the
 //! mouse over the card, the window gets WS_EX_TRANSPARENT, so the system gives the event to the
 //! window below. It is taken off as soon as the Controller leaves the card or stops, or the person
-//! at the Host moves the mouse: that person keeps seeing the card and can use it. When the Controller asked to see the card (#151),
-//! the card is in the picture and nothing is changed here.
+//! at the Host moves the mouse: that person keeps seeing the card and can use it. When the
+//! Controller asked to see the card (#151), it is in the picture and nothing is changed here.
 
 use std::{
     collections::VecDeque,
@@ -53,18 +53,25 @@ struct State {
     /// Where the Controller last moved the pointer to (newest last).
     targets: VecDeque<(i32, i32)>,
     host_until: Option<Instant>,
+    /// One [`restore`] thread at a time.
+    watching: bool,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     passing: None,
     targets: VecDeque::new(),
     host_until: None,
+    watching: false,
 });
 
 /// Called before each mouse event of the Controller is injected. `target` is where the event goes
-/// to; `None` means where the pointer is now.
-pub fn before_peer_event(target: Option<(i32, i32)>) {
+/// to; `None` means where the pointer is now. `relative`: the event moves the pointer by a
+/// distance, so the earlier targets say nothing about where the Controller has it.
+pub fn before_peer_event(target: Option<(i32, i32)>, relative: bool) {
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if relative {
+        state.targets.clear();
+    }
     if let Some(t) = target {
         if state.targets.len() == TARGETS {
             state.targets.pop_front();
@@ -74,10 +81,13 @@ pub fn before_peer_event(target: Option<(i32, i32)>) {
     let Some(at) = target.or_else(cursor) else {
         return;
     };
-    if let Some(p) = state.passing.as_mut() {
-        if in_window(p.hwnd as HWND, at) {
-            p.last = Instant::now();
-        } else if take_back(p.hwnd as HWND) {
+    if let Some(hwnd) = state.passing.as_ref().map(|p| p.hwnd as HWND) {
+        if in_window(hwnd, at) {
+            state.passing = Some(Passing {
+                hwnd: hwnd as usize,
+                last: Instant::now(),
+            });
+        } else if take_back(hwnd) {
             // Off the card: the person at the Host can use it at once.
             state.passing = None;
         }
@@ -96,12 +106,14 @@ pub fn before_peer_event(target: Option<(i32, i32)>) {
         hwnd: hwnd as usize,
         last: Instant::now(),
     });
-    if std::thread::Builder::new()
+    if state.watching {
+        return;
+    }
+    state.watching = std::thread::Builder::new()
         .name("sense-click-through".into())
         .spawn(restore)
-        .is_err()
-        && take_back(hwnd)
-    {
+        .is_ok();
+    if !state.watching && take_back(hwnd) {
         state.passing = None;
     }
 }
@@ -112,15 +124,17 @@ fn restore() {
     loop {
         std::thread::sleep(TICK);
         let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(p) = state.passing.as_ref() else {
+        let Some((hwnd, last)) = state.passing.as_ref().map(|p| (p.hwnd as HWND, p.last)) else {
+            state.watching = false;
             return;
         };
         let host = cursor().map_or(false, |c| moved_at_host(c, &state.targets));
         if host {
             state.host_until = Some(Instant::now() + HOST_TURN);
         }
-        if (host || p.last.elapsed() >= HOLD) && take_back(p.hwnd as HWND) {
+        if (host || last.elapsed() >= HOLD) && take_back(hwnd) {
             state.passing = None;
+            state.watching = false;
             return;
         }
     }

@@ -271,9 +271,18 @@ void main() {
     test('a login accepted while the card is still opening closes it too', () {
       final a = SenseCmAutoCard();
       expect(step(a, attention: true, live: false), SenseCmAutoStep.open);
-      expect(a.next(attention: false, open: false, live: true, inCall: false, busy: true),
+      expect(a.next(attention: false, open: false, live: true, inCall: false, opening: true),
           SenseCmAutoStep.none);
       expect(step(a, open: true), SenseCmAutoStep.close);
+    });
+
+    test('opened by hand after it went back to the icon: stays open', () {
+      final a = SenseCmAutoCard();
+      step(a, attention: true, live: false);
+      expect(step(a, open: true), SenseCmAutoStep.close);
+      // The page is built once when the card closes.
+      expect(step(a), SenseCmAutoStep.none);
+      expect(step(a, open: true), SenseCmAutoStep.none);
     });
 
     test('"–" keeps it closed for who waits now, not for the next one', () {

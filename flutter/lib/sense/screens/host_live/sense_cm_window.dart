@@ -99,8 +99,9 @@ class SenseCm {
   static SenseCmAnchor get anchor => _anchor;
   static bool _busy = false;
 
-  /// The window is opening, closing or being placed.
-  static bool get busy => _busy;
+  /// #218: [openPanel] is under way.
+  static bool get opening => _opening;
+  static bool _opening = false;
 
   /// True when a chat message for [connId] is on screen right now.
   static bool isShowingChat(int connId) =>
@@ -153,7 +154,16 @@ class SenseCm {
   /// Opens the card out of the icon (from the edge tab it opens beside the
   /// icon's way back).
   static Future<void> openPanel() async {
-    if (open.value || _busy) return;
+    if (open.value || _busy || _opening) return;
+    _opening = true;
+    try {
+      await _openPanel();
+    } finally {
+      _opening = false;
+    }
+  }
+
+  static Future<void> _openPanel() async {
     // #193: the card (auto-open for a waiting login, "Bağlantı sona erdi") never comes up for a
     // login that is still being checked or was refused: no window, no focus.
     if (!senseCmMayShow(

@@ -1295,6 +1295,7 @@ pub fn handle_mouse_simulation_(evt: &MouseEvent, conn: i32) {
     #[cfg(windows)]
     crate::sense::click_through::before_peer_event(
         (evt_type == MOUSE_TYPE_MOVE).then_some((evt.x, evt.y)),
+        evt_type == MOUSE_TYPE_MOVE_RELATIVE,
     );
     let mut en = ENIGO.lock().unwrap();
     #[cfg(target_os = "macos")]

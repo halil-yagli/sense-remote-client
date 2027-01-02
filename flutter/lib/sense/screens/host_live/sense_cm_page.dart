@@ -243,7 +243,7 @@ class _SenseCmRootState extends State<SenseCmRoot> with WindowListener {
     final step = _auto.next(
         attention: _auto.attention(_waitingIds(clients)),
         open: SenseCm.open.value,
-        busy: SenseCm.busy,
+        opening: SenseCm.opening,
         live: clients.any((c) => c.authorized && !c.disconnected),
         inCall: clients.any((c) => !c.disconnected && c.inVoiceCall));
     if (step == SenseCmAutoStep.none) return;

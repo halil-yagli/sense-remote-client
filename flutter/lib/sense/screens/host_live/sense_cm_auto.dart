@@ -21,9 +21,9 @@ class SenseCmAutoCard {
   void dismiss(Set<int> waiting) => _dismissed.addAll(waiting);
 
   /// [attention]: a peer waits for an answer. [live]: a connection is on. [inCall]: the person
-  /// at the Host is in a voice call and uses the card. [busy]: the window is opening or closing.
+  /// at the Host is in a voice call and uses the card. [opening]: the card is on its way open.
   SenseCmAutoStep next(
-      {required bool attention, required bool open, required bool live, required bool inCall, bool busy = false}) {
+      {required bool attention, required bool open, required bool live, required bool inCall, bool opening = false}) {
     if (attention) {
       if (open) return SenseCmAutoStep.none;
       _auto = true;
@@ -31,7 +31,7 @@ class SenseCmAutoCard {
     }
     if (!_auto) return SenseCmAutoStep.none;
     // Still on its way open: it is closed once it is there.
-    if (!open && busy) return SenseCmAutoStep.none;
+    if (!open && opening) return SenseCmAutoStep.none;
     // Closed already, in use, or every connection ended ("Bağlantı sona erdi" needs the card).
     if (!open || inCall || !live) {
       _auto = false;
