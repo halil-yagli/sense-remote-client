@@ -189,6 +189,7 @@ class SenseCm {
     senseUiPopup('host.card', open: false);
     try {
       open.value = false;
+      senseCmSetNoActivate(true); // #193: the icon never takes the keyboard.
       final info = await _windowInfo();
       if (info != null) {
         final (frame, area, scale) = info;
